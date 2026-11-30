@@ -51,8 +51,25 @@ services:
       busnet: {}
     restart: "no"
 
+  kafka-companion:                         # Kafka UI (Provectus), http://127.0.0.1:8081
+    image: provectuslabs/kafka-ui:v0.7.2
+    container_name: timeline-kafka-companion
+    environment:
+      KAFKA_CLUSTERS_0_NAME: timeline
+      KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS: kafka:9092
+      DYNAMIC_CONFIG_ENABLED: "false"
+    ports:
+      - "127.0.0.1:8081:8080"              # loopback only
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks:
+      busnet: {}                           # reaches kafka:9092
+      uinet: {}                            # busnet is internal, so this one carries the published port
+    restart: unless-stopped
+
 networks:
   busnet: { internal: true }               # web, agents, store, kafka
+  uinet: {}                                # host-facing network for the Kafka UI only
 
 volumes:
   kafkadata:
