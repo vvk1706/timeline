@@ -1,0 +1,44 @@
+# One-shot: create the Kafka topics (spec 4.2). Equivalent of the "topics"
+# service in docker/docker-compose.yml. The script is the same file
+# (kafka/create-topics.sh), injected as ConfigMap "create-topics" by kustomize.
+# Jobs are immutable: "make topics" deletes the old Job before applying.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: topics
+  labels:
+    app.kubernetes.io/name: topics
+spec:
+  backoffLimit: 12                 # kafka may still be starting; retry until it is ready
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: topics
+        timeline/bus-client: "true"   # allowed to reach kafka:9092 (see networkpolicy.yaml)
+    spec:
+      restartPolicy: OnFailure
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+      containers:
+        - name: topics
+          image: apache/kafka:3.8.0
+          command: ["/bin/bash", "/scripts/create-topics.sh"]
+          env:
+            - { name: KAFKA_BROKERS, value: "kafka:9092" }
+          volumeMounts:
+            - { name: scripts, mountPath: /scripts, readOnly: true }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+            seccompProfile: { type: RuntimeDefault }
+      volumes:
+        - name: scripts
+          configMap:
+            name: create-topics

@@ -1,0 +1,13 @@
+# Debug override: publish Kafka to the host on 127.0.0.1:9094 only.
+# Usage: docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+# busnet is internal (no published ports), so kafka also joins "hostnet".
+services:
+  kafka:
+    ports:
+      - "127.0.0.1:9094:9094"
+    networks:
+      busnet: {}
+      hostnet: {}
+
+networks:
+  hostnet: {}
