@@ -1,0 +1,193 @@
+// Package mapsvg renders the Earth map as server-side SVG (spec section 5, 12).
+// Projection: Equal Earth. No JavaScript, no map library.
+package mapsvg
+
+import (
+	"encoding/json"
+	"fmt"
+	"html"
+	"math"
+	"strings"
+)
+
+// Equal Earth constants (Šavrič, Patterson, Jenny 2018).
+const (
+	a1 = 1.340264
+	a2 = -0.081106
+	a3 = 0.000893
+	a4 = 0.003796
+)
+
+// Canvas size. Equal Earth is 5.4132 wide and 2.6346 high in unit space.
+const (
+	Width  = 1000.0
+	Height = 487.0
+	scale  = Width / 5.4132
+)
+
+// Project converts lon/lat in degrees to canvas coordinates.
+func Project(lon, lat float64) (x, y float64) {
+	l := lon * math.Pi / 180
+	p := lat * math.Pi / 180
+	th := math.Asin(math.Sqrt(3) / 2 * math.Sin(p))
+	t2 := th * th
+	t6 := t2 * t2 * t2
+	x = 2 * math.Sqrt(3) * l * math.Cos(th) / (3 * (9*a4*t6*t2 + 7*a3*t6 + 3*a2*t2 + a1))
+	y = th * (a1 + a2*t2 + a3*t6 + a4*t6*t2)
+	return Width/2 + x*scale, Height/2 - y*scale
+}
+
+type geometry struct {
+	Type        string          `json:"type"`
+	Coordinates json.RawMessage `json:"coordinates"`
+}
+
+type collection struct {
+	Features []struct {
+		Geometry geometry `json:"geometry"`
+	} `json:"features"`
+}
+
+// BasePath turns a GeoJSON country layer into one SVG path (1 decimal).
+func BasePath(geojson []byte) (string, error) {
+	var fc collection
+	if err := json.Unmarshal(geojson, &fc); err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	ring := func(r [][]float64) {
+		for i, pt := range r {
+			if len(pt) < 2 {
+				continue
+			}
+			x, y := Project(pt[0], pt[1])
+			c := 'L'
+			if i == 0 {
+				c = 'M'
+			}
+			fmt.Fprintf(&b, "%c%.1f %.1f", c, x, y)
+		}
+		b.WriteByte('Z')
+	}
+	for _, f := range fc.Features {
+		switch f.Geometry.Type {
+		case "Polygon":
+			var rings [][][]float64
+			if err := json.Unmarshal(f.Geometry.Coordinates, &rings); err != nil {
+				return "", err
+			}
+			for _, r := range rings {
+				ring(r)
+			}
+		case "MultiPolygon":
+			var polys [][][][]float64
+			if err := json.Unmarshal(f.Geometry.Coordinates, &polys); err != nil {
+				return "", err
+			}
+			for _, p := range polys {
+				for _, r := range p {
+					ring(r)
+				}
+			}
+		}
+	}
+	return b.String(), nil
+}
+
+// Marker is one cohort drawn on the map.
+type Marker struct {
+	Lon, Lat float64
+	Colour   string
+	Glyph    string
+	Title    string // native tooltip
+	Href     string // optional link
+	Pending  bool   // candidate awaiting review: hollow, dashed
+	Selected bool
+	Size     float64 // radius; 0 = default
+}
+
+// Shape returns the SVG element of a glyph centred on (x, y) with radius r.
+func Shape(glyph string, x, y, r float64, fill, stroke string, extra string) string {
+	attrs := fmt.Sprintf(`fill="%s" stroke="%s" %s`, fill, stroke, extra)
+	switch glyph {
+	case "square":
+		return fmt.Sprintf(`<rect x="%.1f" y="%.1f" width="%.1f" height="%.1f" %s/>`, x-r, y-r, 2*r, 2*r, attrs)
+	case "diamond":
+		return poly([][2]float64{{x, y - r*1.3}, {x + r*1.3, y}, {x, y + r*1.3}, {x - r*1.3, y}}, attrs)
+	case "triangle":
+		return poly([][2]float64{{x, y - r*1.2}, {x + r*1.15, y + r}, {x - r*1.15, y + r}}, attrs)
+	case "cross":
+		w := r * 0.45
+		return poly([][2]float64{
+			{x - w, y - r}, {x + w, y - r}, {x + w, y - w}, {x + r, y - w}, {x + r, y + w}, {x + w, y + w},
+			{x + w, y + r}, {x - w, y + r}, {x - w, y + w}, {x - r, y + w}, {x - r, y - w}, {x - w, y - w},
+		}, attrs)
+	case "star":
+		pts := make([][2]float64, 10)
+		for i := range pts {
+			rad := r * 1.35
+			if i%2 == 1 {
+				rad *= 0.45
+			}
+			ang := -math.Pi/2 + float64(i)*math.Pi/5
+			pts[i] = [2]float64{x + rad*math.Cos(ang), y + rad*math.Sin(ang)}
+		}
+		return poly(pts, attrs)
+	default:
+		return fmt.Sprintf(`<circle cx="%.1f" cy="%.1f" r="%.1f" %s/>`, x, y, r, attrs)
+	}
+}
+
+func poly(pts [][2]float64, attrs string) string {
+	var b strings.Builder
+	b.WriteString(`<polygon points="`)
+	for i, p := range pts {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		fmt.Fprintf(&b, "%.1f,%.1f", p[0], p[1])
+	}
+	fmt.Fprintf(&b, `" %s/>`, attrs)
+	return b.String()
+}
+
+// Swatch is a small inline legend icon for a category.
+func Swatch(glyph, colour string) string {
+	return `<svg class="swatch" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">` +
+		Shape(glyph, 8, 8, 5, colour, "#ffffff", `stroke-width="1"`) + `</svg>`
+}
+
+// Render draws the base map and the markers as one inline SVG document.
+func Render(basePath string, markers []Marker, label string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, `<svg class="map" viewBox="0 0 %.0f %.0f" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
+		Width, Height, html.EscapeString(label))
+	b.WriteString(`<rect class="ocean" width="1000" height="487"/>`)
+	fmt.Fprintf(&b, `<path class="land" d="%s"/>`, basePath)
+	for _, m := range markers {
+		x, y := Project(m.Lon, m.Lat)
+		r := m.Size
+		if r == 0 {
+			r = 5
+		}
+		var el string
+		switch {
+		case m.Pending:
+			el = Shape(m.Glyph, x, y, r, "#ffffff", m.Colour, `stroke-width="2" stroke-dasharray="2.5 1.5" class="pending"`)
+		default:
+			el = Shape(m.Glyph, x, y, r, m.Colour, "#ffffff", `stroke-width="1.2" class="marker"`)
+		}
+		if m.Selected {
+			el = fmt.Sprintf(`<circle class="ring" cx="%.1f" cy="%.1f" r="%.1f" fill="none"/>`, x, y, r+5) + el
+		}
+		el = "<title>" + html.EscapeString(m.Title) + "</title>" + el
+		if m.Href != "" {
+			el = fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(m.Href), el)
+		} else {
+			el = "<g>" + el + "</g>"
+		}
+		b.WriteString(el)
+	}
+	b.WriteString(`</svg>`)
+	return b.String()
+}

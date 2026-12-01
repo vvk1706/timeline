@@ -1,0 +1,152 @@
+// Package mock is an in-memory stand-in for the store + agents containers.
+// The web container will later replace it with Kafka request/reply
+// (spec 4.3); the web handlers only depend on the Backend methods below.
+package mock
+
+import (
+	"fmt"
+	"strings"
+	"sync"
+	"time"
+
+	"chronomap/internal/model"
+)
+
+// ChatMsg is one line of the dialog with the AI agent.
+type ChatMsg struct {
+	From string // user | agent
+	Text string
+	At   time.Time
+	Job  int // job id the message refers to, 0 if none
+}
+
+// Backend is the mock data source.
+type Backend struct {
+	mu         sync.Mutex
+	Categories []model.Category
+	cohorts    []model.Cohort
+	cands      []model.Candidate
+	chat       []ChatMsg
+	nextID     int
+	nextJob    int
+}
+
+// New returns a backend with seed data.
+func New() *Backend {
+	b := &Backend{
+		Categories: append(model.StarterCategories(), russianCategories()...),
+		cohorts:    append(seedCohorts(), seedRussian()...),
+		nextJob:    1,
+	}
+	b.nextID = 1000
+	b.chat = []ChatMsg{{
+		From: "agent", At: time.Now(),
+		Text: "Hello. Tell me what to research, for example \"Silk Road trade\", \"Black Death\" or \"Roman Empire\". I will propose cohorts here for you to approve or reject.",
+	}}
+	return b
+}
+
+// Cohorts returns a copy of the published cohorts.
+func (b *Backend) Cohorts() []model.Cohort {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]model.Cohort(nil), b.cohorts...)
+}
+
+// Cohort looks one up by id.
+func (b *Backend) Cohort(id int) (model.Cohort, bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, c := range b.cohorts {
+		if c.ID == id {
+			return c, true
+		}
+	}
+	for _, c := range b.cands {
+		if c.ID == id {
+			return c.Cohort, true
+		}
+	}
+	return model.Cohort{}, false
+}
+
+// Candidates returns a copy of all candidates, newest job first.
+func (b *Backend) Candidates() []model.Candidate {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]model.Candidate, 0, len(b.cands))
+	for i := len(b.cands) - 1; i >= 0; i-- {
+		out = append(out, b.cands[i])
+	}
+	return out
+}
+
+// Chat returns a copy of the dialog.
+func (b *Backend) Chat() []ChatMsg {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]ChatMsg(nil), b.chat...)
+}
+
+// Say records a user message and lets the mock agent answer: it picks the
+// matching proposals from its topic pool and queues them as candidates.
+func (b *Backend) Say(text string) {
+	text = strings.TrimSpace(text)
+	if text == "" {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	now := time.Now()
+	b.chat = append(b.chat, ChatMsg{From: "user", Text: text, At: now})
+
+	found := researchPool(text)
+	if len(found) == 0 {
+		b.chat = append(b.chat, ChatMsg{From: "agent", At: now,
+			Text: "I found nothing usable for \"" + text + "\" in the allowed sources. Try a person, a place, a period or a topic such as \"Silk Road\"."})
+		return
+	}
+	job := b.nextJob
+	b.nextJob++
+	for _, c := range found {
+		b.nextID++
+		c.ID = b.nextID
+		b.cands = append(b.cands, model.Candidate{Cohort: c.Cohort, Confidence: c.Confidence, Status: "pending", Job: job})
+	}
+	b.chat = append(b.chat, ChatMsg{From: "agent", At: now, Job: job,
+		Text: fmt.Sprintf("Job #%d finished: %d candidate cohorts for \"%s\". They are drawn dashed on the map and listed in the review window. Approve or reject each one.", job, len(found), text)})
+}
+
+// Review approves or rejects one candidate. Approved candidates become
+// published cohorts.
+func (b *Backend) Review(id int, approve bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.cands {
+		if b.cands[i].ID != id || b.cands[i].Status != "pending" {
+			continue
+		}
+		if approve {
+			b.cands[i].Status = "approved"
+			b.cohorts = append(b.cohorts, b.cands[i].Cohort)
+		} else {
+			b.cands[i].Status = "rejected"
+		}
+		return
+	}
+}
+
+// ApproveAbove approves every pending candidate with confidence >= min.
+func (b *Backend) ApproveAbove(min float64) int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	n := 0
+	for i := range b.cands {
+		if b.cands[i].Status == "pending" && b.cands[i].Confidence >= min {
+			b.cands[i].Status = "approved"
+			b.cohorts = append(b.cohorts, b.cands[i].Cohort)
+			n++
+		}
+	}
+	return n
+}

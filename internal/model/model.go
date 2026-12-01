@@ -1,0 +1,260 @@
+// Package model holds the shared types: categories, cohorts and the query.
+package model
+
+import (
+	"fmt"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+)
+
+// Category is an editable class of cohorts (spec D12). Colour and Glyph drive
+// how the marker is drawn on the map.
+type Category struct {
+	Slug   string
+	Name   string
+	Colour string
+	Glyph  string // circle | square | diamond | triangle | cross | star
+}
+
+// StarterCategories is the starter set from spec section 6.2 / 12.4.
+func StarterCategories() []Category {
+	return []Category{
+		{"politics", "Politics", "#3b6fd4", "square"},
+		{"war", "War", "#d03b3b", "cross"},
+		{"science", "Science", "#1c9a9a", "star"},
+		{"technology", "Technology", "#e8892b", "diamond"},
+		{"art", "Art", "#8e5cc4", "circle"},
+		{"religion", "Religion", "#c9a227", "star"},
+		{"economy", "Economy", "#3f9d4f", "square"},
+		{"exploration", "Exploration", "#2ab3d6", "triangle"},
+		{"migration", "Migration", "#8a5a3b", "triangle"},
+		{"disaster", "Disaster", "#8b1a1a", "diamond"},
+		{"society", "Society", "#d65fa0", "circle"},
+		{"other", "Other", "#7a7f87", "circle"},
+	}
+}
+
+// Cohort is one source-backed statement: who, what, where, when (spec 3.2).
+type Cohort struct {
+	ID           int
+	Title        string
+	Entity       string
+	Place        string
+	Summary      string
+	Category     string // category slug
+	Lon, Lat     float64
+	Year         int // signed, 1 BCE = -1
+	Significance int // 0..100
+	Source       string
+}
+
+// FormatYear renders a signed year, e.g. -44 -> "44 BCE".
+func FormatYear(y int) string {
+	if y < 0 {
+		return fmt.Sprintf("%d BCE", -y)
+	}
+	return strconv.Itoa(y)
+}
+
+// Candidate is a cohort proposed by an agent that waits for review.
+type Candidate struct {
+	Cohort
+	Confidence float64
+	Status     string // pending | approved | rejected
+	Job        int
+}
+
+// Query is the state of the query panel. It lives in the URL (spec 11.2).
+type Query struct {
+	Submitted bool            // false = panel untouched = every category selected
+	Cats      map[string]bool // selected category slugs (when Submitted)
+	Ents      map[string]bool // selected entity names; empty = no entity filter
+	CatSearch string          // text typed into the category list search
+	EntSearch string          // text typed into the entity list search
+	From, To  int
+	HasFrom   bool
+	HasTo     bool
+	Text      string
+}
+
+// Skip names filters that Match leaves out. Facet counts of a list must ignore
+// that list's own filter, otherwise the other values would all show 0.
+type Skip int
+
+// Filters that can be skipped.
+const (
+	SkipCats Skip = 1 << iota
+	SkipEnts
+)
+
+// ParseQuery reads the query panel parameters.
+func ParseQuery(v url.Values) Query {
+	q := Query{Cats: map[string]bool{}, Ents: map[string]bool{},
+		Text:      strings.TrimSpace(v.Get("q")),
+		CatSearch: strings.TrimSpace(v.Get("cs")),
+		EntSearch: strings.TrimSpace(v.Get("es"))}
+	q.Submitted = v.Get("f") == "1"
+	for _, c := range v["cat"] {
+		q.Cats[c] = true
+	}
+	for _, e := range v["ent"] {
+		if e = strings.TrimSpace(e); e != "" {
+			q.Ents[e] = true
+		}
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(v.Get("from"))); err == nil {
+		q.From, q.HasFrom = n, true
+	}
+	if n, err := strconv.Atoi(strings.TrimSpace(v.Get("to"))); err == nil {
+		q.To, q.HasTo = n, true
+	}
+	return q
+}
+
+// CatSelected reports whether a category passes the category filter.
+func (q Query) CatSelected(slug string) bool {
+	return !q.Submitted || q.Cats[slug]
+}
+
+// EntSelected reports whether an entity passes the entity filter: with no
+// entity selected every entity passes.
+func (q Query) EntSelected(name string) bool {
+	return len(q.Ents) == 0 || q.Ents[name]
+}
+
+// Fold lower-cases text for searching and treats "ё" as "е", because people
+// usually type "Петр" for "Пётр". static/app.js applies the same rule.
+func Fold(s string) string {
+	return strings.NewReplacer("ё", "е", "Ё", "е").Replace(strings.ToLower(s))
+}
+
+// NameMatch is the list search: every word must occur in the name, ignoring
+// case (also for Cyrillic) and the ё/е difference.
+func NameMatch(name, search string) bool {
+	n := Fold(name)
+	for _, w := range strings.Fields(Fold(search)) {
+		if !strings.Contains(n, w) {
+			return false
+		}
+	}
+	return true
+}
+
+// Clone returns a deep copy, so callers can change the selections.
+func (q Query) Clone() Query {
+	c := q
+	c.Cats = make(map[string]bool, len(q.Cats))
+	for k, v := range q.Cats {
+		c.Cats[k] = v
+	}
+	c.Ents = make(map[string]bool, len(q.Ents))
+	for k, v := range q.Ents {
+		c.Ents[k] = v
+	}
+	return c
+}
+
+// Match applies the query. Values within a field are OR, fields are AND
+// (spec 11.2). Skip leaves out the named filters, which is what the facet
+// counts of each list need.
+func (q Query) Match(c Cohort, skip Skip) bool {
+	if skip&SkipCats == 0 && !q.CatSelected(c.Category) {
+		return false
+	}
+	if skip&SkipEnts == 0 && !q.EntSelected(c.Entity) {
+		return false
+	}
+	if q.HasFrom && c.Year < q.From {
+		return false
+	}
+	if q.HasTo && c.Year > q.To {
+		return false
+	}
+	if q.Text != "" {
+		hay := Fold(c.Title + " " + c.Entity + " " + c.Place + " " + c.Summary)
+		for _, w := range strings.Fields(Fold(q.Text)) {
+			if !strings.Contains(hay, w) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// Filter returns the matching cohorts ordered by year, then significance.
+func (q Query) Filter(all []Cohort) []Cohort {
+	var out []Cohort
+	for _, c := range all {
+		if q.Match(c, 0) {
+			out = append(out, c)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Year != out[j].Year {
+			return out[i].Year < out[j].Year
+		}
+		return out[i].Significance > out[j].Significance
+	})
+	return out
+}
+
+// Values encodes the query as URL parameters.
+func (q Query) Values() url.Values {
+	v := url.Values{}
+	if q.Submitted {
+		v.Set("f", "1")
+		slugs := make([]string, 0, len(q.Cats))
+		for s := range q.Cats {
+			slugs = append(slugs, s)
+		}
+		sort.Strings(slugs)
+		for _, s := range slugs {
+			v.Add("cat", s)
+		}
+	}
+	if len(q.Ents) > 0 {
+		names := make([]string, 0, len(q.Ents))
+		for e := range q.Ents {
+			names = append(names, e)
+		}
+		sort.Strings(names)
+		for _, e := range names {
+			v.Add("ent", e)
+		}
+	}
+	if q.CatSearch != "" {
+		v.Set("cs", q.CatSearch)
+	}
+	if q.EntSearch != "" {
+		v.Set("es", q.EntSearch)
+	}
+	if q.HasFrom {
+		v.Set("from", strconv.Itoa(q.From))
+	}
+	if q.HasTo {
+		v.Set("to", strconv.Itoa(q.To))
+	}
+	if q.Text != "" {
+		v.Set("q", q.Text)
+	}
+	return v
+}
+
+// Link returns a /map URL that keeps the query and selects a cohort.
+func (q Query) Link(sel int) string {
+	v := q.Values()
+	if sel > 0 {
+		v.Set("sel", strconv.Itoa(sel))
+	}
+	if len(v) == 0 {
+		return "/map"
+	}
+	return "/map?" + v.Encode()
+}
+
+// Active reports whether any filter narrows the full set.
+func (q Query) Active() bool {
+	return q.Submitted || len(q.Ents) > 0 || q.HasFrom || q.HasTo || q.Text != ""
+}

@@ -1,0 +1,120 @@
+{{define "map"}}{{template "head" .}}
+<main class="split">
+  <section class="mapcol" aria-label="Map">
+    <div class="mapbox">{{.Map}}</div>
+    {{template "legend" .}}
+    {{with .Selected}}
+    <article class="card" aria-live="polite">
+      <h2>{{.Title}}</h2>
+      <p class="meta">{{.Swatch}} {{.CatName}} &middot; {{year .Year}} &middot; {{.Place}}</p>
+      <p>{{.Summary}}</p>
+      <p class="meta">Entity: {{.Entity}} &middot; Significance {{.Significance}} &middot; Source: {{.Source}}</p>
+    </article>
+    {{end}}
+  </section>
+
+  <aside class="side" aria-label="Query panel">
+    <form method="get" action="/map" class="query">
+      <div class="panelhead">
+        <h2>Query</h2>
+        <a href="/map" class="btn link">Clear all</a>
+      </div>
+      <input type="hidden" name="f" value="1">
+
+      {{if .Chips}}
+      <ul class="chips" aria-label="Active filters">
+        {{range .Chips}}<li>{{.Label}} <a href="{{.Href}}" aria-label="Remove filter {{.Label}}">&times;</a></li>{{end}}
+      </ul>
+      {{end}}
+
+      <fieldset class="qlist" aria-labelledby="cat-h">
+        <legend id="cat-h">Categories <span class="count"><span data-selected>{{.CatList.Selected}}</span> of {{.CatList.Total}} selected</span></legend>
+        <div class="find">
+          <label class="sr" for="cs">Search categories</label>
+          <input id="cs" type="search" name="cs" value="{{.CatList.Search}}" placeholder="search categories..." autocomplete="off">
+          <button type="submit" class="btn">Find</button>
+        </div>
+        <p class="bulk">
+          <a href="{{.CatList.AllHref}}" data-bulk="all">Select all shown</a> &middot;
+          <a href="{{.CatList.NoneHref}}" data-bulk="none">Clear shown</a>
+          <span data-showing>{{if .CatList.Search}}&middot; showing {{.CatList.Shown}}{{end}}</span>
+        </p>
+        {{range .HidCats}}<input type="hidden" name="cat" value="{{.}}">{{end}}
+        <ul class="facets scroll">
+          {{range .Facets}}
+          <li data-item>
+            <label>
+              <input type="checkbox" name="cat" value="{{.Category.Slug}}"{{if .Checked}} checked{{end}}>
+              <span class="ico">{{.Swatch}}</span> <span class="name">{{.Category.Name}}</span>
+              <span class="count">{{.Count}}</span>
+            </label>
+          </li>
+          {{end}}
+          <li class="empty noresult"{{if .Facets}} hidden{{end}}>No category matches "{{.CatList.Search}}".</li>
+        </ul>
+      </fieldset>
+
+      <fieldset class="qlist" aria-labelledby="ent-h">
+        <legend id="ent-h">Entities <span class="count"><span data-selected>{{.EntList.Selected}}</span> of {{.EntList.Total}} selected</span></legend>
+        <div class="find">
+          <label class="sr" for="es">Search entities</label>
+          <input id="es" type="search" name="es" value="{{.EntList.Search}}" placeholder="search entities..." autocomplete="off">
+          <button type="submit" class="btn">Find</button>
+        </div>
+        <p class="bulk">
+          <a href="{{.EntList.AllHref}}" data-bulk="all">Select all shown</a> &middot;
+          <a href="{{.EntList.NoneHref}}" data-bulk="none">Clear shown</a>
+          <span data-showing>{{if .EntList.Search}}&middot; showing {{.EntList.Shown}}{{end}}</span>
+          <span data-hint{{if .EntList.Selected}} hidden{{end}}>&middot; none selected = all entities</span>
+        </p>
+        {{range .HidEnts}}<input type="hidden" name="ent" value="{{.}}">{{end}}
+        <ul class="facets scroll">
+          {{range .Ents}}
+          <li data-item>
+            <label>
+              <input type="checkbox" name="ent" value="{{.Name}}"{{if .Checked}} checked{{end}}>
+              <span class="ico"><i class="dot"></i></span> <span class="name">{{.Name}}</span>
+              <span class="count">{{.Count}}</span>
+            </label>
+          </li>
+          {{end}}
+          <li class="empty noresult"{{if .Ents}} hidden{{end}}>No entity matches "{{.EntList.Search}}".</li>
+        </ul>
+      </fieldset>
+
+      <div class="pair">
+        <fieldset>
+          <legend>Years (BCE &lt; 0)</legend>
+          <div class="row">
+            <label class="sr" for="from">from year</label>
+            <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
+            <label class="sr" for="to">to year</label>
+            <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend>Text</legend>
+          <label class="sr" for="q">Free text</label>
+          <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="title, place...">
+        </fieldset>
+      </div>
+
+      <div class="actions"><button type="submit" class="btn primary">Show me</button></div>
+    </form>
+
+    <section class="results" aria-label="Matching cohorts">
+      <h2>Matching cohorts ({{.Total}})</h2>
+      {{if not .Rows}}
+        <p class="empty">Nothing matches this selection. Loosen a filter, or <a href="/agents">ask the agents</a>.</p>
+      {{else}}
+      <ol class="list">
+        {{range .Rows}}
+        <li{{if .Sel}} class="sel"{{end}}><a href="{{.Href}}">{{.Swatch}}<span class="t">{{.Title}}</span><span class="y">{{year .Year}}</span></a></li>
+        {{end}}
+      </ol>
+      {{if gt .Total 200}}<p class="meta">Showing the first 200.</p>{{end}}
+      {{end}}
+    </section>
+  </aside>
+</main>
+{{template "foot" .}}{{end}}

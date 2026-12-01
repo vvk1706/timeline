@@ -1,22 +1,30 @@
 # Kubernetes counterpart of docker/Makefile. Run from this directory:
-#   make up | topics | debug | ui | down | logs | ps | reset
+#   make image | up | topics | debug | ui | web | down | logs | ps | reset
 # Your kubeconfig may contain remote clusters, so the context is explicit.
 # Default is the local OrbStack cluster; override with CONTEXT=<name>.
 CONTEXT ?= orbstack
 NS      = timeline
 KUBECTL = kubectl --context $(CONTEXT)
 RENDER  = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone .
+# kind cluster name = context name without the "kind-" prefix (kind-mk -> mk)
+KIND_CLUSTER ?= $(patsubst kind-%,%,$(CONTEXT))
+WEB_IMAGE    ?= chronomap-web:0.1
 
-.PHONY: up topics debug ui down logs ps reset render
+.PHONY: up topics debug ui web image down logs ps reset render
 
 render:        ## print the manifests that would be applied
 	@$(RENDER)
 
-up:            ## start Kafka, create topics, start Kafka UI
+image:         ## build the web image and load it into the kind cluster
+	docker build -f ../Dockerfile.web -t $(WEB_IMAGE) ..
+	kind load docker-image $(WEB_IMAGE) --name $(KIND_CLUSTER)
+
+up:            ## start Kafka, create topics, start Kafka UI and web (run "make image" first)
 	-$(KUBECTL) -n $(NS) delete job topics --ignore-not-found
 	$(RENDER) | $(KUBECTL) apply -f -
 	$(KUBECTL) -n $(NS) rollout status statefulset/kafka --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/kafka-companion --timeout=240s
+	$(KUBECTL) -n $(NS) rollout status deployment/web --timeout=240s
 	$(KUBECTL) -n $(NS) wait --for=condition=complete job/topics --timeout=240s
 	$(KUBECTL) -n $(NS) logs job/topics | tail -n 40
 
@@ -28,8 +36,11 @@ debug:         ## forward Kafka to 127.0.0.1:9094 (Ctrl-C to stop)
 ui:            ## forward Kafka UI to http://127.0.0.1:8081 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/kafka-companion 8081:8080
 
-down:          ## remove Kafka, Kafka UI and the Job, keep the data (PVC)
-	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
+web:           ## forward web to http://127.0.0.1:8086 (Ctrl-C to stop)
+	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/web 8086:8080
+
+down:          ## remove Kafka, Kafka UI, web and the Job, keep the data (PVC)
+	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion deployment/web service/web statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
 
 logs:
 	$(KUBECTL) -n $(NS) logs -f statefulset/kafka

@@ -7,6 +7,7 @@ resources:
   - networkpolicy.yaml
   - topics-job.yaml
   - kafka-companion.yaml
+  - web.yaml
 # Same script as docker compose uses. It lives outside this directory, so build
 # with --load-restrictor LoadRestrictionsNone (the Makefile does this).
 configMapGenerator:

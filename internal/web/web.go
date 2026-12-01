@@ -1,0 +1,462 @@
+// Package web is the presentation layer: server-rendered HTML pages with two
+// tabs (Map and Agents). No JavaScript (spec section 13, rule R1).
+package web
+
+import (
+	"embed"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"sort"
+	"strconv"
+	"strings"
+
+	"chronomap/internal/mapsvg"
+	"chronomap/internal/mock"
+	"chronomap/internal/model"
+)
+
+//go:embed templates/*.html static/*
+var assets embed.FS
+
+// Server wires the pages to a backend.
+type Server struct {
+	be    *mock.Backend
+	tpl   *template.Template
+	base  string // base map SVG path
+	cats  map[string]model.Category
+	mux   *http.ServeMux
+	ready bool
+}
+
+// New builds the server. geojson is the Natural Earth country layer.
+func New(be *mock.Backend, geojson []byte) (*Server, error) {
+	base, err := mapsvg.BasePath(geojson)
+	if err != nil {
+		return nil, fmt.Errorf("base map: %w", err)
+	}
+	s := &Server{be: be, base: base, cats: map[string]model.Category{}}
+	for _, c := range be.Categories {
+		s.cats[c.Slug] = c
+	}
+	s.tpl, err = template.New("").Funcs(template.FuncMap{
+		"year": model.FormatYear,
+		"pct":  func(f float64) string { return strconv.Itoa(int(f*100 + 0.5)) },
+		"time": func(t interface{ Format(string) string }) string { return t.Format("15:04") },
+	}).ParseFS(assets, "templates/*.html")
+	if err != nil {
+		return nil, err
+	}
+	s.mux = http.NewServeMux()
+	s.mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "/map", http.StatusSeeOther)
+	})
+	s.mux.HandleFunc("GET /map", s.mapPage)
+	s.mux.HandleFunc("GET /agents", s.agentsPage)
+	s.mux.HandleFunc("POST /agents/chat", s.chat)
+	s.mux.HandleFunc("POST /agents/review", s.review)
+	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprintln(w, "ok")
+	})
+	s.mux.Handle("GET /static/", http.FileServerFS(assets))
+	return s, nil
+}
+
+// Handler returns the HTTP handler with security headers (spec section 9).
+func (s *Server) Handler() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "same-origin")
+		if r.URL.Path == "/map" || r.URL.Path == "/agents" {
+			h.Set("Cache-Control", "no-store")
+		}
+		s.mux.ServeHTTP(w, r)
+	})
+}
+
+// ---------- view models ----------
+
+type facet struct {
+	Category model.Category
+	Count    int
+	Checked  bool
+	Swatch   template.HTML
+}
+
+// entFacet is one row of the entity list.
+type entFacet struct {
+	Name    string
+	Count   int
+	Checked bool
+}
+
+// listView is one query list (categories or entities): the rows that pass the
+// list search, the selections the search hides (kept as hidden inputs so a
+// search never drops them) and the bulk-select links.
+type listView struct {
+	Search   string
+	Shown    int
+	Total    int
+	Selected int
+	AllHref  string // select everything shown
+	NoneHref string // deselect everything shown
+}
+
+type chip struct {
+	Label string
+	Href  string // link that removes this filter
+}
+
+type legendItem struct {
+	Name   string
+	Swatch template.HTML
+}
+
+type cohortRow struct {
+	model.Cohort
+	CatName string
+	Swatch  template.HTML
+	Href    string
+	Sel     bool
+}
+
+type candRow struct {
+	model.Candidate
+	CatName string
+	Swatch  template.HTML
+	Href    string
+	Sel     bool
+}
+
+type pageData struct {
+	Tab      string
+	Map      template.HTML
+	Q        model.Query
+	Facets   []facet
+	Ents     []entFacet
+	CatList  listView
+	EntList  listView
+	HidCats  []string // selected categories hidden by the list search
+	HidEnts  []string // selected entities hidden by the list search
+	Chips    []chip
+	Rows     []cohortRow
+	Total    int
+	Selected *cohortRow
+	Legend   []legendItem
+	Years    string
+	// agents tab
+	Chat     []mock.ChatMsg
+	Cands    []candRow
+	Pending  int
+	Notice   string
+	QueryRaw string
+}
+
+func (s *Server) swatch(slug string) template.HTML {
+	c, ok := s.cats[slug]
+	if !ok {
+		c = s.cats["other"]
+	}
+	return template.HTML(mapsvg.Swatch(c.Glyph, c.Colour))
+}
+
+func (s *Server) catName(slug string) string {
+	if c, ok := s.cats[slug]; ok {
+		return c.Name
+	}
+	return slug
+}
+
+func (s *Server) marker(c model.Cohort, href string, pending, selected bool) mapsvg.Marker {
+	cat, ok := s.cats[c.Category]
+	if !ok {
+		cat = s.cats["other"]
+	}
+	size := 4 + float64(c.Significance)/25
+	return mapsvg.Marker{
+		Lon: c.Lon, Lat: c.Lat, Colour: cat.Colour, Glyph: cat.Glyph,
+		Title:   fmt.Sprintf("%s - %s, %s (%s)", c.Title, c.Place, model.FormatYear(c.Year), cat.Name),
+		Href:    href,
+		Pending: pending, Selected: selected, Size: size,
+	}
+}
+
+func (s *Server) legend() []legendItem {
+	out := make([]legendItem, 0, len(s.be.Categories))
+	for _, c := range s.be.Categories {
+		out = append(out, legendItem{c.Name, template.HTML(mapsvg.Swatch(c.Glyph, c.Colour))})
+	}
+	return out
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, d pageData) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	if err := s.tpl.ExecuteTemplate(w, name, d); err != nil {
+		slog.Error("render", "template", name, "err", err)
+	}
+}
+
+func selID(r *http.Request) int {
+	n, _ := strconv.Atoi(r.URL.Query().Get("sel"))
+	return n
+}
+
+// ---------- Map tab ----------
+
+func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
+	q := model.ParseQuery(r.URL.Query())
+	all := s.be.Cohorts()
+	matches := q.Filter(all)
+	sel := selID(r)
+
+	d := pageData{Tab: "map", Q: q, Total: len(matches), Legend: s.legend()}
+	s.buildLists(&d, q, all)
+
+	var markers []mapsvg.Marker
+	// draw big significance last so small markers stay clickable
+	byDraw := append([]model.Cohort(nil), matches...)
+	sort.SliceStable(byDraw, func(i, j int) bool { return byDraw[i].Significance > byDraw[j].Significance })
+	for _, c := range byDraw {
+		markers = append(markers, s.marker(c, q.Link(c.ID), false, c.ID == sel))
+	}
+	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with %d cohorts", len(matches))))
+
+	d.Chips = s.chips(r.URL.Query(), q)
+	for i, c := range matches {
+		if i >= 200 {
+			break
+		}
+		row := cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: q.Link(c.ID), Sel: c.ID == sel}
+		d.Rows = append(d.Rows, row)
+		if row.Sel {
+			rc := row
+			d.Selected = &rc
+		}
+	}
+	if d.Selected == nil && sel > 0 {
+		if c, ok := s.be.Cohort(sel); ok {
+			d.Selected = &cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Sel: true}
+		}
+	}
+	s.render(w, "map", d)
+}
+
+// buildLists fills the two query lists. Each list's counts ignore that list's
+// own filter, so the other values keep meaningful numbers (faceted search).
+func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
+	catCount := map[string]int{}
+	entCount := map[string]int{}
+	for _, c := range all {
+		if q.Match(c, model.SkipCats) {
+			catCount[c.Category]++
+		}
+		if q.Match(c, model.SkipEnts) {
+			entCount[c.Entity]++
+		}
+		if _, ok := entCount[c.Entity]; !ok {
+			entCount[c.Entity] = 0 // entity exists but is filtered out by other fields
+		}
+	}
+
+	// categories
+	var shownCats []string
+	d.CatList = listView{Search: q.CatSearch, Total: len(s.be.Categories)}
+	for _, cat := range s.be.Categories {
+		checked := q.CatSelected(cat.Slug)
+		if checked {
+			d.CatList.Selected++
+		}
+		if !model.NameMatch(cat.Name, q.CatSearch) {
+			if checked {
+				d.HidCats = append(d.HidCats, cat.Slug)
+			}
+			continue
+		}
+		shownCats = append(shownCats, cat.Slug)
+		d.Facets = append(d.Facets, facet{cat, catCount[cat.Slug], checked,
+			template.HTML(mapsvg.Swatch(cat.Glyph, cat.Colour))})
+	}
+	d.CatList.Shown = len(shownCats)
+	all1, none1 := q.Clone(), q.Clone()
+	// materialise the implicit "everything selected" before changing it
+	for _, cat := range s.be.Categories {
+		if q.CatSelected(cat.Slug) {
+			all1.Cats[cat.Slug], none1.Cats[cat.Slug] = true, true
+		}
+	}
+	all1.Submitted, none1.Submitted = true, true
+	for _, slug := range shownCats {
+		all1.Cats[slug] = true
+		delete(none1.Cats, slug)
+	}
+	d.CatList.AllHref, d.CatList.NoneHref = all1.Link(0), none1.Link(0)
+
+	// entities: most cohorts first, then by name
+	names := make([]string, 0, len(entCount))
+	for n := range entCount {
+		names = append(names, n)
+	}
+	sort.Slice(names, func(i, j int) bool {
+		if entCount[names[i]] != entCount[names[j]] {
+			return entCount[names[i]] > entCount[names[j]]
+		}
+		return names[i] < names[j]
+	})
+	d.EntList = listView{Search: q.EntSearch, Total: len(names), Selected: len(q.Ents)}
+	allE, noneE := q.Clone(), q.Clone()
+	shown := map[string]bool{}
+	for _, n := range names {
+		if !model.NameMatch(n, q.EntSearch) {
+			continue
+		}
+		shown[n] = true
+		d.Ents = append(d.Ents, entFacet{n, entCount[n], q.Ents[n]})
+		allE.Ents[n] = true
+		delete(noneE.Ents, n)
+	}
+	d.EntList.Shown = len(d.Ents)
+	d.EntList.AllHref, d.EntList.NoneHref = allE.Link(0), noneE.Link(0)
+	hid := make([]string, 0)
+	for n := range q.Ents {
+		if !shown[n] {
+			hid = append(hid, n)
+		}
+	}
+	sort.Strings(hid)
+	d.HidEnts = hid
+}
+
+// chips builds the active-filter chips; each removes one filter (spec 11.3 a).
+func (s *Server) chips(v url.Values, q model.Query) []chip {
+	var out []chip
+	without := func(keys ...string) string {
+		n := url.Values{}
+		for k, vals := range v {
+			skip := false
+			for _, x := range keys {
+				if k == x {
+					skip = true
+				}
+			}
+			if !skip && k != "sel" {
+				n[k] = vals
+			}
+		}
+		if len(n) == 0 {
+			return "/map"
+		}
+		return "/map?" + n.Encode()
+	}
+	if q.Submitted {
+		if len(q.Cats) == len(s.be.Categories) {
+			// all selected: no narrowing, no chip
+		} else {
+			names := make([]string, 0, len(q.Cats))
+			for _, c := range s.be.Categories {
+				if q.Cats[c.Slug] {
+					names = append(names, c.Name)
+				}
+			}
+			label := "categories: " + strings.Join(names, ", ")
+			if len(names) == 0 {
+				label = "categories: none"
+			}
+			out = append(out, chip{label, without("f", "cat")})
+		}
+	}
+	if len(q.Ents) > 0 {
+		names := make([]string, 0, len(q.Ents))
+		for e := range q.Ents {
+			names = append(names, e)
+		}
+		sort.Strings(names)
+		out = append(out, chip{"entities: " + strings.Join(names, ", "), without("ent")})
+	}
+	if q.HasFrom || q.HasTo {
+		from, to := "...", "..."
+		if q.HasFrom {
+			from = model.FormatYear(q.From)
+		}
+		if q.HasTo {
+			to = model.FormatYear(q.To)
+		}
+		out = append(out, chip{"time: " + from + " - " + to, without("from", "to")})
+	}
+	if q.Text != "" {
+		out = append(out, chip{"text: " + q.Text, without("q")})
+	}
+	return out
+}
+
+// ---------- Agents tab ----------
+
+func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
+	sel := selID(r)
+	d := pageData{Tab: "agents", Legend: s.legend(), Chat: s.be.Chat()}
+
+	var markers []mapsvg.Marker
+	for _, c := range s.be.Cohorts() {
+		markers = append(markers, s.marker(c, "", false, false))
+	}
+	for _, c := range s.be.Candidates() {
+		if c.Status != "pending" {
+			continue
+		}
+		d.Pending++
+		markers = append(markers, s.marker(c.Cohort, "/agents?sel="+strconv.Itoa(c.ID)+"#review", true, c.ID == sel))
+	}
+	for _, c := range s.be.Candidates() {
+		d.Cands = append(d.Cands, candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
+			Href: "/agents?sel=" + strconv.Itoa(c.ID) + "#review", Sel: c.ID == sel})
+	}
+	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with published cohorts and %d pending candidates", d.Pending)))
+	d.Notice = r.URL.Query().Get("notice")
+	s.render(w, "agents", d)
+}
+
+func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	s.be.Say(r.PostFormValue("text"))
+	http.Redirect(w, r, "/agents#chat-end", http.StatusSeeOther)
+}
+
+func (s *Server) review(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	notice := ""
+	switch r.PostFormValue("action") {
+	case "approve", "reject":
+		id, err := strconv.Atoi(r.PostFormValue("id"))
+		if err != nil {
+			http.Error(w, "bad id", http.StatusBadRequest)
+			return
+		}
+		s.be.Review(id, r.PostFormValue("action") == "approve")
+	case "approve_all":
+		min, err := strconv.ParseFloat(r.PostFormValue("min"), 64)
+		if err != nil || min < 0 || min > 1 {
+			min = 0.8
+		}
+		notice = fmt.Sprintf("Approved %d candidates with confidence of at least %.0f%%.", s.be.ApproveAbove(min), min*100)
+	default:
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	target := "/agents"
+	if notice != "" {
+		target += "?notice=" + url.QueryEscape(notice)
+	}
+	http.Redirect(w, r, target+"#review", http.StatusSeeOther)
+}

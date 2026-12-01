@@ -1,0 +1,73 @@
+{{define "agents"}}{{template "head" .}}
+<main class="split">
+  <section class="mapcol" aria-label="Map">
+    <div class="mapbox">{{.Map}}</div>
+    {{template "legend" .}}
+  </section>
+
+  <aside class="side agents" aria-label="Agents">
+    <section class="chatbox" aria-label="Dialog with the AI agent">
+      <div class="panelhead"><h2>Dialog with the AI agent</h2></div>
+      <ol class="chat">
+        {{range .Chat}}
+        <li class="msg {{.From}}">
+          <span class="who">{{if eq .From "user"}}You{{else}}Agent{{end}} <time>{{time .At}}</time></span>
+          <p>{{.Text}}</p>
+        </li>
+        {{end}}
+        <li id="chat-end" aria-hidden="true"></li>
+      </ol>
+      <form method="post" action="/agents/chat" class="compose">
+        <label class="sr" for="text">Message to the agent</label>
+        <input id="text" type="text" name="text" maxlength="500" required autocomplete="off" placeholder="e.g. Silk Road trade, Black Death, Roman Empire">
+        <button type="submit" class="btn primary">Send</button>
+      </form>
+    </section>
+
+    <section class="review" id="review" aria-label="Review search results">
+      <div class="panelhead">
+        <h2>Review results{{if .Pending}} ({{.Pending}} pending){{end}}</h2>
+        {{if .Pending}}
+        <form method="post" action="/agents/review" class="inline">
+          <input type="hidden" name="action" value="approve_all">
+          <label>confidence &ge; <select name="min">
+            <option value="0.9">90%</option>
+            <option value="0.8" selected>80%</option>
+            <option value="0.7">70%</option>
+            <option value="0.5">50%</option>
+          </select></label>
+          <button type="submit" class="btn">Approve all</button>
+        </form>
+        {{end}}
+      </div>
+      {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+      {{if not .Cands}}
+        <p class="empty">No results to review yet. Ask the agent for something on the left.</p>
+      {{else}}
+      <ul class="cands">
+        {{range .Cands}}
+        <li class="cand {{.Status}}{{if .Sel}} sel{{end}}">
+          <div class="ctitle">
+            <a href="{{.Href}}">{{.Swatch}} {{.Title}}</a>
+            <span class="conf" title="Confidence">{{pct .Confidence}}%</span>
+          </div>
+          <p class="meta">{{.CatName}} &middot; {{year .Year}} &middot; {{.Place}} &middot; Entity: {{.Entity}} &middot; Job #{{.Job}}</p>
+          <p>{{.Summary}}</p>
+          <p class="meta">Source: {{.Source}}</p>
+          {{if eq .Status "pending"}}
+          <form method="post" action="/agents/review" class="inline">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button type="submit" name="action" value="approve" class="btn ok">Approve</button>
+            <button type="submit" name="action" value="reject" class="btn bad">Reject</button>
+          </form>
+          {{else}}
+          <p class="status">{{if eq .Status "approved"}}Approved - published on the map{{else}}Rejected{{end}}</p>
+          {{end}}
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+    </section>
+  </aside>
+</main>
+{{template "foot" .}}{{end}}

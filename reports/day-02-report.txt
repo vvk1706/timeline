@@ -1,0 +1,110 @@
+DAY 02 REPORT - 2026-12-01
+Project: timeline
+Release: v0.3.03 web container (uncommitted; last commit is 4e69df8, v0.3.02)
+
+SUMMARY
+Built the presentation layer of the web container: two tabs, Map and Agents,
+running on an in-memory mock. Packaged it as an image and deployed it to both
+Docker Compose and Kubernetes. Then reworked the query panel into two searchable
+multi-select lists (Categories, Entities) with live search, added Russian
+sample data, and renamed the query button to "Show me".
+
+ACTIVITIES
+
+1. Presentation layer (Go, server-rendered HTML + SVG, spec 13)
+   - Map tab: Equal Earth SVG map (Natural Earth 110m countries, embedded)
+     with category markers. On the right a query panel and the result list.
+   - Agents tab: same map (published cohorts solid, candidates dashed); on the
+     right a dialog with the AI agent and a review window with Approve /
+     Reject per candidate and "Approve all" above a confidence threshold.
+     Approved candidates appear on the Map tab.
+   - The query lives in the URL (spec 11.2): values inside a field are OR,
+     different fields are AND.
+   - Data comes from internal/mock (stand-in for store + agents). Kafka
+     request/reply replaces it later; handlers only use the Backend methods.
+
+2. Query panel rework
+   - Two lists of the same look and feel: Categories and Entities. Each row:
+     checkbox, icon column (category glyph / neutral dot), name, count. Both
+     lists have the same fixed, scrollable height.
+   - Multiple selection in both lists, "N of M selected" header, "Select all
+     shown" / "Clear shown" (act on the visible rows only). Entities: none
+     selected = all entities.
+   - Counts of each list ignore that list's own filter (faceted counts).
+   - Search in each list. With JavaScript the list shrinks while typing
+     (static/app.js, 2.4 KB, within the 3 KB budget of spec 13 R2 d). Without
+     JavaScript the Find button searches on the server (verified with scripts
+     disabled). Selections hidden by a search stay selected. The script drops
+     the search text on submit so the page does not reload pre-cut.
+   - Years (from/to, negative = BCE) and Text sit side by side; chips for
+     categories, entities, years and text, each removable.
+   - Button "Run query" renamed to "Show me".
+   - Matching cohorts is a scrollable list: as tall as its rows when there are
+     few, capped (190-340 px, follows the window height) with its own scroll
+     when there are many.
+   - Security: CSP changed from script-src 'none' to script-src 'self' for
+     app.js only (no inline script); nosniff; request body limit;
+     html/template escaping; data-URI favicon avoids a 404.
+
+3. Russian sample data and search (internal/mock/seed_ru.go)
+   - 3 categories (Литература, Музыка, Архитектура), 15 cohorts, 14 new
+     entities (Толстой, Пушкин, Гагарин, Пётр I ...). Totals: 15 categories,
+     75 cohorts, 73 entities.
+   - model.Fold: lower case plus ё = е, used by the Go search and by app.js, so
+     "петр" finds "Пётр" and "федор" finds "Фёдор". Search works for Cyrillic in
+     both lists and in the free-text field. No transliteration (tolstoy does
+     not find Толстой).
+
+4. Tests
+   - go vet and go test -race pass (model query and Fold, projection/SVG, HTTP
+     flows: chat -> candidates -> approve/reject -> map, list search incl.
+     Cyrillic, multi-select, bulk links, hidden selections).
+   - Headless Chrome checks against the live page (22 for search and lists, 23
+     for Russian search, plus layout measurements at 1920x1080, 1440x900 and
+     1366x768): all pass, no console or CSP errors. The scripts are ad hoc in
+     /tmp and not part of the repository.
+
+5. Docker
+   - Dockerfile.web (multi-stage, distroless static, non-root), .dockerignore.
+   - docker/docker-compose.yml: service "web" (container timeline-web),
+     published on 127.0.0.1:8086 only (container listens on 8080), read-only
+     root fs, caps dropped, healthcheck via "/app/web -healthcheck".
+
+6. Kubernetes (context kind-mk, namespace timeline)
+   - k8s/web.yaml: Deployment (non-root, read-only fs, probes, labelled
+     timeline/bus-client=true) + Service NodePort 31086; in kustomization.yaml.
+   - k8s/Makefile: "image" (docker build + kind load; the kind nodes have no
+     registry mirror) and "web" (port-forward to 8086) targets; up/down include
+     web.
+
+7. Ports and redeploys
+   - Exposed ports changed from 8080 / 31080 to 8086 / 31086. After each of the
+     changes above the image was rebuilt and both deployments restarted.
+
+CURRENT STATE
+   - Docker: timeline-web healthy, http://127.0.0.1:8086
+   - k8s (kind-mk): web-7446cbddc6-m795n 1/1 Running, 0 restarts,
+     http://172.22.0.5:31086 (or "make web CONTEXT=kind-mk" at
+     http://127.0.0.1:8086, stop the Docker one first).
+   - Kafka (docker and k8s) and Kafka UI untouched and running.
+   - Nothing committed: changed files docker/docker-compose.yml, k8s/Makefile,
+     k8s/kustomization.yaml; new .dockerignore, Dockerfile.web, cmd/, data/,
+     go.mod, internal/, k8s/web.yaml, reports/.
+
+OPEN POINTS
+   - Docker (8086) and "make web" (8086) share a host port; use WEB_PORT=<n> in
+     Docker if both are needed at once.
+   - localhost:31086 does not work on kind (only fixed ports are published).
+   - Timeline gauge (spec 10) is not built; the Map tab has a from/to range.
+   - Entities are free-text names, not dictionary ids (spec 3.1); two spellings
+     of one person would be two entities.
+   - Agent chat topics are English only (Silk Road, Black Death, Rome, Vikings,
+     space); Russian chat messages find nothing.
+   - At 1366x768 with many matches the whole side panel scrolls by about 95 px
+     (the results list keeps a ~6 row minimum).
+   - Not checked in a narrow (mobile) window.
+   - State is in memory: a pod/container restart resets chat and approvals.
+   - The Chrome check scripts are not in the repository (no browser test in CI).
+   - After code changes run "make image" and "kubectl rollout restart
+     deployment/web" in k8s, and "docker compose build web && up -d
+     --force-recreate web" in docker.

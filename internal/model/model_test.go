@@ -1,0 +1,154 @@
+package model
+
+import (
+	"net/url"
+	"testing"
+)
+
+func TestFormatYear(t *testing.T) {
+	for in, want := range map[int]string{-44: "44 BCE", 1969: "1969", -17000: "17000 BCE"} {
+		if got := FormatYear(in); got != want {
+			t.Errorf("FormatYear(%d) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+var sample = []Cohort{
+	{ID: 1, Title: "Battle of Marathon", Category: "war", Year: -490, Significance: 70},
+	{ID: 2, Title: "Code of Hammurabi", Category: "politics", Year: -1754, Significance: 75},
+	{ID: 3, Title: "Last Supper", Category: "art", Entity: "Leonardo", Year: 1495, Significance: 80},
+	{ID: 4, Title: "Battle of Hastings", Category: "war", Year: 1066, Significance: 80},
+}
+
+func TestQueryUntouchedSelectsAll(t *testing.T) {
+	q := ParseQuery(url.Values{})
+	if q.Active() || len(q.Filter(sample)) != len(sample) {
+		t.Fatal("untouched panel must show everything")
+	}
+}
+
+func TestQueryCategoriesAreOR(t *testing.T) {
+	q := ParseQuery(url.Values{"f": {"1"}, "cat": {"war", "art"}})
+	got := q.Filter(sample)
+	if len(got) != 3 {
+		t.Fatalf("got %d cohorts, want 3", len(got))
+	}
+	if got[0].ID != 1 || got[2].ID != 3 {
+		t.Errorf("not ordered by year: %+v", got)
+	}
+}
+
+func TestQueryDeselectAllShowsNothing(t *testing.T) {
+	q := ParseQuery(url.Values{"f": {"1"}})
+	if n := len(q.Filter(sample)); n != 0 {
+		t.Fatalf("got %d, want 0", n)
+	}
+}
+
+func TestQueryFieldsAreAND(t *testing.T) {
+	q := ParseQuery(url.Values{"f": {"1"}, "cat": {"war"}, "from": {"0"}, "to": {"2000"}})
+	got := q.Filter(sample)
+	if len(got) != 1 || got[0].ID != 4 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestQueryText(t *testing.T) {
+	q := ParseQuery(url.Values{"q": {"leonardo supper"}})
+	if got := q.Filter(sample); len(got) != 1 || got[0].ID != 3 {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func TestMatchIgnoreCatForFacets(t *testing.T) {
+	q := ParseQuery(url.Values{"f": {"1"}, "cat": {"art"}, "to": {"0"}})
+	if q.Match(sample[0], 0) {
+		t.Error("war cohort must not match art filter")
+	}
+	if !q.Match(sample[0], SkipCats) {
+		t.Error("facet counting must ignore the category filter")
+	}
+	if q.Match(sample[2], SkipCats) {
+		t.Error("year filter must still apply")
+	}
+}
+
+func TestQueryRoundTrip(t *testing.T) {
+	in := url.Values{"f": {"1"}, "cat": {"war", "art"}, "from": {"-500"}, "to": {"1500"}, "q": {"battle"}}
+	q := ParseQuery(in)
+	q2 := ParseQuery(q.Values())
+	if q2.From != -500 || q2.To != 1500 || !q2.Cats["war"] || !q2.Cats["art"] || q2.Text != "battle" {
+		t.Fatalf("round trip lost data: %+v", q2)
+	}
+	if got := q.Link(7); got == "" || got[:5] != "/map?" {
+		t.Errorf("Link = %q", got)
+	}
+	if got := ParseQuery(url.Values{}).Link(0); got != "/map" {
+		t.Errorf("empty Link = %q", got)
+	}
+}
+
+func TestQueryEntitiesMultiSelect(t *testing.T) {
+	q := ParseQuery(url.Values{"ent": {"Leonardo", "William the Conqueror"}})
+	if q.Submitted || !q.Active() {
+		t.Fatal("entity filter alone must be active without the category flag")
+	}
+	sample2 := append([]Cohort(nil), sample...)
+	sample2[3].Entity = "William the Conqueror"
+	sample2[0].Entity = "Athens"
+	got := q.Filter(sample2)
+	if len(got) != 2 || got[0].ID != 4 || got[1].ID != 3 {
+		t.Fatalf("got %+v", got)
+	}
+	if !q.Match(sample2[0], SkipEnts) || q.Match(sample2[0], 0) {
+		t.Error("SkipEnts must ignore only the entity filter")
+	}
+	if !ParseQuery(url.Values{}).EntSelected("anyone") {
+		t.Error("no entity selected must mean every entity")
+	}
+}
+
+func TestQueryListSearchRoundTripAndClone(t *testing.T) {
+	q := ParseQuery(url.Values{"f": {"1"}, "cat": {"war"}, "ent": {"Athens"}, "cs": {"wa"}, "es": {"ath"}})
+	q2 := ParseQuery(q.Values())
+	if q2.CatSearch != "wa" || q2.EntSearch != "ath" || !q2.Ents["Athens"] {
+		t.Fatalf("round trip: %+v", q2)
+	}
+	c := q.Clone()
+	c.Ents["Rome"] = true
+	c.Cats["art"] = true
+	if q.Ents["Rome"] || q.Cats["art"] {
+		t.Error("Clone shares maps")
+	}
+}
+
+func TestNameMatch(t *testing.T) {
+	for _, tc := range []struct {
+		name, search string
+		want         bool
+	}{
+		{"Leonardo da Vinci", "", true}, {"Leonardo da Vinci", "VINCI", true},
+		{"Leonardo da Vinci", "da leo", true}, {"Leonardo da Vinci", "rome", false},
+	} {
+		if got := NameMatch(tc.name, tc.search); got != tc.want {
+			t.Errorf("NameMatch(%q,%q)=%v", tc.name, tc.search, got)
+		}
+	}
+}
+
+func TestFoldAndRussianNameMatch(t *testing.T) {
+	if Fold("ПЁТР Ёж") != "петр еж" {
+		t.Errorf("Fold = %q", Fold("ПЁТР Ёж"))
+	}
+	for _, tc := range []struct {
+		name, search string
+		want         bool
+	}{
+		{"Пётр I", "петр", true}, {"Пётр I", "ПЁТР", true}, {"Лев Толстой", "толстой лев", true},
+		{"Лев Толстой", "гагарин", false}, {"Литература", "лит", true}, {"Литература", "tolstoy", false},
+	} {
+		if got := NameMatch(tc.name, tc.search); got != tc.want {
+			t.Errorf("NameMatch(%q,%q)=%v", tc.name, tc.search, got)
+		}
+	}
+}

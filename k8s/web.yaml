@@ -1,0 +1,64 @@
+# web container (spec section 14). Equivalent of the "web" service in
+# docker/docker-compose.yml. Exposed on every node via NodePort 31086
+# (http://<node-ip>:31086); "make web" port-forwards to http://127.0.0.1:8086.
+# The image is built locally (Dockerfile.web) and loaded into the cluster
+# with "make image" (kind load), hence imagePullPolicy: IfNotPresent.
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: web
+  ports:
+    - { name: http, port: 8080, targetPort: http, nodePort: 31086 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  labels:
+    app.kubernetes.io/name: web
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: web
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: web
+        timeline/bus-client: "true"   # allowed to reach kafka:9092 (see networkpolicy.yaml)
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: timeline-web
+          image: chronomap-web:0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: HTTP_ADDR, value: ":8080" }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }

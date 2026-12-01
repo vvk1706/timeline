@@ -1,0 +1,27 @@
+{{define "head"}}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - {{if eq .Tab "map"}}Map{{else}}Agents{{end}}</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <h1>Chronomap</h1>
+  <nav class="tabs" aria-label="Main">
+    <a href="/map"{{if eq .Tab "map"}} class="active" aria-current="page"{{end}}>Map</a>
+    <a href="/agents"{{if eq .Tab "agents"}} class="active" aria-current="page"{{end}}>Agents{{if .Pending}} <span class="badge">{{.Pending}}</span>{{end}}</a>
+  </nav>
+</header>
+{{end}}
+
+{{define "legend"}}<details class="legend"><summary>Legend</summary>
+<ul>{{range .Legend}}<li>{{.Swatch}} {{.Name}}</li>{{end}}
+<li><svg class="swatch" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><circle cx="8" cy="8" r="5" fill="#fff" stroke="#555" stroke-width="2" stroke-dasharray="2.5 1.5"/></svg> Candidate (awaiting review)</li></ul>
+</details>{{end}}
+
+{{define "foot"}}</body>
+</html>{{end}}
