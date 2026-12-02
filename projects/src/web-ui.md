@@ -1,0 +1,139 @@
+title: Web UI (pages, map, query panel, gauge, scripts)
+group: container
+order: 11
+status: built Map and Agents tabs, query panel stage 1, gauge stage 1. Target features are marked "planned".
+summary: What the user sees and how it behaves: layout, the Map tab, the query panel, the time gauge, the map interaction, the Agents tab, the legend and the rules for HTML and JavaScript. Belongs to the web container.
+---
+## Layout {#layout}
+
+One page frame for both tabs (`layout.html`):
+
+```
++------------------------------------------------------------------------------+
+| time gauge: from <earliest>                                  to <latest>      |  full width, first row
+| [=====o=================================o========]  ticks: 20000 BCE ... 2025   |
++------------------------------------------------------------------------------+
+| Chronomap   [ Map ] [ Agents (n) ]                                            |  header
++------------------------------------------+-----------------------------------+
+|                                          |  side panel (380 px)               |
+|   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
+|   zoom +  -  home                        |              cohorts               |
+|   Legend                                 |  Agents tab: Dialog, Review        |
+|   selected card (Map tab)                |                                    |
++------------------------------------------+-----------------------------------+
+```
+
+- The gauge is the first row of the header and spans its whole width; the title and tabs sit below it. It exists on both tabs.
+- The body is two columns: the map column and a 380 px side panel. Both scroll on their own; the page itself does not.
+- Under 900 px wide the columns stack, the page scrolls normally, and the lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480 px).
+- The Agents tab shows a badge with the number of pending candidates.
+- System fonts, one stylesheet, a light palette (`--accent #3b82d4`). Every colour is also carried by a glyph shape.
+
+## Map tab {#map-tab}
+
+Left: the map, the legend (collapsible `<details>`), and, after a click, a card with the selected cohort: title, category glyph and name, year, place, summary, entity, significance, source.
+
+Right: the [query panel](web-ui#query-panel) and the list **Matching cohorts (N)**: a list sorted by year then significance, each row with glyph, title and year, linking to the cohort. It is as tall as its rows when there are few and is capped (about 190 to 340 px, following the window height) with its own scroll when there are many. The first 200 rows are shown; a note says so when more match. An empty result says "Nothing matches this selection" and links to the Agents tab.
+
+## Query panel {#query-panel}
+
+D19: stage 1 vocabulary. Top to bottom:
+
+1. **Header** "Query" with a "Clear all" link.
+2. **Years (BCE < 0)**: two number boxes, from and to, placeholders "from -3000" and "to 2025". First, because the gauge edits them. Empty means no limit.
+3. **Chips** of active filters (categories, entities, locations, years, text); each chip has a link that removes that one filter.
+4. **Categories** list: "N of M selected", a search box, "Select all shown" / "Clear shown", and a scrolling list of rows (checkbox, glyph, name, count).
+5. **Entities** list: same pattern with a neutral dot instead of a glyph. None selected means all entities. Sorted by count, then name.
+6. **Locations** list: the places of the cohorts (the `Place` field today, dictionary locations later), same pattern and same row layout as Entities. None selected means all locations. Sorted by count, then name.
+7. **Text** box: free text over title, entity, place and summary.
+8. **Show me** button. When scripts run this button is hidden, because every control already applies itself; without scripts it is the only way to apply the form.
+
+Behaviour:
+
+- Values inside one list are OR; different fields are AND.
+- The three lists (categories, entities, locations) show the same fixed, scrollable height and the same row layout.
+- Counts of each list ignore that list's own filter (faceted counts).
+- Search in a list only shrinks the list. With scripts it shrinks while you type; without, the Find button searches on the server. Selections hidden by a search stay selected (kept as hidden inputs). The script does not send the search text, so the page does not reload pre-cut.
+- Search folds case and "e with diaeresis" to "e"; Cyrillic works in all three lists and in the text box. There is no transliteration.
+- The whole state is the URL ([query string](apis#query-params)), so views can be bookmarked.
+
+Target (planned): dictionary picker with "Research this name", include-related switches, time bucket control, quality thresholds, geography filters, exclusions, compare, saved views, text query language.
+
+## Time gauge {#gauge}
+
+D18: stage 1. A two-thumb range slider that mirrors the Years boxes in both directions. It is built by `gauge.js` only when the boxes exist, so it appears on both tabs and the boxes work alone without it.
+
+| Aspect | Behaviour |
+|---|---|
+| Position | Full-width first row of the header. |
+| Reading | Above the rail: "from earliest" / "to latest", or "from 1500", "to 20 BCE" and so on. |
+| Rail | A track with a filled part between the thumbs, 16 px thumbs, labelled ticks below: 20000 BCE, 3000 BCE, 1, 1500, 2025. |
+| Scale | Piecewise linear over positions 0 to 1000, because the data runs from 17000 BCE and most of it is recent. Nodes: position 0 = 20000 BCE, 120 = 3000 BCE, 280 = year 1, 560 = 1500, 1000 = 2025. |
+| Rounding | Coarse where the data is old, exact where it is recent: 100 years before 3000 BCE, 10 years to year 1, 5 years to 1500, 1 year after. There is no year 0. |
+| Ends | The lowest position means "no lower limit" and the highest "no upper limit": the box is emptied, so the URL carries no `from` or `to`. |
+| Thumbs | Cannot cross: moving one past the other drags it along. |
+| Boxes to gauge | Typing a year, or opening a URL with `from` and `to`, moves the thumb. An empty or invalid box returns it to its end stop. |
+| Gauge to boxes | Moving a thumb writes the box and fires the same `input` event typing would. |
+| Map tab | `map.js` hears that event and re-runs the query after 250 ms, replacing map, list, chips and counts in place. |
+| Agents tab | The page has no in-place update. Releasing a thumb, or committing a box, submits the small Years form and reloads the page with the new years; the map narrows to them. The Show button there is hidden when scripts run. |
+| Accessibility | Each slider has `aria-label` ("Years from", "Years to") and `aria-valuetext`; the group is labelled "Time range". |
+| Narrow screens | Same row, full width. |
+
+Not built (target of the original design): the bucket ruler over about 700 buckets, density strip per query, jump buttons, play mode, "Go to year", year strip, era bands, shaded range, View Transitions. See [quality and roadmap](quality-roadmap#roadmap).
+
+## Map interaction {#map-interaction}
+
+By `map.js` on both tabs. Without scripts every marker and link is a plain link.
+
+| Action | Result |
+|---|---|
+| Mouse wheel | Zoom toward the cursor, up to 12 times. |
+| Double-click | Zoom in; with Shift zoom out. |
+| Drag (when zoomed) | Pan; the view is kept inside the map. A drag that ends on a marker does not follow its link. |
+| Buttons + , - , home | Zoom in, zoom out, reset. |
+| Marker or result-row click (Map tab) | Select without a page load; a row also zooms to its marker (at least 4 times, centred). |
+| Hover | A marker highlights its row and the row highlights its marker. |
+| Zoom survives updates | The view stays when the query re-runs. Markers keep their screen size; borders stay thin. |
+
+Markers: one glyph per category, colour from the category, size from significance. Candidates on the Agents tab are hollow and dashed. The selected marker has a ring.
+
+## Agents tab {#agent-console}
+
+Today this tab is a stand-in for the Agent Console (mock agent). It already has the final structure:
+
+- **Map**: published cohorts solid, pending candidates dashed, each candidate marker links to its review card. Below the legend, the Years form (boxes plus the gauge above) narrows the map. The review list is not filtered by years.
+- **Dialog with the AI agent**: a chat (the 500-character cap is a mock safeguard, not a rule of the data model, D22). The user types a topic, the agent answers with a job number and queues candidates ("Job 1 finished: 5 candidate cohorts"). Unknown topics get a "found nothing" answer.
+- **Review results (N pending)**: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with Approve and Reject; decided ones show their state. "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice. Approved candidates appear on the Map tab.
+- Posts redirect (303) back to the anchor of the chat or review.
+
+Target (planned): the full console of the original design (agent switches, budgets and the kill switch are not here but in the [command-center](command-center)): a job form with request types (research entity, location, decade, topic; fetch URL; paste text; fill gaps; re-check), common options, live progress through SSE with a meta-refresh fallback, pause, resume, cancel, review with edit and "pick candidate" for ambiguous matches, and "show on map" for one job's results.
+
+## Legend {#legend}
+
+A collapsible block under the map listing every category with its glyph, plus the entry for a candidate (hollow, dashed). It is generated from the active category list.
+
+## Rules for HTML and JavaScript {#rules}
+
+- **R1.** Every feature must work with JavaScript off, using links, forms, SVG and CSS. Scripts may only enhance. (Verified for the query panel with scripts disabled.)
+- **R2.** (changed by D17) A few small plain scripts from our own origin, no framework, no build step, no inline script, no third-party code. Each has a size budget:
+
+| Script | Purpose | Size | Budget |
+|---|---|---|---|
+| `app.js` | Live search in the three lists; drops the search text on submit; marks the page with the class `js`. | 2.4 KB | 3 KB (a test enforces it) |
+| `map.js` | Zoom and pan, live query, selection, hover link. | 9.0 KB | 10 KB |
+| `gauge.js` | Time gauge. | 5.0 KB | 6 KB |
+
+- **R3.** No third-party scripts or CDNs. System font stack.
+- **R4.** Prefer platform features: `<details>`, `<dialog>`, `:has()`, CSS animations, SVG `<title>`, `loading="lazy"`.
+- **R5.** htmx stays an option, deferred until measured.
+- **R6.** A typical page under 300 KB gzip and the SVG map under 150 KB. **Today** the Map page is 234 KB and uncompressed, and the SVG is 148 KB, so this limit is reached ([quality](quality-roadmap#performance)).
+- **R7.** The three scripts are loaded with `defer` on every page. Each script tests for the elements it needs and does nothing otherwise, so one `<script>` set serves both tabs.
+- **R8.** CSS that hides a control because a script replaces it must be keyed to a class that the script itself sets, so the control stays when scripts are off. On the Map tab this is the class `js` on `<html>`, set by `app.js`. `app.js` returns early where the query form does not exist, so the class is **not** set on the Agents tab; there `gauge.js` sets `live` on the Years form, and `.timefilter.live .btn` hides its Show button.
+
+## Assets {#assets}
+
+Embedded in the binary from `internal/web/static/`: `style.css` (11 KB), `app.js`, `map.js`, `gauge.js`. Served from `/static/`. The favicon is a data URI.
+
+## Presentation target (planned) {#target}
+
+From the original design, still the direction: connections between cohorts (a list on the cohort card with the full description and effect on a detail page, one-way links with an arrowhead, two-way links without; [connections](data-model#connection-ui)), a historical-territories layer from `location_control`, routes as arcs, clustering, entity trace, wide-bucket markers drawn dashed with a "c." label, cohort and entity pages with mini-maps, a "decade summary" side panel, glyph library with swords, arrow and book, a category editor with a contrast check, WCAG 2.1 AA, internationalisation.

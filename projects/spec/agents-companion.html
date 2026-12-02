@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: agents-companion</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a class="cur" href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: agents-companion</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The operator's read-only view of the agents, the counterpart of the Kafka companion. What each agent is doing, how much it costs, where it fails. It observes only and cannot change an agent.</p>
+<p><span class="st planned">planned</span>Not built. A read-only window on the agents for the operator (D23). Observation channel and technology are decided later (Q23).</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#views">2 What it shows</a></li>
+<li><a href="#readonly">3 Read-only guarantee</a></li>
+<li><a href="#channel">4 Observation channel</a></li>
+<li><a href="#deployment">5 Deployment (proposed)</a></li>
+<li><a href="#open">6 Open decisions</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p><a href="agents.html">agents</a> run unattended, have no inbound port and no database. The agents-companion shows what they are doing, so the operator does not have to read container logs. It is <strong>an operator tool, not part of the product</strong>, like the <a href="kafka-ui.html">Kafka UI</a> and the <a href="db-companion.html">db-companion</a>. Acting on what it shows is the job of the <a href="command-center.html">command-center</a>.</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built; neither are the <a href="agents.html">agents</a>.</p></div>
+<h2 id="views"><span class="n">2</span>What it shows</h2>
+<table><thead><tr><th>View</th><th>Content</th><th>Natural source</th></tr></thead><tbody>
+<tr><td>Instances</td><td>Each agent instance: type, version, start time, last heartbeat, current job, concurrency, settings version. "No agent online" when stale.</td><td><code>agent.heartbeat</code></td></tr>
+<tr><td>Pipeline</td><td>Stages (<a href="agents.html#flow">flow</a>) with throughput, consumer lag and failures per stage; retry and dead-letter counts.</td><td>consumer-group lag, <code>*.retry.*</code>, <code>*.dlq</code></td></tr>
+<tr><td>Jobs in flight</td><td>What each agent works on, step, elapsed time, progress.</td><td><code>job.events</code></td></tr>
+<tr><td>Cost</td><td>LLM tokens and requests per day, per job, per model; budget left; requests per host.</td><td>heartbeat statistics, <code>extraction_run</code></td></tr>
+<tr><td>Quality</td><td>Per run: items found, discarded by the quote and year guards, resolver ambiguities, candidates per outcome.</td><td><code>job.events</code> result summaries</td></tr>
+<tr><td>Connection builder</td><td>Pairs considered, candidates produced, accepted and rejected in review, evidence kinds used (<a href="agents.html#connections">connection builder</a>).</td><td><code>job.events</code></td></tr>
+<tr><td>Errors</td><td>Recent warnings and errors with the job and message id; the last prompt version and model.</td><td><code>job.events</code>, heartbeat</td></tr>
+<tr><td>Log tail (optional)</td><td>Recent structured log lines per instance.</td><td>log stream (open)</td></tr>
+</tbody></table>
+<h2 id="readonly"><span class="n">3</span>Read-only guarantee</h2>
+<p>D23. The companion must be unable to influence an agent:</p>
+<ul>
+<li>It <strong>consumes</strong> the topics above and produces nothing. When Kafka ACLs exist (Q14) its principal has read rights only.
+</li>
+<li>It has no route to the database, no route to the internet and no access to the LLM key.
+</li>
+<li>If an introspection endpoint on the agents is chosen, that endpoint is read-only by construction (GET, no side effects) and answers only on the internal network.
+</li>
+<li>It cannot pause, cancel, reconfigure or kill anything. Those actions exist only in the <a href="command-center.html#functions">command-center</a>.
+</li></ul>
+<h2 id="channel"><span class="n">4</span>Observation channel</h2>
+<p>Open (Q23). The options, none chosen:</p>
+<table><thead><tr><th>Option</th><th>How</th><th>Advantage</th><th>Cost</th></tr></thead><tbody>
+<tr><td>A. Bus only</td><td>Derive every view from topics (<code>agent.heartbeat</code>, <code>job.events</code>, consumer-group metadata, dead letters).</td><td>No new interface on the agents; fits P1.</td><td>Detail is limited to what agents publish; needs heartbeat to carry statistics.</td></tr>
+<tr><td>B. Introspection endpoint</td><td>Each agent serves a read-only status and metrics interface on the internal network.</td><td>Rich, immediate state, including in-memory counters.</td><td>A second integration path beside Kafka, which P1 only allows for health and metrics (<a href="apis.html#health">APIs</a>).</td></tr>
+<tr><td>C. Both</td><td>Bus for history and lag, endpoint for live detail.</td><td>Best view.</td><td>Both costs.</td></tr>
+</tbody></table>
+<p>The recommendation to test first is A with an enriched heartbeat, because it needs no change to P1. Logs are a separate, optional channel.</p>
+<h2 id="deployment"><span class="n">5</span>Deployment (proposed)</h2>
+<ul>
+<li>Image: decided with the technology.
+</li>
+<li>Networks: <code>busnet</code> and <code>uinet</code>. Not on <code>dbnet</code>, not on <code>internet</code>.
+</li>
+<li>Host port 8083, loopback only; Kubernetes NodePort 31083; label <code>timeline/bus-client=true</code> for the NetworkPolicy. Proposed, not reserved.
+</li>
+<li>Environment: <code>KAFKA_BROKERS</code>, <code>HTTP_ADDR</code>; no secrets.
+</li>
+<li>Same hardening as the other containers (<a href="building-blocks.html#hardening">building blocks</a>).
+</li></ul>
+<h2 id="open"><span class="n">6</span>Open decisions</h2>
+<p>Q23 in <a href="quality-roadmap.html#questions">quality and roadmap</a>: the observation channel (A, B or C), what the heartbeat must carry, whether logs are shown, whether history is kept (a small store of its own, or only what Kafka still retains), and whether it is merged with the Kafka UI as one operator page.</p>
+<div class="pn"><span>
+&larr; <a href="agents.html">Container: agents</a>
+</span><span>
+<a href="store.html">Container: store</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="agents-companion.txt">agents-companion.txt</a></footer>
+</main>
+</body>
+</html>

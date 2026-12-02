@@ -1,0 +1,115 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Job: topics</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a class="cur" href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Job: topics</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The one-shot job that creates all Kafka topics. It reuses the broker image and runs kafka/create-topics.sh. Idempotent, so it can run on every start.</p>
+<p><span class="st built">built</span>One-shot job on Docker Compose (service topics) and Kubernetes (Job topics). Creates the 34 topics.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#script">2 What it runs</a></li>
+<li><a href="#image">3 Image</a></li>
+<li><a href="#deployment">4 Deployment</a></li>
+<li><a href="#dependencies">5 Dependencies</a></li>
+<li><a href="#planned">6 Planned</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>Kafka is configured with <code>auto.create.topics.enable=false</code>, so topics exist only because this job created them. It runs once after the broker is healthy and exits with code 0. Running it again changes nothing (<code>--if-not-exists</code>).</p>
+<h2 id="script"><span class="n">2</span>What it runs</h2>
+<p>The script is <code>kafka/create-topics.sh</code> (<a href="kafka.html#topics-script">details</a>); the topic list and their purpose are in <a href="event-driven-design.html#topics">event-driven design</a>. It prints the topic list at the end, which is the check that the job worked: <strong>34 topics</strong>.</p>
+<h2 id="image"><span class="n">3</span>Image</h2>
+<p>No image of its own. It uses <code>timeline-kafka:0.1</code>, because that image already holds the Kafka command-line tools at <code>/opt/kafka/bin</code>. The script is not baked in. It is mounted so it can be edited without a rebuild:</p>
+<table><thead><tr><th>Deployment</th><th>How the script arrives</th></tr></thead><tbody>
+<tr><td>Docker Compose</td><td>bind mount <code>../../kafka/create-topics.sh:/scripts/create-topics.sh:ro</code>, entrypoint <code>/bin/bash /scripts/create-topics.sh</code></td></tr>
+<tr><td>Kubernetes</td><td>ConfigMap <code>create-topics</code>, generated by kustomize from <code>kafka/create-topics.sh</code> (needs <code>--load-restrictor LoadRestrictionsNone</code>), mounted at <code>/scripts</code></td></tr>
+</tbody></table>
+<h2 id="deployment"><span class="n">4</span>Deployment</h2>
+<table><thead><tr><th>Aspect</th><th>Docker Compose</th><th>Kubernetes</th></tr></thead><tbody>
+<tr><td>Descriptor</td><td>service <code>topics</code></td><td><code>deployments/k8s/topics-job.yaml</code></td></tr>
+<tr><td>Environment</td><td><code>KAFKA_BROKERS=kafka:9092</code></td><td>the same</td></tr>
+<tr><td>Start</td><td><code>depends_on: kafka: service_healthy</code>, <code>restart: "no"</code></td><td><code>backoffLimit: 12</code> (the broker may still be starting), <code>restartPolicy: OnFailure</code>, <code>ttlSecondsAfterFinished: 3600</code></td></tr>
+<tr><td>Network</td><td><code>busnet</code></td><td>pod label <code>timeline/bus-client=true</code></td></tr>
+<tr><td>Security</td><td>image defaults</td><td>user 1000, no privilege escalation, capabilities dropped, <code>RuntimeDefault</code> seccomp, limit 512 Mi</td></tr>
+</tbody></table>
+<p>Kubernetes Jobs are immutable, so <code>make up</code> deletes the old Job before applying. To run it again by hand: <code>make topics</code> in <code>deployments/docker</code>, or <code>make up</code> in <code>deployments/k8s</code>.</p>
+<h2 id="dependencies"><span class="n">5</span>Dependencies</h2>
+<p>Later containers wait for it: store starts only after <code>topics</code> completed successfully (<a href="building-blocks.html#compose">start order</a>).</p>
+<h2 id="planned"><span class="n">6</span>Planned</h2>
+<p>The job moves into the store image as <code>store topics</code>, so there is one image for all one-shot database and bus setup (<a href="store.html#image">store</a>). The topic list then lives in Go next to the message types in <code>internal/bus</code>.</p>
+<div class="pn"><span>
+&larr; <a href="db-companion.html">Container: db-companion</a>
+</span><span>
+<a href="migrate.html">Job: migrate</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="topics.txt">topics.txt</a></footer>
+</main>
+</body>
+</html>

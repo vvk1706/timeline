@@ -1,0 +1,99 @@
+title: Container: command-center
+group: container
+order: 15
+status: planned Not built. Requirements and boundaries only (D24). Technology, packaging and the exact command set are decided later (Q24).
+summary: The control plane of the system. One container from which the operator commands and controls agents, settings, jobs and dead letters. It is the only place that issues control commands; the companions only observe.
+---
+## Role {#role}
+
+The command-center does the **command and control** functions that no other container may do (D24):
+
+- start, stop, pause and configure the agents (types, concurrency, schedules, budgets, kill switch);
+- edit the runtime settings, first of all the LLM configuration (D9, stage 2);
+- oversee every job, not only the user's own: pause, resume, cancel, retry;
+- handle dead letters: inspect, replay, discard;
+- issue the administrative data commands that are not part of research (merge, archive, category and connection-category edits, re-run after a prompt change).
+
+It is a **control plane**. It holds no data of its own, reads and writes only through Kafka messages ([event-driven design](event-driven-design#rules)) and has no database credentials (P2). Observation (what is happening) belongs to the companions ([Kafka UI](kafka-ui), [db-companion](db-companion), [agents-companion](agents-companion)); the command-center is where the operator then **acts**.
+
+> **Implementation status.** Not built. Until it exists the same keys come from environment variables and need a container restart ([agents](agents#llm)).
+
+## Why a separate container {#why}
+
+| Question | Answer |
+|---|---|
+| Why not the Agents tab of web? | The Agent Console (web) is for research: ask for information, watch progress, review results. It creates jobs of fixed, validated types. Control functions change how the whole system behaves and can stop it. They need their own page set, their own stricter access rule and an audit trail. |
+| Why not inside store? | The store is a data service with no UI and no knowledge of agents. Control needs a UI and a producer to agent topics. |
+| Why not inside the companions? | Companions are read-only by design (D23). Mixing a control path into them would remove the guarantee that makes them safe to open. |
+
+Whether this is one container, a second port of web, or a module of another container is the open packaging question (Q24). The recommended option, used in this document, is **its own container**.
+
+## Functions {#functions}
+
+| Area | Functions | Effect is carried by |
+|---|---|---|
+| Agents | List instances and their state; enable or disable an agent type (Seeder, Discovery, Fetcher, Extractor, Resolver, Geocoder, Validator, Deduplicator, Connection builder); set concurrency; pause or resume all; **kill switch** | `agent.control` command, `setting.set` command (planned) |
+| Schedules | Scheduler on or off; backfill order; refresh age; coverage balancing on or off | settings |
+| Budgets | Tokens per day, per job, requests per host per minute, allowed domains, concurrent manual jobs | settings |
+| LLM | Provider kind, base URL, model, temperature, tokens per call, prompt version; **the key is a reference, never shown or stored in the database** | settings |
+| Jobs | List all jobs with filters; pause, resume, cancel; retry a failed or dead job; set priority class | `job.control`, `jobs.*` |
+| Dead letters | Browse `*.dlq` topics through the bus, show the error, replay one message or all, discard | commands that move messages between topics |
+| Data administration | Merge dictionary rows, archive, edit categories and connection categories, mark rows disputed, re-run extraction or connection building after a prompt or model change | `store.commands` |
+| Audit | Who did what and when, with the old and new value | written by the store |
+
+## Settings flow {#settings}
+
+1. The operator edits a value in the command-center.
+2. It publishes `setting.set.v1` on `store.commands` ([APIs](apis#bus-api)).
+3. The store validates it, writes the `setting` row ([data model](data-model#bookkeeping)) and the audit row, and puts `settings.changed` into the outbox.
+4. Agents consume the compacted `settings.changed` topic and apply it without a restart. They confirm through `agent.heartbeat`, which carries the settings version each instance runs.
+
+Rules: settings never contain secrets; a value has a type and a validator; a change that cannot be applied (for example an unreachable LLM endpoint) is reported by the agent and shown in the command-center; there is always a documented default.
+
+## Safety {#safety}
+
+- It is the most powerful interface of the system. D11 (one local user, loopback only) still holds, but the rule is stricter than for web: **a login is required before any non-local use**, and ACLs and TLS on the bus come with it (Q14).
+- Every command is recorded in an audit log with the operator, time, target, old value and new value.
+- Destructive commands (discard dead letters, kill switch, merge) need a confirmation step. Plain HTML forms, a CSRF token, no script required.
+- It can only send the fixed command types it knows. It cannot run SQL, read the database or call the internet.
+- The kill switch is delivered on a dedicated topic that agents read between steps, and separately by the heartbeat settings version, so one lost message does not leave an agent running.
+
+## Pages and routes (planned) {#routes}
+
+Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers)). Technology is open (Q24); the page set is the requirement.
+
+| Path | Content |
+|---|---|
+| `GET /` | Status board: agents online, running jobs, lag, dead letters, budget used, kill switch state. |
+| `GET /agents`, `POST /agents/{id}/...` | Agent instances and their control. |
+| `GET /settings`, `POST /settings` | Settings with validation and history. |
+| `GET /jobs`, `POST /jobs/{id}/pause\|resume\|cancel\|retry` | All jobs. |
+| `GET /deadletters`, `POST /deadletters/...` | Dead letters and replay. |
+| `GET /audit` | The audit log. |
+| `GET /healthz` | Health. |
+
+## Bus use (target) {#bus}
+
+| Produces | `store.commands` (settings, data administration), `job.control`, `jobs.manual` (retries), `agent.control` (planned) |
+|---|---|
+| Consumes | `agent.heartbeat`, `job.events`, `settings.changed`, the `*.dlq` topics (read), `query.replies` (for lists) |
+
+`agent.control` and `settings.changed` are **planned topics that do not exist yet** ([event-driven design](event-driven-design#topics-planned)). The 34 topics created today do not change until these are built.
+
+## Deployment (proposed) {#deployment}
+
+- Image `chronomap-command-center` (D13), same hardening as the other containers ([building blocks](building-blocks#hardening)).
+- Networks: `busnet` and `uinet`; no `dbnet`, no `internet`.
+- Host port 8087, loopback only (D20 pattern); Kubernetes NodePort 31087. Proposed, not reserved.
+- Environment: `KAFKA_BROKERS`, `HTTP_ADDR`; no secrets.
+
+## Open decisions {#open}
+
+Technology and architecture are decided later. The questions are collected in [quality and roadmap](quality-roadmap#questions):
+
+- Q24: packaging (own container, a port of web, or a module of store), language and UI technology, the authentication mechanism, the exact command set and audit schema.
+- Q14: ACLs and TLS on the bus, needed before the command-center is used outside one machine.
+
+## Roadmap {#roadmap}
+
+Unscheduled milestone M7 ([roadmap](quality-roadmap#roadmap)): settings and agent control first (it replaces restart-on-change), then job oversight, dead letters and the audit log.

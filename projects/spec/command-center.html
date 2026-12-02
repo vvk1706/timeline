@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: command-center</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a class="cur" href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: command-center</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The control plane of the system. One container from which the operator commands and controls agents, settings, jobs and dead letters. It is the only place that issues control commands; the companions only observe.</p>
+<p><span class="st planned">planned</span>Not built. Requirements and boundaries only (D24). Technology, packaging and the exact command set are decided later (Q24).</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#why">2 Why a separate container</a></li>
+<li><a href="#functions">3 Functions</a></li>
+<li><a href="#settings">4 Settings flow</a></li>
+<li><a href="#safety">5 Safety</a></li>
+<li><a href="#routes">6 Pages and routes (planned)</a></li>
+<li><a href="#bus">7 Bus use (target)</a></li>
+<li><a href="#deployment">8 Deployment (proposed)</a></li>
+<li><a href="#open">9 Open decisions</a></li>
+<li><a href="#roadmap">10 Roadmap</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>The command-center does the <strong>command and control</strong> functions that no other container may do (D24):</p>
+<ul>
+<li>start, stop, pause and configure the agents (types, concurrency, schedules, budgets, kill switch);
+</li>
+<li>edit the runtime settings, first of all the LLM configuration (D9, stage 2);
+</li>
+<li>oversee every job, not only the user's own: pause, resume, cancel, retry;
+</li>
+<li>handle dead letters: inspect, replay, discard;
+</li>
+<li>issue the administrative data commands that are not part of research (merge, archive, category and connection-category edits, re-run after a prompt change).
+</li></ul>
+<p>It is a <strong>control plane</strong>. It holds no data of its own, reads and writes only through Kafka messages (<a href="event-driven-design.html#rules">event-driven design</a>) and has no database credentials (P2). Observation (what is happening) belongs to the companions (<a href="kafka-ui.html">Kafka UI</a>, <a href="db-companion.html">db-companion</a>, <a href="agents-companion.html">agents-companion</a>); the command-center is where the operator then <strong>acts</strong>.</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built. Until it exists the same keys come from environment variables and need a container restart (<a href="agents.html#llm">agents</a>).</p></div>
+<h2 id="why"><span class="n">2</span>Why a separate container</h2>
+<table><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>
+<tr><td>Why not the Agents tab of web?</td><td>The Agent Console (web) is for research: ask for information, watch progress, review results. It creates jobs of fixed, validated types. Control functions change how the whole system behaves and can stop it. They need their own page set, their own stricter access rule and an audit trail.</td></tr>
+<tr><td>Why not inside store?</td><td>The store is a data service with no UI and no knowledge of agents. Control needs a UI and a producer to agent topics.</td></tr>
+<tr><td>Why not inside the companions?</td><td>Companions are read-only by design (D23). Mixing a control path into them would remove the guarantee that makes them safe to open.</td></tr>
+</tbody></table>
+<p>Whether this is one container, a second port of web, or a module of another container is the open packaging question (Q24). The recommended option, used in this document, is <strong>its own container</strong>.</p>
+<h2 id="functions"><span class="n">3</span>Functions</h2>
+<table><thead><tr><th>Area</th><th>Functions</th><th>Effect is carried by</th></tr></thead><tbody>
+<tr><td>Agents</td><td>List instances and their state; enable or disable an agent type (Seeder, Discovery, Fetcher, Extractor, Resolver, Geocoder, Validator, Deduplicator, Connection builder); set concurrency; pause or resume all; <strong>kill switch</strong></td><td><code>agent.control</code> command, <code>setting.set</code> command (planned)</td></tr>
+<tr><td>Schedules</td><td>Scheduler on or off; backfill order; refresh age; coverage balancing on or off</td><td>settings</td></tr>
+<tr><td>Budgets</td><td>Tokens per day, per job, requests per host per minute, allowed domains, concurrent manual jobs</td><td>settings</td></tr>
+<tr><td>LLM</td><td>Provider kind, base URL, model, temperature, tokens per call, prompt version; <strong>the key is a reference, never shown or stored in the database</strong></td><td>settings</td></tr>
+<tr><td>Jobs</td><td>List all jobs with filters; pause, resume, cancel; retry a failed or dead job; set priority class</td><td><code>job.control</code>, <code>jobs.*</code></td></tr>
+<tr><td>Dead letters</td><td>Browse <code>*.dlq</code> topics through the bus, show the error, replay one message or all, discard</td><td>commands that move messages between topics</td></tr>
+<tr><td>Data administration</td><td>Merge dictionary rows, archive, edit categories and connection categories, mark rows disputed, re-run extraction or connection building after a prompt or model change</td><td><code>store.commands</code></td></tr>
+<tr><td>Audit</td><td>Who did what and when, with the old and new value</td><td>written by the store</td></tr>
+</tbody></table>
+<h2 id="settings"><span class="n">4</span>Settings flow</h2>
+<ol>
+<li>The operator edits a value in the command-center.
+</li>
+<li>It publishes <code>setting.set.v1</code> on <code>store.commands</code> (<a href="apis.html#bus-api">APIs</a>).
+</li>
+<li>The store validates it, writes the <code>setting</code> row (<a href="data-model.html#bookkeeping">data model</a>) and the audit row, and puts <code>settings.changed</code> into the outbox.
+</li>
+<li>Agents consume the compacted <code>settings.changed</code> topic and apply it without a restart. They confirm through <code>agent.heartbeat</code>, which carries the settings version each instance runs.
+</li></ol>
+<p>Rules: settings never contain secrets; a value has a type and a validator; a change that cannot be applied (for example an unreachable LLM endpoint) is reported by the agent and shown in the command-center; there is always a documented default.</p>
+<h2 id="safety"><span class="n">5</span>Safety</h2>
+<ul>
+<li>It is the most powerful interface of the system. D11 (one local user, loopback only) still holds, but the rule is stricter than for web: <strong>a login is required before any non-local use</strong>, and ACLs and TLS on the bus come with it (Q14).
+</li>
+<li>Every command is recorded in an audit log with the operator, time, target, old value and new value.
+</li>
+<li>Destructive commands (discard dead letters, kill switch, merge) need a confirmation step. Plain HTML forms, a CSRF token, no script required.
+</li>
+<li>It can only send the fixed command types it knows. It cannot run SQL, read the database or call the internet.
+</li>
+<li>The kill switch is delivered on a dedicated topic that agents read between steps, and separately by the heartbeat settings version, so one lost message does not leave an agent running.
+</li></ul>
+<h2 id="routes"><span class="n">6</span>Pages and routes (planned)</h2>
+<p>Server-rendered HTML like <a href="web.html">web</a>, same security headers (<a href="apis.html#headers">APIs</a>). Technology is open (Q24); the page set is the requirement.</p>
+<table><thead><tr><th>Path</th><th>Content</th></tr></thead><tbody>
+<tr><td><code>GET /</code></td><td>Status board: agents online, running jobs, lag, dead letters, budget used, kill switch state.</td></tr>
+<tr><td><code>GET /agents</code>, <code>POST /agents/{id}/...</code></td><td>Agent instances and their control.</td></tr>
+<tr><td><code>GET /settings</code>, <code>POST /settings</code></td><td>Settings with validation and history.</td></tr>
+<tr><td><code>GET /jobs</code>, <code>POST /jobs/{id}/pause|resume|cancel|retry</code></td><td>All jobs.</td></tr>
+<tr><td><code>GET /deadletters</code>, <code>POST /deadletters/...</code></td><td>Dead letters and replay.</td></tr>
+<tr><td><code>GET /audit</code></td><td>The audit log.</td></tr>
+<tr><td><code>GET /healthz</code></td><td>Health.</td></tr>
+</tbody></table>
+<h2 id="bus"><span class="n">7</span>Bus use (target)</h2>
+<table><thead><tr><th>Produces</th><th><code>store.commands</code> (settings, data administration), <code>job.control</code>, <code>jobs.manual</code> (retries), <code>agent.control</code> (planned)</th></tr></thead><tbody>
+<tr><td>Consumes</td><td><code>agent.heartbeat</code>, <code>job.events</code>, <code>settings.changed</code>, the <code>*.dlq</code> topics (read), <code>query.replies</code> (for lists)</td></tr>
+</tbody></table>
+<p><code>agent.control</code> and <code>settings.changed</code> are <strong>planned topics that do not exist yet</strong> (<a href="event-driven-design.html#topics-planned">event-driven design</a>). The 34 topics created today do not change until these are built.</p>
+<h2 id="deployment"><span class="n">8</span>Deployment (proposed)</h2>
+<ul>
+<li>Image <code>chronomap-command-center</code> (D13), same hardening as the other containers (<a href="building-blocks.html#hardening">building blocks</a>).
+</li>
+<li>Networks: <code>busnet</code> and <code>uinet</code>; no <code>dbnet</code>, no <code>internet</code>.
+</li>
+<li>Host port 8087, loopback only (D20 pattern); Kubernetes NodePort 31087. Proposed, not reserved.
+</li>
+<li>Environment: <code>KAFKA_BROKERS</code>, <code>HTTP_ADDR</code>; no secrets.
+</li></ul>
+<h2 id="open"><span class="n">9</span>Open decisions</h2>
+<p>Technology and architecture are decided later. The questions are collected in <a href="quality-roadmap.html#questions">quality and roadmap</a>:</p>
+<ul>
+<li>Q24: packaging (own container, a port of web, or a module of store), language and UI technology, the authentication mechanism, the exact command set and audit schema.
+</li>
+<li>Q14: ACLs and TLS on the bus, needed before the command-center is used outside one machine.
+</li></ul>
+<h2 id="roadmap"><span class="n">10</span>Roadmap</h2>
+<p>Unscheduled milestone M7 (<a href="quality-roadmap.html#roadmap">roadmap</a>): settings and agent control first (it replaces restart-on-change), then job oversight, dead letters and the audit log.</p>
+<div class="pn"><span>
+&larr; <a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+</span><span>
+<a href="agents.html">Container: agents</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="command-center.txt">command-center.txt</a></footer>
+</main>
+</body>
+</html>

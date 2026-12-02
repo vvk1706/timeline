@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: kafka</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a class="cur" href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: kafka</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The message broker: one Apache Kafka node in KRaft mode, the durable log of all commands and events. Image, listeners, limits, retention, the differences between Compose and Kubernetes, the topic script and the build Makefile.</p>
+<p><span class="st built">built</span>Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. No container uses it yet.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#image">2 Image</a></li>
+<li><a href="#listeners">3 Listeners</a></li>
+<li><a href="#config">4 Configuration per deployment</a></li>
+<li><a href="#data">5 Data and reset</a></li>
+<li><a href="#topics-script">6 Topic script</a></li>
+<li><a href="#build">7 Build</a></li>
+<li><a href="#debug">8 Debug access</a></li>
+<li><a href="#risks">9 Risks and open points</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>kafka is the only integration path between containers (G12, <a href="event-driven-design.html#why">event-driven design</a>). One container acts as broker and controller (KRaft, no ZooKeeper). It keeps the log of all commands and events; the log can rebuild projections if the database is rebuilt (<a href="event-driven-design.html#reliability">reliability</a>).</p>
+<p>Q13 (open): Apache Kafka as built, or Redpanda (lighter, same API). Default: Apache Kafka.</p>
+<h2 id="image"><span class="n">2</span>Image</h2>
+<p>D14. <code>kafka/Dockerfile</code> builds <code>timeline-kafka:0.1</code> from <code>apache/kafka:${KAFKA_VERSION}</code> (default 3.8.0). It adds only an <code>ENV</code> block with the settings that are the same in every deployment. Size 382 MB. The topics job reuses this image (<a href="topics.html">topics</a>).</p>
+<table><thead><tr><th>Variable</th><th>Value</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>KAFKA_NODE_ID</code></td><td>1</td><td>Node id.</td></tr>
+<tr><td><code>KAFKA_PROCESS_ROLES</code></td><td><code>broker,controller</code></td><td>One node does both.</td></tr>
+<tr><td><code>KAFKA_LISTENERS</code></td><td><code>INTERNAL://:9092,CONTROLLER://:9093,EXTERNAL://:9094</code></td><td>Three listeners.</td></tr>
+<tr><td><code>KAFKA_LISTENER_SECURITY_PROTOCOL_MAP</code></td><td>all <code>PLAINTEXT</code></td><td>No TLS or SASL yet (Q14).</td></tr>
+<tr><td><code>KAFKA_INTER_BROKER_LISTENER_NAME</code></td><td><code>INTERNAL</code></td><td></td></tr>
+<tr><td><code>KAFKA_CONTROLLER_LISTENER_NAMES</code></td><td><code>CONTROLLER</code></td><td></td></tr>
+<tr><td><code>KAFKA_LOG_DIRS</code></td><td><code>/var/lib/kafka/data</code></td><td>The volume mount.</td></tr>
+<tr><td><code>KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR</code>, <code>KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR</code>, <code>KAFKA_TRANSACTION_STATE_LOG_MIN_ISR</code></td><td>1</td><td>Single broker.</td></tr>
+<tr><td><code>KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS</code></td><td>0</td><td>Fast start of consumer groups.</td></tr>
+<tr><td><code>KAFKA_MESSAGE_MAX_BYTES</code>, <code>KAFKA_REPLICA_FETCH_MAX_BYTES</code></td><td>1048576</td><td>1 MB messages.</td></tr>
+<tr><td><code>KAFKA_LOG_RETENTION_HOURS</code></td><td>720</td><td>30 days (Q16).</td></tr>
+<tr><td><code>KAFKA_AUTO_CREATE_TOPICS_ENABLE</code></td><td>false</td><td>Topics exist only through the script.</td></tr>
+<tr><td><code>KAFKA_NUM_PARTITIONS</code></td><td>6</td><td>Default partitions.</td></tr>
+</tbody></table>
+<h2 id="listeners"><span class="n">3</span>Listeners</h2>
+<table><thead><tr><th>Listener</th><th>Port</th><th>Used by</th><th>Published</th></tr></thead><tbody>
+<tr><td>INTERNAL</td><td>9092</td><td>every container, as <code>kafka:9092</code></td><td>no (Compose: only on <code>busnet</code>; Kubernetes: headless Service)</td></tr>
+<tr><td>CONTROLLER</td><td>9093</td><td>the node itself</td><td>no</td></tr>
+<tr><td>EXTERNAL</td><td>9094</td><td>a developer's tools on the host</td><td>only with the debug override (Compose) or <code>make debug</code> (Kubernetes), always on 127.0.0.1</td></tr>
+</tbody></table>
+<h2 id="config"><span class="n">4</span>Configuration per deployment</h2>
+<p>Only two variables differ and are set by the descriptors, not by the image:</p>
+<table><thead><tr><th>Variable</th><th>Docker Compose</th><th>Kubernetes</th></tr></thead><tbody>
+<tr><td><code>KAFKA_ADVERTISED_LISTENERS</code></td><td><code>INTERNAL://kafka:9092,EXTERNAL://localhost:9094</code></td><td>the same value</td></tr>
+<tr><td><code>KAFKA_CONTROLLER_QUORUM_VOTERS</code></td><td><code>1@kafka:9093</code></td><td><code>1@localhost:9093</code> (the pod name must not be needed while starting)</td></tr>
+</tbody></table>
+<table><thead><tr><th>Aspect</th><th>Docker Compose</th><th>Kubernetes</th></tr></thead><tbody>
+<tr><td>Descriptor</td><td>service <code>kafka</code> in <code>deployments/docker/docker-compose.yml</code></td><td><code>deployments/k8s/kafka.yaml</code></td></tr>
+<tr><td>Workload</td><td>one container, <code>restart: unless-stopped</code></td><td>StatefulSet, 1 replica</td></tr>
+<tr><td>Network</td><td><code>busnet</code> (internal)</td><td>headless Service <code>kafka</code>, <code>publishNotReadyAddresses: true</code>; NetworkPolicy allows only pods labelled <code>timeline/bus-client=true</code></td></tr>
+<tr><td>Storage</td><td>volume <code>kafkadata</code></td><td>volumeClaimTemplate <code>kafkadata</code>, 5 Gi</td></tr>
+<tr><td>Health</td><td><code>kafka-broker-api-versions.sh</code> every 10 s, start period 20 s, 12 retries</td><td>the same command as startup probe (12 x 10 s) and readiness probe</td></tr>
+<tr><td>Resources</td><td>none set</td><td>request 250m CPU and 768 Mi, limit 1536 Mi</td></tr>
+<tr><td>User</td><td>image default</td><td>1000, <code>fsGroup</code> 1000, <code>enableServiceLinks: false</code> (a Service named <code>kafka</code> would inject a bogus <code>KAFKA_PORT</code>), capabilities dropped, <code>RuntimeDefault</code> seccomp</td></tr>
+</tbody></table>
+<h2 id="data"><span class="n">5</span>Data and reset</h2>
+<p>The log lives in <code>kafkadata</code>. <code>make down</code> keeps it; <code>make reset</code> deletes it (Compose: the volume; Kubernetes: the namespace including the claim). After a reset run the topics job again.</p>
+<h2 id="topics-script"><span class="n">6</span>Topic script</h2>
+<p><code>kafka/create-topics.sh</code> creates the 34 topics, is idempotent (<code>--if-not-exists</code>) and is safe to run on every start. Defaults: 6 partitions, replication factor 1. Special cases: <code>dictionary.changed</code> has <code>cleanup.policy=compact</code>; the four request/reply topics have <code>retention.ms=86400000</code> (1 day); the five pipeline topics each get <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code> and <code>.dlq</code>. <code>KAFKA_BROKERS</code> (default <code>kafka:9092</code>) selects the broker. The catalogue is in <a href="event-driven-design.html#topics">event-driven design</a>; the runner is the <a href="topics.html">topics</a> job. Later the script moves into the store image (<code>store topics</code>).</p>
+<h2 id="build"><span class="n">7</span>Build</h2>
+<p><code>kafka/Makefile</code>, run from <code>kafka/</code>:</p>
+<table><thead><tr><th>Target</th><th>Effect</th></tr></thead><tbody>
+<tr><td><code>make build</code></td><td>Build both images (broker and companion).</td></tr>
+<tr><td><code>make broker</code></td><td><code>docker build</code> of <code>timeline-kafka:$(TAG)</code> with <code>KAFKA_VERSION</code>.</td></tr>
+<tr><td><code>make companion</code></td><td>The Kafka UI image (<a href="kafka-ui.html#image">kafka-ui</a>).</td></tr>
+<tr><td><code>make load</code></td><td><code>build</code>, then <code>kind load docker-image</code> into the cluster <code>KIND_CLUSTER</code> (default <code>orbstack</code>; this machine uses <code>mk</code>).</td></tr>
+<tr><td><code>make images</code></td><td>Print the two tags.</td></tr>
+</tbody></table>
+<p>Variables: <code>TAG</code> (0.1), <code>KAFKA_VERSION</code> (3.8.0), <code>KAFKA_UI_VERSION</code> (v0.7.2).</p>
+<h2 id="debug"><span class="n">8</span>Debug access</h2>
+<ul>
+<li>Compose: <code>make debug</code> in <code>deployments/docker</code> adds <code>docker-compose.debug.yml</code>, which publishes <code>127.0.0.1:9094</code>.
+</li>
+<li>Kubernetes: <code>make debug CONTEXT=&lt;ctx&gt;</code> port-forwards <code>pod/kafka-0</code> to 127.0.0.1:9094.
+</li>
+<li>Operator view: <a href="kafka-ui.html">Kafka UI</a>.
+</li></ul>
+<h2 id="risks"><span class="n">9</span>Risks and open points</h2>
+<ul>
+<li>382 MB image, 768 Mi to 1.5 Gi memory on Kubernetes; Redpanda is the lighter alternative (Q13).
+</li>
+<li>No TLS, SASL or ACLs; acceptable only for a single local user (D11, Q14). The table in <a href="event-driven-design.html#rules">event-driven design</a> is what ACLs will enforce.
+</li>
+<li>A single broker means no replication: the volume backup is the safety net (<a href="building-blocks.html#deployment">deployment rules</a>).
+</li></ul>
+<div class="pn"><span>
+&larr; <a href="store.html">Container: store</a>
+</span><span>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="kafka.txt">kafka.txt</a></footer>
+</main>
+</body>
+</html>

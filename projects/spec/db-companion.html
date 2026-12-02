@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: db-companion</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a class="cur" href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: db-companion</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The operator's read-only view of the database, the counterpart of the Kafka companion. Browse tables, follow relations, run read-only queries. It cannot change anything.</p>
+<p><span class="st planned">planned</span>Not built. A read-only window on the database for the operator (D23). Technology is decided later (Q22).</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#readonly">2 Read-only guarantee</a></li>
+<li><a href="#functions">3 Functions</a></li>
+<li><a href="#deployment">4 Deployment (proposed)</a></li>
+<li><a href="#risks">5 Risks</a></li>
+<li><a href="#open">6 Open decisions</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>db-companion lets the operator look inside the database: dictionaries, cohorts, connections, sources, job projections, the outbox. It answers "what is actually stored" without writing a query tool each time. Like the <a href="kafka-ui.html">Kafka UI</a> it is <strong>an operator tool, not part of the product</strong>: no other container depends on it, and it can be stopped at any time.</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built; neither is the <a href="db.html">database</a> it would read.</p></div>
+<h2 id="readonly"><span class="n">2</span>Read-only guarantee</h2>
+<p>D23. The companion must be unable to change data, even if the operator or a bug tries to:</p>
+<table><thead><tr><th>Layer</th><th>Rule</th></tr></thead><tbody>
+<tr><td>Database role</td><td>A dedicated role (for example <code>companion_ro</code>) with <code>SELECT</code> only on the schema. No <code>INSERT</code>, <code>UPDATE</code>, <code>DELETE</code>, no DDL, no <code>COPY ... TO</code> of files, no function creation.</td></tr>
+<tr><td>Session</td><td><code>default_transaction_read_only = on</code>, a statement timeout, a row limit per result, a small connection pool.</td></tr>
+<tr><td>Network</td><td>Only <code>dbnet</code> (internal) and <code>uinet</code> for the published port. It has no route to Kafka or the internet.</td></tr>
+<tr><td>Secrets</td><td>A password of its own, mounted as a file; not the store's password.</td></tr>
+<tr><td>Replica (later)</td><td>It may read from a read-only replica so heavy queries never slow the store (Q22).</td></tr>
+</tbody></table>
+<p>This is the single, deliberate exception to P2 for <strong>reading</strong>: <code>store</code> is still the only container that writes and the only one the application uses. web and agents still have no database access (<a href="db.html#access">db access</a>).</p>
+<h2 id="functions"><span class="n">3</span>Functions</h2>
+<table><thead><tr><th>Function</th><th>Description</th></tr></thead><tbody>
+<tr><td>Browse</td><td>Tables and views with paging, sorting, filters; foreign keys are links to the referenced row.</td></tr>
+<tr><td>Entity views</td><td>A cohort with its entities, locations, sources and <strong>connections</strong>; a connection with both endpoints; a dictionary row with its names and relations.</td></tr>
+<tr><td>Query</td><td>Read-only SQL with a timeout and row limit; saved queries.</td></tr>
+<tr><td>Schema</td><td>Tables, columns, indexes, and the schema version (<a href="migrate.html">migrate</a>).</td></tr>
+<tr><td>Export</td><td>Result sets as CSV or JSON, size-limited.</td></tr>
+<tr><td>Health</td><td>Sizes, row counts, bloat, slow statements, replication lag if a replica exists.</td></tr>
+</tbody></table>
+<p>Large text (raw documents, descriptions) is shown in full on request and folded by default, because description fields have no length limit (D22).</p>
+<h2 id="deployment"><span class="n">4</span>Deployment (proposed)</h2>
+<ul>
+<li>Image: decided with the technology (an off-the-shelf database web client or our own server-rendered pages).
+</li>
+<li>Networks: <code>dbnet</code> and <code>uinet</code>. It is <strong>not</strong> on <code>busnet</code>.
+</li>
+<li>Host port 8082, loopback only (D11, D20 pattern); Kubernetes NodePort 31082, with a NetworkPolicy that admits only this pod to the database next to store and migrate. Proposed, not reserved.
+</li>
+<li>Environment: database host, database name, role, password file.
+</li>
+<li>Same hardening as the other containers (<a href="building-blocks.html#hardening">building blocks</a>).
+</li></ul>
+<h2 id="risks"><span class="n">5</span>Risks</h2>
+<ul>
+<li>It exposes everything stored. Loopback only and no login are acceptable on one machine (D11); before any non-local use it needs authentication.
+</li>
+<li>Long-running queries can hurt the store. Mitigation: timeouts, pool limit, replica.
+</li>
+<li>A tool with its own SQL editor tempts people to fix data by hand. Fixes go through the <a href="command-center.html#functions">command-center</a> or the review, never around the store.
+</li></ul>
+<h2 id="open"><span class="n">6</span>Open decisions</h2>
+<p>Q22 in <a href="quality-roadmap.html#questions">quality and roadmap</a>: off-the-shelf or own tool, one role or per-schema roles, replica or direct reads, whether the <code>setting</code> and <code>outbox</code> tables are visible, and whether the connection and cohort views are custom pages.</p>
+<div class="pn"><span>
+&larr; <a href="db.html">Container: db</a>
+</span><span>
+<a href="topics.html">Job: topics</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="db-companion.txt">db-companion.txt</a></footer>
+</main>
+</body>
+</html>

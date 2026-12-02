@@ -1,2520 +1,380 @@
 ===============================================================================
- CHRONOMAP - HUMAN HISTORY ON A SINGLE EARTH MAP, DECADE BY DECADE
- Project Specification, version 0.3 (draft)
+ CHRONOMAP - CHRONOMAP SPECIFICATION (HUB)
+ Project specification, version 0.4 (draft), 2026-12-02
 ===============================================================================
 
-CHANGES IN VERSION 0.3 (relative to 0.2)
-  C5. Kafka is the only integration path. The web application and the agents
-      have NO database connection. A new container, "store", is the only
-      client of the database; everything else talks to it, and to each
-      other, through Kafka topics (commands, events and query
-      request/reply).                                      -> sections 4, 5,
-                                                              6, 7, 9, 11, 14
-  C6. Five containers instead of three: web, agents, store, kafka, db.
-                                                           -> sections 4, 14
-  C7. Job queue, live progress and agent heartbeat move from database
-      tables / NOTIFY to Kafka topics; the job tables become projections
-      kept by the store.                                   -> sections 6, 7, 8
-  C8. LLM provider and budget are configuration, not code; a "Command
-      Center" for editing them in the browser is a later stage (D9).
-                                                           -> sections 7, 18
-  C9. Prehistory is in v1: the gauge steps are time buckets of variable
-      width (10, 100, 1,000, 10,000 years), reaching back about 300,000
-      years.                                               -> sections 2, 3.3,
-                                                              6, 10
-  C10. Categories are an editable table, not a fixed list; they are edited
-      in the browser (Categories page).                    -> sections 6, 9, 12
-  C11. Single user, everything runs locally; no public deployment, no login
-      in v1.                                               -> sections 9, 14,
-                                                              15
+Entry point of the specification set. Chronomap is a server-rendered Earth map
+of human history: every statement is a source-backed cohort (entity, what
+happened, where, when) shown on a map with a time gauge and a query panel.
+Agents collect the data and propose connections between cohorts, Kafka carries
+everything, a store owns the database, companions let the operator look inside
+and one command-center steers.
 
-CHANGES IN VERSION 0.2 (relative to 0.1)
-  C1. Key dictionaries: "entity" (person / country / organisation / ...) and
-      "location" (place and its names). Cohorts reference dictionary rows by
-      id and never carry free-text names.               -> sections 3, 6, 7
-  C2. Agents are connected to the browser: an Agent Console where the user
-      launches research requests manually and watches them run, then reviews
-      the results.                                      -> sections 4, 7, 8
-  C3. Cohorts store the precise year and, where known, month/day/date,
-      together with the decade bucket.                  -> sections 3, 6
-  C4. Interactive query mechanism (facets, filter chips, query language,
-      entity trace, saved views) that narrows the map to chosen sets of
-      cohort attributes.                                -> sections 10, 11, 12
+Status: partial Version 0.4 draft. Platform (Kafka, topics, Kafka UI,
+Kubernetes) and the web container on a mock are built; store, db, agents, the
+bus code, the companions, the command-center and connections are specified
+only.
 
-DECISIONS TAKEN (product owner)
-  - Dictionaries grow ONLY through agent runs; no bulk import, no seed data.
-                                                        -> D7, 18, 19
-  - Historical countries are separate entity rows linked by successor_of /
-    part_of (Roman Republic, Roman Empire, Italy ...).  -> D8, 11, 12
-  - Ancient dates are kept as written in the source with a calendar flag
-    (Julian / Gregorian); no conversion.                -> 3.3.1, 7
-  - D9 (v0.3): The LLM provider, model and budget are configurable
-    (settings, not code). A "Command Center" UI to manage them, and agents
-    and schedules in general, is introduced at a later stage; until then
-    configuration is by environment / config file.      -> 5, 7.4, 18, 19
-  - D10 (v0.3): Prehistory is included in v1. Before 3000 BCE the gauge uses
-    wider time buckets (100 / 1,000 / 10,000 years); from 3000 BCE it is
-    decade by decade.                                    -> 2, 3.3, 10, 19
-  - D11 (v0.3): For now there is one user and all containers run locally on
-    that user's machine. No public deployment; no accounts or login;
-    services listen on localhost only.                   -> 9, 14, 15, 19
-  - D12 (v0.3): Categories are editable (add, rename, recolour, merge,
-    archive) in the browser; the previous fixed list is only the starter
-    set.                                                 -> 6, 9, 12, 19
+THE SPECIFICATION SET (* = this file)
+  Hub:
+   * Chronomap specification (hub)
+        (this file)
+  General part:
+     Principles, goals and decisions
+        spec/principles-goals.txt
+     Data model
+        spec/data-model.txt
+     Event-driven design
+        spec/event-driven-design.txt
+     APIs
+        spec/apis.txt
+     Building blocks (containers)
+        spec/building-blocks.txt
+     Quality, roadmap and risks
+        spec/quality-roadmap.txt
+  Containers:
+     Container: web
+        spec/web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        spec/web-ui.txt
+     Container: command-center
+        spec/command-center.txt
+     Container: agents
+        spec/agents.txt
+     Container: agents-companion
+        spec/agents-companion.txt
+     Container: store
+        spec/store.txt
+     Container: kafka
+        spec/kafka.txt
+     Container: kafka-companion (Kafka UI)
+        spec/kafka-ui.txt
+     Container: db
+        spec/db.txt
+     Container: db-companion
+        spec/db-companion.txt
+     Job: topics
+        spec/topics.txt
+     Job: migrate
+        spec/migrate.txt
 
 CONTENTS
-  1.  Vision and goals
-  2.  Scope
-  3.  Core concepts: dictionaries and the cohort
-  4.  System architecture (five containers, Kafka as the only backbone)
-  5.  Technology choices
-  6.  Data model (PostgreSQL + PostGIS)
-  7.  Agents: collecting, structuring and storing information
-  8.  Agent Console: running agents from the browser
-  9.  Web application: pages, routes and API
-  10. Timeline gauge
-  11. Interactive query mechanism
-  12. Map and entity presentation (proposal)
-  13. Frontend rules: HTML first, minimal JavaScript
-  14. Deployment (containers)
-  15. Non-functional requirements
-  16. Source licensing and attribution
-  17. Testing and quality
-  18. Roadmap
-  19. Risks and open questions
-  Appendix A. Example SQL schema
-  Appendix B. Example docker-compose.yml
-  Appendix C. Suggested repository layout
+  1  How to read this set
+  2  Documents
+      2.1  General part
+      2.2  Containers
+  3  Changes in 0.4
+      3.1  Structure
+      3.2  Architecture decisions added
+      3.3  Containers and platform
+      3.4  Product changes seen in the web container
+      3.5  Open questions added
+      3.6  Later changes D22 to D26
+      3.7  Decided later
+  4  Not built yet
+  5  Version 0.3
 
 
 -------------------------------------------------------------------------------
-1. VISION AND GOALS
+1. HOW TO READ THIS SET
 -------------------------------------------------------------------------------
-Show the history of humankind on one world map. The user drags a timeline
-gauge to a point in time and the map immediately shows "the picture of that
-decade": who (or what) was doing what, and where on Earth. The user can then
-narrow the picture to exactly the people, countries, places, categories and
-periods of interest, and can ask software agents to research more, live, from
-the same browser window.
 
-Goals
-  G1. One map of the Earth is the main and only canvas.
-  G2. Time is navigated in steps through a timeline gauge: one decade per step
-      from 3000 BCE to now, wider steps (100 / 1,000 / 10,000 years) in
-      prehistory.
-  G3. Information is collected from the internet automatically by agents.
-  G4. Every fact is normalised into the shape
-          ENTITY / FIGURE  ->  WHAT HAPPENED  ->  WHERE  ->  WHEN
-      and stored in a database (this record is called a "cohort").
-      ENTITY and WHERE are references into key dictionaries (G8); WHEN holds
-      the precise year/date and the decade bucket (G9).
-  G5. Every fact keeps its source, so the user can verify it.
-  G6. Separate containers: web application, agents, store, Kafka, database.
-  G7. Go as the main language, server-rendered HTML, JavaScript kept to the
-      absolute minimum.
-  G8. Key dictionaries: one for entities (persons, countries, organisations,
-      ...) and one for locations (places with their historical names). All
-      cohorts point into them, so one person or place is one row everywhere.
-  G9. Each cohort stores the precise year and, if known, month, day and a
-      real date, in addition to the decade used for the gauge.
-  G10. The browser is connected to the agents: the user can run requests
-       manually, watch progress live and approve results (Agent Console).
-  G11. Interactive query: the user can narrow the view to specific sets of
-       cohort attributes (entity, location, category, time, quality ...)
-       and the gauge, map and lists all follow that selection.
-  G12. Kafka is the only integration path. Only the store container talks to
-       the database; web and agents never do. All requests, jobs and results
-       travel as Kafka messages.
+The specification is split into a general part and one document per container.
+Every document exists in two forms from one source: .txt (79 columns, for
+terminals and diffs) and .html (linked). Cross references are written once and
+become file links in both forms; the build fails if a link or an anchor is
+broken (D21).
 
-Non-goals (for v1)
-  - No user accounts, comments or social features (one admin role only).
-  - No editing of history by end users (curator review is admin-only).
-  - No 3D globe, no mobile native app.
-  - No attempt to be a complete encyclopaedia; coverage grows over time.
+  1. Start with principles, goals and decisions [spec/principles-goals.txt]:
+     why the system looks like this.
+  2. Read building blocks [spec/building-blocks.txt] for the container map,
+     networks, ports and deployment.
+  3. Read the document of the container you work on.
+  4. Use data model [spec/data-model.txt], event-driven design
+     [spec/event-driven-design.txt] and APIs [spec/apis.txt] as reference.
+
+Status words: built (exists and is tested), partial, planned (specified only).
+Statements about the target design are marked "target" or "planned"; everything
+else describes what exists in the repository.
 
 
 -------------------------------------------------------------------------------
-2. SCOPE
+2. DOCUMENTS
 -------------------------------------------------------------------------------
-Time range
-  - v1 range (D10): about 300,000 BCE ... current decade. Prehistory is part
-    of v1 but on a coarser scale, see "Time buckets" below. Earlier years
-    are rejected by the validator.
-  - Years are stored as signed integers: 1 BCE is stored as -1, 44 BCE as -44,
-    there is no year 0.
-  - Time buckets (the "decades" of the gauge). The step width depends on the
-    era, so the gauge has about 700 steps in total:
-        from 3000 BCE (-3000) to now          10 years   (about 500 steps)
-        10,000 BCE .. 3001 BCE                100 years  (70 steps)
-        100,000 BCE .. 10,001 BCE             1,000 years (90 steps)
-        300,000 BCE .. 100,001 BCE            10,000 years (20 steps)
-    bucket(year) = floor(year / w) * w, where w is the width of the era the
-    year falls in. Examples: 1994 -> 1990, -44 -> -50, -3000 -> -3000,
-    -3001 -> -3100, -10001 -> -11000, -100001 -> -110000. Bucket -10 covers
-    -10..-1 and bucket 0 covers 1..9; these edge conventions are fixed and
-    tested. In this document "decade" means "time bucket" unless 10 years
-    is stated.
-  - Dates finer than a year (month, day) are stored when the source gives
-    them (section 3.3).
-
-Geography
-  - Whole Earth. Positions as WGS84 (lon/lat). Points, lines and polygons,
-    held in the location dictionary.
-
-Subjects
-  - Persons, countries/empires, dynasties, organisations, peoples/cultures
-    (entity dictionary); cities, sites, regions, seas (location dictionary);
-    wars and battles, discoveries and inventions, works (books, monuments),
-    natural/disaster events, migrations and trade routes (cohorts).
 
 
--------------------------------------------------------------------------------
-3. CORE CONCEPTS: DICTIONARIES AND THE COHORT
--------------------------------------------------------------------------------
-3.1 Key dictionaries
+2.1 General part
 
-Two dictionaries are the "vocabulary" of the whole system. A name is never
-typed into a cohort; the cohort holds an id that points into a dictionary.
-This gives one identity per person/country/place, makes filtering exact
-("everything Rome did"), avoids spelling variants, and lets agents resolve
-names once and reuse the result.
+  +------------------------------+-------------------------+------------------+
+  | Document                     | Content                 | Status           |
+  +==============================+=========================+==================+
+  | Principles, goals and        | Vision, goals,          | current          |
+  | decisions                    | principles P1-P13,      |                  |
+  | [spec/principles-goals.txt]  | scope, decisions        |                  |
+  |                              | D1-D26, glossary.       |                  |
+  +------------------------------+-------------------------+------------------+
+  | Data model                   | Dictionaries, cohort,   | target; mock     |
+  | [spec/data-model.txt]        | description fields,     | built            |
+  |                              | connections, time,      |                  |
+  |                              | categories, sources,    |                  |
+  |                              | jobs, the SQL schema,   |                  |
+  |                              | what is built today.    |                  |
+  +------------------------------+-------------------------+------------------+
+  | Event-driven design [spec/ev | Why Kafka only, the 34  | topics built, no |
+  | ent-driven-design.txt]       | topics, the envelope,   | traffic yet      |
+  |                              | patterns, reliability,  |                  |
+  |                              | rules.                  |                  |
+  +------------------------------+-------------------------+------------------+
+  | APIs [spec/apis.txt]         | HTTP routes, query      | routes built     |
+  |                              | string, SSE, JSON API,  |                  |
+  |                              | bus API, headers.       |                  |
+  +------------------------------+-------------------------+------------------+
+  | Building blocks              | Containers, diagram,    | current          |
+  | [spec/building-blocks.txt]   | networks, ports,        |                  |
+  |                              | images, hardening,      |                  |
+  |                              | Compose, Kubernetes,    |                  |
+  |                              | build order.            |                  |
+  +------------------------------+-------------------------+------------------+
+  | Quality, roadmap and risks   | Non-functional targets, | current          |
+  | [spec/quality-roadmap.txt]   | tests, milestones,      |                  |
+  |                              | risks, open questions.  |                  |
+  +------------------------------+-------------------------+------------------+
 
-  A) ENTITY dictionary  ("person / country / entity")
-     Who or what acts. One row per real-world subject.
-       kind        person | country | empire | dynasty | organisation |
-                   people | religion | work | other
-                   ("country" covers any state, historical or modern)
-       name        canonical display name (e.g. "Leonardo da Vinci")
-       names       alternative names, per language and per period
-                   (entity_name table: "Persia" / "Iran", "Byzantium" /
-                   "Eastern Roman Empire")
-       description short neutral text, image, links
-       life span   start_year/end_year (born/founded .. died/dissolved) with
-                   optional start_date/end_date
-       external id wikidata_id (primary), plus other authority ids
-                   (entity_ext_id table: VIAF, GND, ...)
-       home        optional home location_id (birthplace, capital)
-       significance 0..100
-       relations   entity_relation: parent_of, successor_of, part_of,
-                   member_of, ruler_of ... with time range
-                   (lets the query "everything by the Roman Empire"
-                   include its emperors and provinces if asked)
 
-  B) LOCATION dictionary  ("location / name of location")
-     Where it happens. One row per place or area.
-       kind        city | site | region | country_area | sea | river |
-                   mountain | island | route | other
-       name        canonical name in English (e.g. "Istanbul")
-       names       historical and multilingual names with validity period
-                   (location_name table: "Byzantium" -700..330,
-                   "Constantinople" 330..1930, "Istanbul" 1930..)
-       geometry    PostGIS point, line or polygon (WGS84)
-       parent      parent location (city -> region -> country_area)
-       external id geonames_id, pleiades_id, wikidata_id
-       precision   how well the geometry is known (exact, approximate, area)
-       country_entity_id (optional) the entity that held it in a period
-                   (location_control table, time-ranged) - used for
-                   territory overlays
+2.2 Containers
 
-  Dictionary rules
-    D1. Cohorts reference entity_id and location_id only (foreign keys).
-    D2. Every dictionary row carries provenance: sources, created_by
-        (agent run or admin), and a status (verified | auto | disputed).
-    D3. New names found by agents are first looked up through the alias
-        tables and external ids. Only if nothing matches is a new row created
-        with status "auto" (and put in the review queue if ambiguous).
-    D4. Merging two dictionary rows is an admin operation; all cohort
-        references are re-pointed and the old id stays as a redirect.
-    D5. The UI shows the dictionary name valid for the cohort date
-        ("Constantinople" for 1200, "Istanbul" for 2000) while the filter
-        always works on the stable id.
-    D6. Dictionaries have their own pages and APIs (section 9) and are the
-        source of the facets in the query mechanism (section 11).
-    D7. DECISION: dictionaries grow ONLY through agent runs. There is no bulk
-        import of Wikidata/GeoNames and no shipped seed data; a fresh
-        installation starts with empty dictionaries (only the Natural Earth
-        base map exists). Every row is created by the Resolver while it
-        processes a job (manual or scheduled), always with its authority id
-        (Wikidata / GeoNames / Pleiades) and a link to the job that created
-        it. Consequences:
-          - Exactness comes from authority ids, not from a local copy: when
-            the local dictionary has no match, the Resolver asks the
-            authority (Wikidata, GeoNames, Pleiades) for the name and creates
-            the row with that id. A later mention of the same subject then
-            matches the id exactly instead of creating a duplicate.
-          - Hierarchies are built lazily. When a cohort needs a location, the
-            Resolver also creates its missing parents up to country level
-            (Milan -> Lombardy -> Italy) and, for entities, the relations
-            needed by the cohort (e.g. a ruler's state). So "+children" and
-            "include related" work for what has been collected, and grow as
-            more is collected.
-          - Dictionary pickers, facets and the dictionary browsers show only
-            what the agents have collected so far. When a name is not found,
-            the UI offers "Research '<name>'" (a manual job, section 8).
-          - /about shows dictionary size and per-decade coverage, so users see
-            how complete the data is.
-    D8. DECISION: historical countries are separate entity rows. "Roman
-        Republic", "Roman Empire", "Western Roman Empire", "Kingdom of Italy"
-        and "Italy" are five rows of kind country/empire, never one row per
-        modern country. They are connected through entity_relation:
-          successor_of   Roman Empire -> Roman Republic -> ... -> Italy
-          part_of        a province or vassal state -> its overlord
-          split_from / merged_into   for divisions and unions
-        Each row has its own life span (start/end year, with month/day where
-        known) and its own names. The relation carries a time range, so the
-        chain can be followed forward and backward in time.
-        Effects:
-          - A cohort always points to the state that existed at the time
-            (the Resolver picks the row whose life span contains the cohort
-            year; if several fit, it goes to review, never guessed).
-          - Query "include related" (section 11) follows successor_of /
-            part_of in a chosen direction and depth; the default for a
-            country is "this row only", with a visible [+ predecessors]
-            [+ successors] [+ parts] switch, so "all of Rome" is one click.
-          - location_control (section 6) links places to the state row that
-            held them in each period, which also draws the correct
-            territory for each decade.
-          - Modern countries are rows too (e.g. Italy, founded 1861/1946)
-            and are used for "today's country" labels on locations through
-            the location hierarchy, not for historical cohorts.
-          - Entity pages show the chain ("Preceded by / Succeeded by") and
-            a mini-timeline of the whole lineage.
-
-3.2 The cohort
-
-A cohort is one atomic, source-backed statement:
-
-    ENTITY (id -> entity dictionary)   who/what acted
-      -> WHAT HAPPENED (title, summary, category, tags)
-      -> WHERE (id -> location dictionary, optional own geometry)
-      -> WHEN  (precise year/date + decade bucket + precision)
-
-Example
-    Entity   : entity #1042  Leonardo da Vinci  (kind person)
-    What     : Painted "The Last Supper"  (category: art)
-    Location : location #77  Milan  (point 45.4659 N, 9.1708 E)
-    When     : year_from 1495, year_to 1498, decade_from 1490 (start decade),
-               precision "year-range" (sources: "1495-1498")
-    Source   : Wikipedia / Wikidata Q762
-    Confid.  : 0.93
-
-Second example (exact date)
-    Entity   : Apollo 11 crew / NASA (organisation)   Location: Moon (site)
-    When     : date_from 1969-07-20, year_from 1969, decade 1960
-    Precision: day
-
-3.3 WHEN: precise year, date and decade
-
-Each cohort stores time at three levels, so the user gets both the exact
-statement and a fast decade index:
-
-  year_from, year_to        signed int, always filled (the precise year or
-                            year range, e.g. 1495..1498; -44..-44)
-  date_from, date_to        optional "historical date": month/day known?
-                            Stored as (year, month, day) integers because
-                            SQL date types do not cover BCE and the
-                            Julian/Gregorian switch. month_from/day_from may
-                            be NULL. Example: -44-03-15 (Ides of March)
-                            -> year -44, month 3, day 15.
-  calendar                  'gregorian' | 'julian' - the calendar in which
-                            month/day were written in the source (see 3.3.1)
-  date_precision_from/to    day | month | year | decade | century |
-                            millennium | approx
-  display_date              text as the source states it ("c. 1495-1498",
-                            "15 March 44 BCE")
-  decade_from, decade_to    GENERATED from year_from/year_to with the
-                            era-dependent function bucket(year) (section 2);
-                            "decade" means time bucket. These drive the
-                            gauge, the cohort_decade index and the decade
-                            filters.
-
-Rules
-  - The decade is derived, never typed in. Year is the truth.
-  - If only a decade or century is known, year_from..year_to spans it
-    (e.g. "the 1490s" -> 1490..1499, precision decade) and the UI draws it
-    as imprecise.
-  - A cohort can span many buckets (war, reign, a culture). It is active in
-    every bucket between decade_from and decade_to (materialised in
-    cohort_decade).
-  - Prehistoric facts are almost always imprecise ("c. 40,000 BCE",
-    "about 12,000 years ago"). Years such as -40000 are stored with
-    precision approx or millennium; "years ago" statements are converted to
-    a signed year by the extractor against the present year and flagged
-    approx. The UI shows prehistoric years as "c. 40,000 BCE" and never
-    suggests a precision it does not have. Month, day and calendar are
-    empty for dates before 3000 BCE.
-  - The UI always shows the most precise statement available:
-    "20 July 1969" > "July 1969" > "1969" > "1960s".
-
-3.3.1 Calendar policy (DECISION: keep dates as written in the source)
-  - Month and day are stored exactly as the source states them, together with
-    the calendar flag. Nothing is converted to proleptic Gregorian, neither
-    in the database nor in the UI. Example: "15 March 44 BCE" (Julian) is
-    stored as year -44, month 3, day 15, calendar julian, and shown with the
-    badge "Julian".
-  - Choosing the calendar when the source does not say:
-      1. The source states it ("Old Style", "O.S.", "N.S.", "Julian",
-         "Gregorian"): use that.
-      2. Otherwise the historians' convention: dates before 15 Oct 1582 are
-         Julian, dates from that day on are Gregorian.
-      3. Cohorts whose calendar came from rule 2 get the flag
-         calendar_inferred = true; the card shows "Julian (assumed)".
-    The year is never shifted. Countries that adopted the Gregorian calendar
-    later (Britain 1752, Russia 1918) are handled by rule 1 only; without an
-    explicit statement the convention in rule 2 applies and is shown as
-    assumed.
-  - The decade comes from the year as written. A date near New Year can
-    differ by a few days between calendars; this can only matter for a date
-    in the last two weeks of a decade's last year and is accepted.
-  - Querying (section 11): exact-date and range filters compare the stored
-    (year, month, day) values as written, without cross-calendar conversion.
-    Sorting inside a year uses (month, day) as written. Cohorts of different
-    calendars therefore sort correctly by year and are only approximate
-    within a few days.
-  - Validator (section 7): day and month are validated against the stated
-    calendar (e.g. 29 Feb 1700 is valid in Julian, invalid in Gregorian).
-  - The extractor copies the calendar words from the text into
-    when.calendar / when.as_written; it never converts dates itself.
-  - A display-time conversion to the other calendar is not part of v1. The
-    stored data keeps it possible later, because year/month/day and calendar
-    are all kept.
-
-3.4 Cohort rules
-  - A cohort has one or more entities (roles: actor, target, ruler, author,
-    participant ...), all dictionary ids.
-  - A cohort has one or more locations (roles: where, from, to, via, area),
-    all dictionary ids; a cohort may add its own geometry for a route or
-    a battle front that is not a dictionary object.
-  - Geometry types: point, line (route, march, trade), polygon (territory).
-  - Dates and locations have precision flags and the UI shows imprecise
-    data differently.
+  +-------------------------------+-------------------------+-----------------+
+  | Document                      | Role                    | Status          |
+  +===============================+=========================+=================+
+  | web [spec/web.txt]            | Presentation server,    | built (mock)    |
+  |                               | mock backend seam,      |                 |
+  |                               | security, process.      |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | Web UI [spec/web-ui.txt]      | Pages, map, query       | built (stage 1) |
+  |                               | panel, time gauge,      |                 |
+  |                               | scripts, HTML rules.    |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | command-center                | Control plane: agents,  | planned (D24)   |
+  | [spec/command-center.txt]     | settings, budgets,      |                 |
+  |                               | jobs, dead letters,     |                 |
+  |                               | audit.                  |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | agents [spec/agents.txt]      | Research pipeline,      | planned         |
+  |                               | connection builder,     |                 |
+  |                               | publishing policy, LLM  |                 |
+  |                               | configuration, Agent    |                 |
+  |                               | Console behaviour.      |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | agents-companion              | Read-only view of the   | planned (D23)   |
+  | [spec/agents-companion.txt]   | agents.                 |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | store [spec/store.txt]        | Command handlers,       | planned         |
+  |                               | projections, query      |                 |
+  |                               | executor, outbox.       |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | kafka [spec/kafka.txt]        | Broker image,           | built           |
+  |                               | listeners,              |                 |
+  |                               | per-deployment          |                 |
+  |                               | settings, topic script, |                 |
+  |                               | build.                  |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | kafka-companion               | Kafka UI image and      | built           |
+  | [spec/kafka-ui.txt]           | deployment.             |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | db [spec/db.txt]              | PostgreSQL and PostGIS, | planned         |
+  |                               | access rules, backup.   |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | db-companion                  | Read-only view of the   | planned (D23)   |
+  | [spec/db-companion.txt]       | database.               |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | topics [spec/topics.txt]      | One-shot job that       | built           |
+  |                               | creates the topics.     |                 |
+  +-------------------------------+-------------------------+-----------------+
+  | migrate [spec/migrate.txt]    | One-shot job that       | planned         |
+  |                               | creates the schema.     |                 |
+  +-------------------------------+-------------------------+-----------------+
 
 
 -------------------------------------------------------------------------------
-ng 4. SYSTEM ARCHITECTURE (FIVE CONTAINERS, KAFKA AS THE ONLY BACKBONE)
+3. CHANGES IN 0.4
 -------------------------------------------------------------------------------
 
-   [ Browser ]  map, gauge, query panel, Agent Console
-       |  HTTP: pages, SSE stream
-       v
-   +-------------------+        +---------------------------------+
-   | container: web    | -----> |                                 |
-   | Go HTTP server    | <----- |   container: kafka              |
-   | HTML templates    |        |   single broker, KRaft mode     |
-   | SVG map renderer  |        |   volume: kafkadata             |
-   | Agent Console     |        |                                 |
-   +-------------------+        |   topics (section 4.2)          |
-                                |                                 |
-   +-------------------+        |                                 |
-   | container: agents | -----> |                                 |
-   | Go workers        | <----- |                                 |
-   | crawl / LLM / geo |        |                                 |
-   +---------+---------+        |                                 |
-             | HTTPS            |                                 |
-         [ Internet:            |                                 |
-   Wikipedia, Wikidata,         +----------+----------^-----------+
-   Pleiades, GeoNames,                     |          |
-   LLM API ]                    consume    v          | produce
-                                +----------+----------+-----------+
-                                | container: store               |
-                                | Go: the ONLY database client   |
-                                | command handlers, projections, |
-                                | query executor, outbox relay   |
-                                +---------------+----------------+
-                                                | SQL (internal network)
-                                                v
-                                +---------------+----------------+
-                                | container: db                  |
-                                | PostgreSQL + PostGIS           |
-                                | volume: pgdata                 |
-                                +--------------------------------+
+Version 0.3 was one file of 19 sections and three appendices. Version 0.4 is
+rebuilt around what was done in the first four days. Five further changes (D22
+to D26) were added afterwards and are described in the section below [section
+3.6]; they are specification only and the technology and architecture of each
+is decided later.
 
-Rule of the picture: there is no arrow from web or agents to db. The only
-way to reach the database is to send a Kafka message to store.
 
-4.1 Container responsibilities
-  web     Serves pages, renders the map, hosts the Agent Console. It has no
-          database credentials. To show anything it sends a query request to
-          Kafka and renders the reply; to start work it publishes a job
-          message. It subscribes to progress events and forwards them to the
-          browser as Server-Sent Events. Never talks to the internet for
-          content.
-  agents  The only component that calls external sites and APIs. Consumes job
-          messages, runs the pipeline stages (section 7) and publishes
-          results as messages. No database credentials, no inbound port
-          (except optional health port).
-  store   The only component with a database connection. It (a) consumes
-          command messages and writes dictionaries, cohorts, raw documents
-          and review decisions; (b) maintains the job projections from the
-          event topics; (c) answers query and lookup requests by running the
-          compiled SQL; (d) publishes change events from a transactional
-          outbox. Stateless apart from the database; can be scaled by
-          partition.
-  kafka   Single broker in KRaft mode (no ZooKeeper). Durable log of all
-          commands and events. Retention is long (default 30 days) and
-          selected topics are compacted. The log can replay the projections
-          if the database is rebuilt.
-  db      PostgreSQL + PostGIS, the single source of truth for history data.
-          Lives on a separate internal network that only store and the
-          migrator job can reach.
+3.1 Structure
 
-4.2 Topics
-  Names are lower-case, dot-separated. Default: 6 partitions, replication
-  factor 1 (single broker), messages are JSON (envelope below) and stay
-  below 1 MB; large content travels by reference (4.4).
+  - One file became a constellation: six general documents and nine container
+    documents. The old sections map as follows: 1-2 to principles; 3 and 6 to
+    data model; 4 to event-driven design and building blocks; 5 and 14 to
+    building blocks and the container documents; 7-8 to agents; 9-13 to web,
+    web UI and APIs; 15-19 to quality and roadmap; Appendix A to the SQL schema
+    in data model; Appendix B to building blocks; Appendix C to the repository
+    layout.
+  - Documents are written once as Markdown-like sources in projects/src and
+    generated by projects/build.py.
 
-  Commands (one logical consumer, "do this")
-    jobs.manual         web    -> agents   manual research requests from the
-                                           Agent Console (high priority)
-    jobs.scheduled      agents -> agents   planned/recurring research
-                                           (low priority; consumed only when
-                                           jobs.manual is idle)
-    job.control         web    -> agents   pause / resume / cancel a job,
-                                           key = job_id
-    store.commands      web, agents -> store
-                                           write requests: upsert entity,
-                                           upsert location, upsert cohort,
-                                           review decision (approve / reject
-                                           / merge), save raw document
-    doc.fetched         agents -> agents   pipeline stage: fetched and cleaned
-                                           document ready for extraction
-    cohort.candidates   agents -> agents   pipeline stage: extracted but not
-                                           yet resolved/validated candidates;
-                                           key = normalised entity name so the
-                                           same person lands on one partition
 
-  Events (facts, "this happened", many consumers)
-    job.events          agents -> store, web
-                                           progress, warnings, stage changes,
-                                           result summaries; key = job_id.
-                                           store keeps them in job_event;
-                                           web streams them to the browser
-    cohort.published    store  -> web, agents
-                                           a cohort was created, changed or
-                                           its review status changed
-    dictionary.changed  store  -> web, agents
-                                           an entity or location row was
-                                           created, merged or renamed;
-                                           compacted, key = dictionary id
-    agent.heartbeat     agents -> store, web
-                                           liveness of each worker (replaces
-                                           the heartbeat table)
+3.2 Architecture decisions added
 
-  Request / reply (read path, 4.3)
-    query.requests      web    -> store    map, facet, list, trace queries
-    query.replies       store  -> web      answers; correlated by id
-    lookup.requests     agents -> store    dictionary / authority lookups
-    lookup.replies      store  -> agents   used by the Resolver stage
+  +-----+---------------------------------------------------------------------+
+  | Id  | Decision                                                            |
+  +=====+=====================================================================+
+  | D13 | One Dockerfile per binary, next to its code.                        |
+  +-----+---------------------------------------------------------------------+
+  | D14 | Thin images of our own for Kafka and Kafka UI; shared settings      |
+  |     | baked in, per-deployment values in the descriptors.                 |
+  +-----+---------------------------------------------------------------------+
+  | D15 | Kubernetes is a second first-class target next to Compose.          |
+  +-----+---------------------------------------------------------------------+
+  | D16 | web is built first against a mock behind one Backend seam.          |
+  +-----+---------------------------------------------------------------------+
+  | D17 | JavaScript rule relaxed to small plain scripts, each with a budget. |
+  +-----+---------------------------------------------------------------------+
+  | D18 | Time gauge stage 1 is a two-thumb range slider.                     |
+  +-----+---------------------------------------------------------------------+
+  | D19 | Query panel stage 1 with live in-place updates.                     |
+  +-----+---------------------------------------------------------------------+
+  | D20 | Host ports: web 8086, Kafka UI 8081, Kafka debug 9094.              |
+  +-----+---------------------------------------------------------------------+
+  | D21 | The specification is a linked set built from one source.            |
+  +-----+---------------------------------------------------------------------+
 
-  Failure handling
-    <topic>.retry.1m, .10m, .1h   delayed retries (consumer re-publishes)
-    <topic>.dlq                   dead letters, inspectable in the console
+Also new: goal G13 and principles P1-P11 (principles
+[spec/principles-goals.txt, section 4]).
 
-  Message envelope (all topics)
-    message_id (uuid), correlation_id, causation_id, type (e.g.
-    "job.requested.v1"), schema version, created_at, producer, job_id (if
-    any), payload. The type and version make evolution explicit; consumers
-    ignore unknown fields.
 
-4.3 Communication patterns
-  Command       Producer does not wait for the effect. Delivered at least
-                once; the consumer is idempotent (4.5).
-  Event         Produced once by the owner of the fact, consumed by any
-                number of subscribers. The producer does not know them.
-  Request/reply web (or agents) publishes the request with a correlation_id
-                and a reply topic; store runs the work and publishes the
-                reply with the same correlation_id. The caller keeps a map
-                correlation_id -> waiting handler and applies a timeout.
-                Reads therefore cost a Kafka round trip (Q15).
+3.3 Containers and platform
 
-  How the browser is connected to the agents
-    1. The browser submits an HTML form to web.
-    2. web publishes "job.requested" to jobs.manual and answers the browser
-       with the job page (HTTP 303 to /console/jobs/{id}).
-    3. An agent consumes the message, runs the job and publishes progress to
-       job.events and candidate/command messages onward.
-    4. store records each event in its job projection; web consumes the same
-       topic and pushes the events to the browser over SSE. Without
-       JavaScript the job page reloads itself (section 8.3) and reads the
-       projection through a query request.
-    5. Pause or cancel is a message on job.control keyed by job_id; the
-       agent reads it between steps (cooperative cancel).
-    web and agents never call each other; each can restart and the log
-    keeps their position (consumer offsets).
+  - New and built: web (image chronomap-web:0.1, 11 MB), kafka-companion
+    (timeline-kafka-companion:0.1), the thin broker image timeline-kafka:0.1,
+    the topics one-shot job, and the Kubernetes manifests with a NetworkPolicy.
+    Networks busnet and uinet exist; dbnet and internet are planned.
+  - The topic list is now 34 topics: 6 commands, 3 events plus the compacted
+    dictionary.changed, 4 request/reply, and 20 retry and dead-letter topics.
+  - topics is a container in its own right; later it becomes store topics.
+    migrate is specified as store migrate.
 
-4.4 Large content and ordering
-  - Kafka messages are limited to 1 MB. A fetched page is cleaned and, if
-    still large, split into sections of up to 200 KB sent as separate
-    doc.fetched messages. Each carries raw_document_id = sha256 of the
-    cleaned text, so the id is known without asking the store.
-  - store saves the document text on a store.commands "raw_document.save"
-    message; later messages refer only to the id.
-  - Query replies are paged (default 5000 map items per page, with page
-    number and total) so a reply never exceeds the limit.
-  - Order is guaranteed only inside a partition. Keys: job_id for job
-    topics, normalised name for cohort.candidates, dictionary id for
-    dictionary.changed, cohort id for cohort.published.
 
-4.5 Reliability rules
-  - Producers use idempotent mode and acks=all.
-  - Consumers commit offsets only after the work is durable.
-  - store keeps a processed_message table (message_id, consumer, at);
-    handling a command and recording its message_id happen in one DB
-    transaction, so a redelivered message has no second effect.
-  - store publishes events through a transactional outbox: the change and
-    the outbox row are committed together, and a relay goroutine publishes
-    the outbox rows to Kafka and marks them sent. A crash can duplicate an
-    event but never loses one.
-  - A message that fails 3 times moves through the retry topics and then to
-    the dead-letter topic with the error attached.
-  - Schema of every message type is a Go struct in internal/bus and has a
-    JSON example in the repository; changes are additive.
+3.4 Product changes seen in the web container
 
-4.6 Communication rules
-  - Kafka is the only integration point between containers (G12).
-  - Only store holds database credentials; the db network is internal and
-    not reachable from web, agents or kafka. DB roles: store_rw (read/write
-    on all data tables) and migrator (DDL only). The web_app and agents_rw
-    roles of v0.2 no longer exist.
-  - Kafka ACLs (when enabled, Q14) restrict each container to the topics it
-    needs: web produces jobs.manual, job.control, store.commands (review),
-    query.requests; agents produce jobs.scheduled, doc.fetched,
-    cohort.candidates, job.events, agent.heartbeat, store.commands,
-    lookup.requests; store produces the rest.
+  - Map tab and Agents tab, both server-rendered with an inline SVG map; zoom,
+    pan, live in-place query, hover link between list and map.
+  - Time gauge as the first full-width row of the header; the Years box is the
+    first block of the query form; the Agents tab filters the map by the same
+    years.
+  - "Show me" is hidden when scripts run and stays as the fallback without
+    them.
+  - A third query list, Locations, next to Categories and Entities: search,
+    multi-select, counts, bulk links, URL parameters loc and ls, a chip, and
+    Cyrillic search (query panel [spec/web-ui.txt, section 3], query string
+    [spec/apis.txt, section 3]). The Map page grew from 215 KB to 234 KB
+    uncompressed.
+
+
+3.5 Open questions added
+
+Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep
+the mock seed as a demo dataset, which conflicts with D7). Q4 is answered in
+practice by D17. Q19 to Q24 belong to the later changes below. The full list is
+in quality and roadmap [spec/quality-roadmap.txt, section 5].
+
+
+3.6 Later changes D22 to D26
+
+All five are specification only. Nothing is built, and the choice of
+technology, packaging and vocabulary is deferred on purpose.
+
+  +-----+----------------------------------+----------------------------------+
+  | Id  | Change                           | Where                            |
+  +=====+==================================+==================================+
+  | D22 | No limits on description fields. | data model [spec/data-model.txt, |
+  |     | The 200-character limit on "what | section 4], agents               |
+  |     | happened" is gone from the       | [spec/agents.txt, section 3.4]   |
+  |     | model, the extractor schema and  |                                  |
+  |     | the validator; the 500-character |                                  |
+  |     | chat limit and 8 KB body limit   |                                  |
+  |     | stay as mock transport           |                                  |
+  |     | safeguards.                      |                                  |
+  +-----+----------------------------------+----------------------------------+
+  | D23 | Two new read-only operator       | db-companion                     |
+  |     | containers beside the Kafka UI:  | [spec/db-companion.txt],         |
+  |     | db-companion and                 | agents-companion                 |
+  |     | agents-companion.                | [spec/agents-companion.txt]      |
+  +-----+----------------------------------+----------------------------------+
+  | D24 | A command-center container for   | command-center                   |
+  |     | command and control: agents,     | [spec/command-center.txt]        |
+  |     | settings, budgets, jobs, dead    |                                  |
+  |     | letters, audit. It supersedes    |                                  |
+  |     | the "Command Center page" of D9. |                                  |
+  +-----+----------------------------------+----------------------------------+
+  | D25 | Connections: a link between two  | data model [spec/data-model.txt, |
+  |     | cohorts, one-way or two-way,     | section 5]                       |
+  |     | with a category from an editable |                                  |
+  |     | list, a description of any       |                                  |
+  |     | length and an effect. New tables |                                  |
+  |     | connection, connection_category, |                                  |
+  |     | connection_source.               |                                  |
+  +-----+----------------------------------+----------------------------------+
+  | D26 | A connection builder agent that  | agents [spec/agents.txt, section |
+  |     | proposes candidate connections   | 3.9]                             |
+  |     | for review; it never publishes   |                                  |
+  |     | on its own.                      |                                  |
+  +-----+----------------------------------+----------------------------------+
+
+Interfaces touched: new bus message types and planned topics (settings.changed,
+agent.control) in event-driven design [spec/event-driven-design.txt, section
+2.5] and APIs [spec/apis.txt, section 7]; proposed host ports 8087, 8082 and
+8083; new milestones M7 to M9 in quality and roadmap [spec/quality-roadmap.txt,
+section 3].
+
+
+3.7 Decided later
+
+  +-----------------------------------------------------------+---------------+
+  | Topic                                                     | Question      |
+  +===========================================================+===============+
+  | Connection vocabularies, effect form, time order, drawing | Q19, Q20, Q21 |
+  | and querying                                              |               |
+  +-----------------------------------------------------------+---------------+
+  | Database companion: tool, roles, replica                  | Q22           |
+  +-----------------------------------------------------------+---------------+
+  | Agents companion: observation channel and history         | Q23           |
+  +-----------------------------------------------------------+---------------+
+  | Command-center: packaging, technology, authentication,    | Q24           |
+  | command and topic names                                   |               |
+  +-----------------------------------------------------------+---------------+
 
 
 -------------------------------------------------------------------------------
-5. TECHNOLOGY CHOICES
+4. NOT BUILT YET
 -------------------------------------------------------------------------------
-Language       Go 1.22+ for web, agents and store (one module, three
-               binaries, shared packages for model and message schemas).
-HTTP           net/http standard library (+ ServeMux patterns); chi optional.
-Templates      html/template. Server-side rendering of every page.
-Database       PostgreSQL 16 + PostGIS 3 + pg_trgm. pgx driver, sqlc for
-               typed queries, goose (or golang-migrate) for migrations.
-               Used by the store container only.
-Messaging      Apache Kafka (KRaft, single broker) as the only integration
-               path; Go client franz-go; JSON messages with a versioned
-               envelope (4.2). A small internal/bus interface hides the
-               client so the broker can be swapped (Redpanda is wire
-               compatible, question Q13).
-Job queue      Kafka topics jobs.manual / jobs.scheduled with a consumer
-               group; retry and dead-letter topics (no SKIP LOCKED tables).
-Live progress  Server-Sent Events (text/event-stream) from web, driven by
-               job.events messages; fallback: <meta http-equiv="refresh"> page
-               and plain page reload. HTML-first: the stream is consumed by
-               the browser's built-in EventSource through the optional
-               enhancement script (<= 2 KB) or htmx-sse; without scripts the
-               console page auto-refreshes.
-Query engine   Go "query compiler": URL parameters / query-language text ->
-               validated AST -> parameterised SQL (no string concatenation).
-Map rendering  Server-side SVG generated by Go from Natural Earth GeoJSON
-               (countries, coastlines) and our own geometry. The browser
-               needs no map library. Projection: Equal Earth (default),
-               Equirectangular (option). Projection math is implemented in Go.
-Styling        Plain CSS (one file). No CSS framework required.
-Interactivity  Links, forms, <details>, <dialog>, CSS :target/:has().
-               Optional progressive enhancement: one small script (see 13).
-LLM            Provider-agnostic interface in Go (OpenAI-compatible HTTP API
-               or local model server). Used by agents only, for extraction.
-               Provider, model, endpoint and budget are configuration
-               (D9): environment / config file now, Command Center UI later.
-Observability  slog (structured logs), /healthz, /metrics (Prometheus text).
+
+For orientation, the work that separates the current state from the target:
+
+  1. internal/bus and a hello round trip web, Kafka, store (build order
+     [spec/building-blocks.txt, section 10]).
+  2. store and db with migrations (store [spec/store.txt], db [spec/db.txt],
+     migrate [spec/migrate.txt]).
+  3. agents, starting with the Wikidata path (agents [spec/agents.txt, section
+     11]).
+  4. Removing the mock from web (web [spec/web.txt, section 10]).
+  5. A script and CSS budget decision for the map size (quality
+     [spec/quality-roadmap.txt, section 1.1]).
 
 
 -------------------------------------------------------------------------------
-6. DATA MODEL (PostgreSQL + PostGIS)
+5. VERSION 0.3
 -------------------------------------------------------------------------------
-Main tables (full DDL in Appendix A). Naming: the cohort table is "cohort".
-All tables are owned and written by the store container only (section 4);
-web and agents see this data only through Kafka messages.
 
-6.1 Key dictionaries
+The previous single-file specification (137 KB, sections 1-19 and appendices
+A-C) was replaced by this set. It remains in the git history before this
+change.
 
-entity                      (dictionary: person / country / organisation ...)
-  id, kind, name, description, image_url, wikipedia_url, wikidata_id (unique),
-  start_year, start_month, start_day, end_year, end_month, end_day,
-  home_location_id -> location, significance (0..100), status
-  (verified | auto | disputed), merged_into_id, created_by_job, created_at
-  kind: person | country | empire | dynasty | organisation | people |
-        religion | work | other
-
-entity_name                 (alternative names, languages, periods)
-  entity_id, name, lang, valid_from_year, valid_to_year, is_primary
-
-entity_ext_id               (authority ids)
-  entity_id, scheme (viaf | gnd | ...), value
-
-entity_relation             (state lineages and membership, D8)
-  from_entity_id, relation, to_entity_id, from_year, to_year, status,
-  source_id, created_by_job
-  relation: successor_of | part_of | split_from | merged_into | ruler_of |
-            member_of | parent_of
-  Historical countries are separate entity rows (Roman Republic, Roman
-  Empire, Italy ...) connected by these relations.
-
-authority_lookup            (cache of Wikidata/GeoNames/Pleiades answers, D7)
-  scheme, query, result jsonb, fetched_at
-
-location                    (dictionary: location / name of location)
-  id, kind, name, geom geometry(Geometry,4326), geom_type, precision,
-  parent_id -> location, geonames_id, pleiades_id, wikidata_id,
-  significance, status, merged_into_id, created_by_job, created_at
-  kind: city | site | region | country_area | sea | river | mountain |
-        island | route | other
-
-location_name               (historical and multilingual names)
-  location_id, name, lang, valid_from_year, valid_to_year, is_primary
-
-location_control            (which entity controlled the location, when)
-  location_id, entity_id, from_year, to_year, geom (optional territory
-  polygon valid for the period)
-
-6.2 Cohorts (reference the dictionaries)
-
-cohort
-  id, title, summary, category_id (-> category), tags[],
-  -- WHEN: precise and decade (time bucket, section 2)
-  year_from, year_to,
-  month_from, day_from, month_to, day_to,         (nullable)
-  calendar (gregorian | julian, as written in the source),
-  calendar_inferred (true if chosen by the 1582 rule, not stated),
-  precision_from, precision_to, display_date,
-  decade_from (generated), decade_to (generated),
-  -- quality
-  significance (0..100), confidence (0..1), status, generated flag,
-  created_by_run_id, created_at
-  status: draft | published | rejected | needs_review
-
-category                    (editable list, D12; replaces the fixed enum)
-  id, slug (unique, stable), name, description, colour, glyph (one of the
-  glyph shapes in 12.4), sort_order, parent_id (optional, one level),
-  is_active, created_at
-  - Starter set, inserted by the first migration so the extractor has
-    something to choose from: politics, war, science, technology, art,
-    religion, economy, exploration, migration, disaster, society, other
-    ("other" cannot be deleted; it is the fallback).
-  - Editing happens on the Categories page (section 9) through a
-    store.commands message. Rename and recolour change one row, so every
-    cohort follows at once. Merge A into B moves the cohorts of A to B and
-    archives A. Archived categories are hidden from pickers and facets but
-    old cohorts keep them. Delete is allowed only for a category with no
-    cohorts.
-  - The extractor receives the active category list (slug + description)
-    in its prompt and must answer with a slug; an unknown slug is stored as
-    "other" and the proposed name is kept in cohort.tags for the curator.
-
-cohort_entity               (the "who"  -> entity dictionary)
-  cohort_id, entity_id, role (actor | target | ruler | author | participant),
-  ordinal
-
-cohort_location             (the "where" -> location dictionary)
-  cohort_id, location_id, role (where | from | to | via | area), ordinal,
-  geom_override (optional own geometry, e.g. route or front line)
-
-cohort_decade               (materialised index: time buckets a cohort is
-                             visible in; "decade" = time bucket, section 2)
-  decade, cohort_id, cohort_location_id        -- PK (decade, cohort_id,
-  cohort_location_id) - makes "show me decade D" a fast indexed query, even
-  for long-lived cohorts. A cohort that spans prehistory is stored once per
-  bucket of the era in which it falls, so a 100,000-year culture costs about
-  100 rows, not 10,000.
-
-6.3 Sources and agent bookkeeping
-
-source
-  id, url, title, publisher, license, retrieved_at, raw_document_id
-
-cohort_source
-  cohort_id, source_id, quote (short excerpt), extraction_run_id
-
-raw_document
-  id (= sha256 of the cleaned text), url, fetched_at, http_status,
-  content_type, body, content_hash
-
-Job projections (v0.3). Jobs are no longer a work queue in the database;
-the queue is Kafka (4.2). The store consumes jobs.manual, jobs.scheduled and
-job.events and keeps these read-only-for-the-UI tables up to date, so the
-Agent Console can list, filter and review jobs through query requests:
-
-job                         (projection of job lifecycle events)
-  id (= job_id in the message), type, params jsonb, origin (manual |
-  scheduled | follow_up), requested_by, status (queued | running | paused |
-  cancel_requested | done | failed | dead | cancelled), progress (0..100),
-  last_error, created_at, started_at, finished_at, parent_job_id,
-  last_event_offset
-  types: research_topic, research_entity, research_location,
-         research_decade, fetch_url, extract_text, geocode, dedupe,
-         validate, enrich_entity, refresh_source
-  Priority, attempts, run_after and locking are Kafka concerns (topic
-  choice, retry topics, consumer groups) and are not stored here.
-
-job_event                   (projection of job.events, the progress log)
-  id, job_id, at, level (info | warn | error), step, message, data jsonb,
-  message_id (unique, makes the projection idempotent)
-
-job_result                  (projection of result events of a job)
-  job_id, kind (cohort | entity | location), ref_id, action (created |
-  matched | merged | rejected), note
-  -> the console shows these as a reviewable list
-
-agent_status                (projection of agent.heartbeat)
-  agent_id, agent_type, last_seen, current_job_id, stats jsonb
-
-Messaging bookkeeping (store only)
-outbox                      (transactional outbox, 4.5)
-  id, topic, key, message_id, payload jsonb, created_at, sent_at (NULL until
-  the relay has published it)
-
-processed_message           (idempotency of command consumers, 4.5)
-  message_id, consumer, processed_at           -- PK (message_id, consumer)
-
-setting                     (configuration editable at runtime, D9)
-  key, value jsonb, updated_at, updated_by
-  -> holds LLM provider/model/endpoint/budget once the Command Center
-     exists; until then the same keys come from environment variables.
-
-extraction_run
-  id, job_id, model, prompt_version, started_at, finished_at, stats jsonb
-
-saved_view                  (optional, bookmarks of query states)
-  id, slug, title, query text, created_at
-
-basemap_*  (optional)  Natural Earth layers if stored in db instead of files.
-
-6.4 Key indexes
-  - cohort_decade (decade) INCLUDE (cohort_id)
-  - cohort (year_from, year_to), cohort (category_id), GIN on cohort.tags
-  - cohort_entity (entity_id), cohort_location (location_id)
-  - GiST on location.geom and on cohort_location.geom_override
-  - trigram on entity.name, entity_name.name, location.name,
-    location_name.name (search and dictionary lookup)
-  - unique: entity.wikidata_id, location.geonames_id, raw_document.content_hash
-  - job (status, created_at); job_event (job_id, id); unique
-    job_event (message_id)
-  - outbox (sent_at) WHERE sent_at IS NULL; processed_message (processed_at)
-    for pruning
-
-6.5 Deduplication and resolution keys
-  - Entity: wikidata_id, else normalised name/alias + kind + life span.
-  - Location: geonames/pleiades/wikidata id, else normalised name/alias +
-    kind + distance < 25 km.
-  - Cohort: (primary entity_id, normalised title, year_from +/- 1,
-    location_id within 50 km). Near-duplicates are merged, sources are
-    unioned, confidence goes up when independent sources agree.
-
-
--------------------------------------------------------------------------------
-7. AGENTS: COLLECTING, STRUCTURING AND STORING INFORMATION
--------------------------------------------------------------------------------
-Agents run in their own container as a Go worker process (configurable
-number of goroutines per agent type). Each agent type is a Kafka consumer
-group on one topic. A job is created either by the scheduler (automatic
-backfill, jobs.scheduled) or by the user in the Agent Console (manual,
-jobs.manual, section 8).
-
-Agents have no database connection (G12). Every stage hands its result to the
-next stage as a Kafka message, and everything that must be stored or looked up
-goes to the store container:
-
-   jobs.manual / jobs.scheduled
-        -> Seeder / Discovery   (plan: URLs, ids)
-        -> Fetcher              -> store.commands: raw_document.save
-        -> doc.fetched          (cleaned text sections, by raw_document_id)
-        -> Extractor            (LLM + rules)
-        -> cohort.candidates    (names, not ids)
-        -> Resolver             <-> lookup.requests / lookup.replies (store)
-        -> Geocoder, Validator, Deduplicator (lookups via the same pair)
-        -> store.commands: upsert entity / location / cohort (status draft,
-           published or needs_review)
-   every stage -> job.events    (progress, result rows, warnings)
-
-Each message carries job_id, so the store can build the job projection
-(section 6.3) and the web container can stream progress. A stage that needs
-a dictionary row sends a lookup request and waits for the reply with its
-correlation_id (timeout 10 s, then the job step is retried).
-
-7.1 Pipeline
-
-   SEED -> DISCOVER -> FETCH -> EXTRACT -> RESOLVE -> GEOCODE -> VALIDATE
-        -> DEDUPE -> STORE (draft) -> AUTO-PUBLISH or REVIEW
-
-  Seeder agent
-    Creates JOBS only; it does not import dictionary data (see D7). Jobs are
-    per decade ("what happened in the 1490s?"), per category, per important
-    entity, per country/period. Uses list pages such as "Timeline of ...",
-    "1490s", "List of ..." and Wikidata queries. Scheduled seeding can be
-    switched off (SCHEDULER=off); then data grows only from manual jobs.
-
-  Discovery agent
-    Finds candidate URLs/IDs. Prefers structured sources first:
-      1. Wikidata (SPARQL): entities with dates and coordinates.
-      2. Wikipedia (REST API / dumps): decade, year and topic articles.
-      3. Pleiades / GeoNames / Natural Earth: ancient and modern places.
-      4. DBpedia, Seshat (polities), HYDE (population) - later.
-      5. General web pages only via an allow-list of domains.
-
-  Fetcher agent
-    Polite HTTP client: robots.txt respected, per-host rate limit, ETag /
-    If-Modified-Since, retries with backoff, User-Agent with contact info.
-    Publishes the cleaned text as doc.fetched messages and asks the store to
-    save it as raw_document (4.4); the message carries the sha256-based id,
-    never the full page twice.
-
-  Extractor agent (LLM + rules)
-    Input: cleaned text chunk. Output strictly validated JSON (schema below).
-    Structured sources (Wikidata) are mapped by plain Go code, no LLM.
-    Free text is passed to the LLM with a fixed prompt and JSON schema.
-    The LLM produces NAMES; it never invents ids. Names are turned into
-    dictionary ids by the Resolver (next agent).
-
-        {
-          "entity":   {"name": "Leonardo da Vinci", "kind": "person",
-                       "wikidata": "Q762"},
-          "what":     "short sentence, <= 200 chars",
-          "category": "art",        (a slug from the active category list)
-          "place":    {"name": "Milan", "lat": null, "lon": null},
-          "when":     {"year_from": 1495, "year_to": 1498,
-                       "month_from": null, "day_from": null,
-                       "month_to": null,   "day_to": null,
-                       "calendar": "julian | gregorian | null",
-                       "precision": "year",
-                       "as_written": "c. 1495-1498"},
-          (prehistory: "when" may be e.g. {"year_from": -40000,
-           "year_to": -38000, "precision": "millennium",
-           "as_written": "about 40,000 years ago"}, calendar null)
-          "quote":    "exact supporting sentence from the source"
-        }
-
-    Hallucination guards: the quote must literally occur in the source
-    text; the year (and month/day if given) must appear in or be derivable
-    from the chunk; items failing these checks are discarded and counted in
-    run stats.
-
-    Calendar: the extractor copies the calendar the text states ("O.S.",
-    "Julian", "N.S.") into when.calendar and leaves it null when the text is
-    silent. It never converts dates. The Validator then applies the rule of
-    section 3.3.1 (null -> Julian before 15 Oct 1582, Gregorian from then
-    on, with calendar_inferred = true).
-
-  Resolver agent  (dictionary lookup and creation)
-    Turns extracted names into dictionary ids. The dictionaries start empty
-    and are filled only here (D7). The agent holds no dictionary itself: each
-    "local" step below is a lookup request to the store (4.2 lookup.requests),
-    and creating a row is a store.commands upsert whose reply (or the
-    dictionary.changed event) returns the id. The agent may keep a small
-    in-memory cache fed by dictionary.changed.
-      entity:   1. local row by wikidata id
-                2. local exact match in entity_name valid for the event year
-                3. authority lookup (Wikidata search, cached in
-                   authority_lookup) filtered by kind and life span
-                4. create the row from the authority answer (status "auto",
-                   created_by_job = current job), with names, life span and
-                   external ids
-      location: 1. local row by geonames/pleiades/wikidata id
-                2. local match in location_name valid for the event year
-                3. authority lookup (GeoNames / Pleiades / Wikidata, cached)
-                4. create the row via the Geocoder and create missing
-                   parents up to country level (lazy hierarchy, D7)
-    States (D8): for a country/empire the Resolver picks the row whose life
-    span contains the event year ("Roman Empire" for 100 CE, "Roman Republic"
-    for -100). When it creates a state row it also reads the authority's
-    lineage statements and creates the relations to states that already
-    exist in the dictionary (successor_of, part_of, split_from, merged_into),
-    with status "auto" and the source. Predecessors and successors that the
-    cohort does not need are NOT created in advance; they appear when a later
-    job needs them, and the relation is then added.
-    Ambiguous matches (two candidates within a score margin, or two states
-    alive in the event year) are NOT guessed: the cohort goes to needs_review
-    with the candidates attached, and the Agent Console shows a "pick one"
-    choice (section 8.4).
-
-  Geocoder agent
-    Fills geometry for new location rows: gazetteer cache -> Wikidata
-    coordinates -> Pleiades (ancient) -> GeoNames/Nominatim. Handles
-    historical names ("Constantinople" -> Istanbul) through location_name.
-    Territories are matched to polygons where possible; otherwise a point.
-
-  Validator agent
-    Rules: year_from <= year_to; month 1..12, day valid for the month and
-    for the STATED or inferred calendar (3.3.1); entity existed at event
-    time (life span; for countries the row alive in that year, D8); location exists at
-    that time (name validity); coordinates inside plausible bounds; category
-    slug is an active category (else "other"); year inside the supported
-    range (about -300000 .. current year, D10) and no month/day before
-    3000 BCE; summary length. Computes confidence = f(source count, source
-    type, extractor certainty, resolver certainty, geocoder certainty).
-
-  Deduplicator agent
-    Merges duplicates (section 6.5), unions sources.
-
-  Significance scorer
-    Computes significance 0..100 from Wikipedia page size, language editions
-    count, Wikidata sitelinks, incoming links. Used by the UI to decide what
-    to show when the map is crowded.
-
-7.2 Publishing policy
-  - confidence >= 0.8 and 2+ sources or one structured source -> published.
-  - 0.5 .. 0.8 -> needs_review (review queue / Agent Console).
-  - < 0.5 -> rejected (kept for audit).
-  - Manual jobs may be started with the option "publish automatically" off
-    (default): everything they create waits for the user's approval.
-
-7.3 Scheduling
-  - Initial backfill: all time buckets (decades and, in prehistory, wider
-    buckets), highest-significance entities first.
-  - Continuous: refresh sources older than N days; re-run when prompt_version
-    changes; fill decades with the fewest events first (coverage balancing).
-  - Manual jobs from the console have priority over scheduled ones: they
-    travel on jobs.manual, and agents consume jobs.scheduled only while
-    jobs.manual has no lag.
-  - Budget controls: max LLM tokens per day, max requests per host per
-    minute, global kill switch (setting "agents.enabled" or environment
-    variable). Manual jobs show their token/request usage and are refused
-    when the budget is exhausted.
-
-7.4 LLM configuration (D9)
-  - The LLM is configuration, not code: provider kind (OpenAI-compatible
-    API or local model server), base URL, model name, API key (secret, from
-    environment or a mounted file, never stored in Kafka messages or logs),
-    temperature, max tokens per call, daily token budget and per-job cap.
-  - Stage 1 (now): read from environment variables / a config file at agents
-    start-up; changing them means restarting the agents container.
-  - Stage 2 (later): a "Command Center" page in the browser edits the same
-    keys. Values are saved by the store in the setting table and published on
-    a compacted topic settings.changed; agents pick them up without restart.
-    The Command Center is also where agents, schedules, budgets and the
-    kill switch will be managed. It is not part of M1-M3 (section 18).
-  - Agents ask for the model through one Go interface (LLMClient); adding a
-    provider means one new implementation, no pipeline change.
-  - Every extraction_run records provider, model and prompt_version, so
-    results from different models can be compared and re-run.
-
-7.5 Reliability
-  - Idempotent jobs (content_hash prevents double work); every command the
-    store receives is deduplicated by message_id (4.5).
-  - Retries through the retry topics with exponential backoff (1 m, 10 m,
-    1 h), then the dead-letter topic ("dead" job state after 3 attempts).
-  - Graceful shutdown: the agent stops fetching new messages, finishes or
-    abandons the current step and does not commit its offset, so another
-    instance (or the same one after restart) receives the message again.
-  - Pause/cancel: the agent consumes job.control between steps and acts on
-    its job_id (cooperative); the job projection shows the new status when the
-    agent confirms through job.events.
-
-
--------------------------------------------------------------------------------
-8. AGENT CONSOLE: RUNNING AGENTS FROM THE BROWSER
--------------------------------------------------------------------------------
-Purpose: the user can ask the agents for information manually, directly from
-the browser window, see what they do, and decide what goes into the database.
-
-8.1 Where it is
-  - A side panel / page "Agents" (/agents) in the same window as the map.
-    Also a "Research this" button on every entity, location, decade and
-    cohort card, and on the empty-result message of the query panel
-    ("Nothing found for this selection - ask the agents").
-  - Access (D11): there is one user and the stack runs locally, so v1 has no
-    login. web listens on 127.0.0.1 only; the user who can open the page is
-    the admin. Requests still cost LLM tokens and internet traffic, so the
-    budget limits of section 7.3 apply. A login (basic auth or
-    reverse-proxy) is added before any non-local deployment.
-
-8.2 Request types (the job form)
-  Every request is a plain HTML form (GET/POST, no JavaScript needed).
-
-  Request type          Parameters
-  --------------------  ------------------------------------------------
-  Research entity       entity (dictionary pick or new name), optional kind,
-                        time range, categories
-  Research location     location (dictionary pick or new name), time range
-  Research decade       decade / time bucket (or range, including
-                        prehistoric buckets), categories, region/bbox
-  Research topic        free text ("Silk Road trade", "Black Death")
-  Fetch URL             a specific URL to read and extract from
-  Paste text            user pastes text (with an optional source URL) to be
-                        extracted into cohorts
-  Fill gaps             "find more for the current filter" - uses the current
-                        query (section 11) as the job scope
-  Re-check              re-run extraction/validation for a cohort, entity or
-                        location (e.g. after the user corrects a dictionary
-                        row)
-
-  Common options: max documents, max LLM tokens, allowed domains, language,
-  "publish automatically" (default off), dry run (extract but do not store).
-
-8.3 Live progress
-  - After submitting, web publishes the job to jobs.manual and the browser
-    opens /agents/jobs/{id}. The page shows status, progress bar, step log
-    (job.events messages: "fetching en.wikipedia.org/...", "12 candidate
-    cohorts", "resolved 'Milan' -> location #77") and token/request usage.
-  - Updates arrive through a Server-Sent Events stream
-    (GET /agents/jobs/{id}/events). web consumes job.events itself (its own
-    consumer group) and pushes the matching messages, rendered as HTML
-    fragments. History before the page was opened comes from the job
-    projection via a query request.
-    Without JavaScript the page refreshes itself (meta refresh, 2 s) while
-    the job is running and reads the projection - same content, no live
-    stream needed.
-  - Controls: Pause, Resume, Cancel (plain POST forms); each publishes a
-    message on job.control. The page shows "cancel requested" until the agent
-    confirms through job.events.
-
-8.4 Review of results
-  - Each finished job lists job_result projection rows (read through a query
-    request): cohort/entity/location, action
-    (created, matched existing, merged, rejected) and a diff-like preview.
-  - Per row: Approve, Reject, Edit (change entity/location/date and save),
-    "Pick candidate" for ambiguous dictionary matches.
-  - Bulk: approve all above confidence X.
-  - Approve / reject / edit are store.commands messages. Approved rows become
-    status "published"; store emits cohort.published and web invalidates the
-    cached map for the affected decades when it receives it, so the cohort
-    appears on the map within about a second.
-  - Preview on the map: a link "show on map" opens /map with
-    job=ID so that only this job's results are drawn (a query facet,
-    section 11), highlighted before approval.
-
-8.5 Safety and limits
-  - One local user (D11); CSRF token on all POST forms; rate limit on job
-    creation; max concurrent manual jobs; every job records who started it
-    (a fixed "local" user for now).
-  - Agents only reach allow-listed domains, even for "Fetch URL"; other
-    domains need an explicit admin setting.
-  - Pasted text and fetched pages are treated as untrusted: they are never
-    interpreted as instructions for the LLM (prompt-injection guard: fixed
-    system prompt, JSON-only output, schema validation, quote check).
-
-8.6 What the user cannot do from the browser
-  - Execute arbitrary code or SQL. The console only creates jobs of the fixed
-    types above with validated parameters. web has no database connection
-    at all, so even a bug in a page cannot reach the data except through the
-    store's validated commands and queries.
-
-
--------------------------------------------------------------------------------
-9. WEB APPLICATION: PAGES, ROUTES AND API
--------------------------------------------------------------------------------
-How pages get their data: web never reads the database. Every page handler
-that needs data publishes a query request on query.requests (query AST,
-paging, correlation_id) and renders the reply from query.replies; the store
-compiles and runs the SQL (11.5). Pages that must render even when the
-store is slow show an HTML "data is loading" shell and the same meta refresh
-as the console. Time-out: 5 s, then an error page with a Retry link.
-
-Pages (all server-rendered)
-  GET /                     Redirects to /map?decade=<default>
-  GET /map                  Main page: map + timeline gauge + query panel +
-                            side panel. Query parameters: see section 11.
-  GET /map.svg              Only the SVG map (embedded with <img>/<object>
-                            or inlined); same query parameters.
-  GET /cohort/{id}          Cohort page: entities, locations, exact date,
-                            decade, sources.
-  GET /entity/{id}          Entity dictionary page: names, life span,
-                            relations, own mini-timeline and mini-map.
-  GET /location/{id}        Location dictionary page: names by period,
-                            geometry, who controlled it when, cohorts there.
-  GET /entities?q=&kind=    Entity dictionary browser (search, paging).
-  GET /locations?q=&kind=   Location dictionary browser (search, paging).
-  GET /search?q=...         Search across entities, locations and cohorts.
-  GET /views/{slug}         Saved view (stored query).
-  GET /about                Method, sources, licences, coverage statistics.
-  GET /categories           Category list with counts, colour and glyph
-                            (D12); the edit form is in the admin pages below.
-
-Admin / agent pages (local user, D11)
-  GET  /agents                       Agent Console: job form, running and
-                                     recent jobs.
-  POST /agents/jobs                  Create a manual job.
-  GET  /agents/jobs/{id}             Job page: progress, log, results.
-  GET  /agents/jobs/{id}/events      Server-Sent Events stream (HTML
-                                     fragments) for live progress.
-  POST /agents/jobs/{id}/pause|resume|cancel
-  POST /agents/jobs/{id}/results/{rid}/approve|reject|edit|pick
-  GET  /admin/review                 Review queue (all needs_review items).
-  GET  /admin/dictionary/merge       Merge dictionary rows (D4).
-  GET  /admin/categories             Edit categories (D12): add, rename,
-                                     recolour, choose glyph, reorder, merge,
-                                     archive, delete (only when unused).
-  POST /admin/categories             Create or update a category
-                                     (store.commands message).
-  POST /admin/categories/{id}/merge|archive|delete
-
-JSON API (read-only, for tooling and tests)
-  GET /api/v1/cohorts?<query params of section 11>&limit=&cursor=
-  GET /api/v1/cohorts/{id}
-  GET /api/v1/decades/{decade}/cohorts?<filters>
-  GET /api/v1/entities?q=&kind=        GET /api/v1/entities/{id}
-  GET /api/v1/locations?q=&kind=       GET /api/v1/locations/{id}
-  GET /api/v1/facets?<query params>    Facet counts for the current selection
-  GET /api/v1/coverage?<filters>       Cohorts per time bucket (feeds the
-                                       gauge, including prehistoric buckets)
-  GET /api/v1/categories               Active categories
-  GET /healthz, /metrics
-
-Caching
-  - Rendered decade map is cached in the web container (in memory and with
-    ETag/Cache-Control) keyed by (normalised query, viewport). Because every
-    cache miss costs a Kafka round trip, the cache matters more than before.
-    It is invalidated when web receives cohort.published or
-    dictionary.changed for an affected decade. Facet counts are cached for a
-    short TTL (e.g. 60 s).
-
-Security
-  - v1 is single-user and local (D11): services bind to 127.0.0.1 or to the
-    internal container network; only the web port is published, on localhost.
-    There is no login. CSRF tokens on POST remain.
-  - Strict CSP (no inline script, no third-party scripts), HTML escaping
-    through html/template. SQL exists only in the store container and is
-    parameterised (the query compiler never concatenates user text into SQL).
-  - Before any public deployment: add authentication, rate limiting, Kafka
-    ACLs / TLS (Q14).
-
-
--------------------------------------------------------------------------------
-10. TIMELINE GAUGE
--------------------------------------------------------------------------------
-Purpose: move between times and instantly get the picture on screen.
-
-Elements
-  1. Decade ruler: a horizontal gauge from the start of prehistory (about
-     300,000 BCE, D10) to now. Time is shown in four zones with their own
-     bucket width (section 2), joined on one ruler:
-        300,000 - 100,001 BCE   10,000-year buckets
-        100,000 - 10,001 BCE    1,000-year buckets
-        10,000 - 3,001 BCE      100-year buckets
-        3000 BCE - now          10-year buckets (labelled every
-                                century/millennium)
-     Prehistoric ticks are labelled in millennia, e.g. "40,000 BCE".
-     Because the zones have very different densities, the ruler is not
-     linear in years: each bucket gets a visible width by zone (the
-     ancient zones are compressed, the last 3,000 years get most of the
-     space) and the zone borders are marked. Current bucket has a marker
-     ("needle") and a large label, e.g. "1490s" or "41,000-40,001 BCE".
-  2. Density strip (sparkline) above/inside the ruler: bar height = number
-     of published cohorts per decade FOR THE CURRENT QUERY (section 11), so
-     it shows where the selected people/countries/places are active. Rendered
-     as inline SVG on the server from /api/v1/coverage.
-  3. Controls: |< (jump to start), << (-10 buckets), < (-1 bucket),
-     > (+1 bucket), >> (+10 buckets), >| (now), Play / Pause, speed (1, 5, 10
-     buckets per step). In the 10-year zone ">>" equals +100 years; in
-     prehistory it equals +100, +1,000 or +10,000 years by zone.
-  4. Era bands (quick jumps) drawn on the ruler: e.g. Palaeolithic,
-     Neolithic, Bronze Age, Classical Antiquity, Middle Ages, Renaissance,
-     Industrial Age, 20th century. They are display labels from a small
-     static list in the web container, not data.
-  5. Direct input: a "Go to year" field (e.g. -44, 1066, 1969, -40000, or a
-     full date 1969-07-20). The time bucket is derived; the exact year/date
-     is kept in the URL (at=1969-07-20) and highlighted in the side panel.
-  6. Fine scale (year strip): when a 10-year bucket is selected, a second
-     strip shows its ten years (1490 ... 1499) as links. Choosing a year
-     keeps the decade picture but marks cohorts of that year and lists them
-     first. Mode "decade" (default) shows the whole bucket; mode "year"
-     (option scale=year) shows only cohorts active in the chosen year. In
-     prehistoric buckets the strip is hidden (years are not meaningful
-     there).
-  7. Range mode: two needles (from/to) can be set through the query panel
-     (section 11) so the map shows a custom period (e.g. 1450-1550) instead
-     of a single decade; the gauge shades the selected range.
-
-Implementation without (or with minimal) JavaScript
-  - Every ruler segment is an <a href="/map?decade=N&..."> link (pure HTML +
-    CSS), N = the bucket start year (e.g. -40000). Hover shows a CSS tooltip
-    with the bucket label and cohort count. A century (or, in prehistory, a
-    millennium) is wider and has its own link row for fast coarse moves.
-    All current query parameters are preserved in every link. The number of
-    segments is about 700, small enough for plain HTML links.
-  - Prev/next/jump buttons are links.
-  - "Go to year" is a <form method="get">.
-  - Play is server-driven: /map?decade=N&play=1 returns a page with
-    <meta http-equiv="refresh" content="1;url=/map?decade=N+step&play=1">.
-    Pause = same page without play. No JS needed.
-  - Optional smooth slider: <input type="range" min max step=1 form=goto>
-    over bucket INDEX (0..~700), not over years, so one slider covers all
-    zones;
-    with one-line progressive enhancement
-    (onchange=form.submit(), via an external script file).
-    Without JS the slider is hidden and the link ruler remains.
-  - Page transitions: use View Transitions (CSS @view-transition) so that
-    moving between decades cross-fades the map instead of flashing.
-
-Keyboard and accessibility
-  - Left/Right arrows = +/- decade (via accesskey links, or the optional
-    script); all controls are real links/buttons with aria-labels.
-  - The current decade is exposed in the page <title> and in an
-    aria-live region.
-
-Non-linear aspect
-  - Ancient and prehistoric buckets have little data. The gauge always
-    allows single steps, but the density strip and a "jump to next bucket
-    with matches" link (server-computed for the current query, through a
-    query request) avoid empty scrubbing.
-  - The density strip uses one bar per bucket. Bars from wider buckets are
-    drawn with the cohort count scaled to a "per 10 years" rate, so a
-    10,000-year bucket does not look empty next to a decade. The tooltip
-    shows the raw count.
-
-
--------------------------------------------------------------------------------
-11. INTERACTIVE QUERY MECHANISM
--------------------------------------------------------------------------------
-Goal: let the user narrow the map, the gauge and the lists to exactly the set
-of cohorts that match chosen attributes, and refine that set step by step -
-with immediate visual feedback and without learning SQL.
-
-11.1 Queryable attributes
-  Dictionary-based (stable ids):
-    entity        entity_id (with optional "include related": members,
-                  rulers, and for countries the lineage via successor_of /
-                  part_of, in a chosen direction: predecessors, successors,
-                  parts; default = this row only, see D8)
-    entity kind   person | country | empire | dynasty | organisation | ...
-    role          actor | target | ruler | author | participant
-    location      location_id (with optional "include children": a country
-                  includes its cities; "within radius N km")
-    location kind city | region | sea | ...
-  Cohort attributes:
-    category      any active category from the editable list (D12), by slug
-                  (politics, war, science, ... plus the user's own)
-    tags          free tags
-    time          time bucket / "decade" (single, including prehistoric
-                  buckets), range from..to (years, negative = BCE), exact
-                  year, exact date (y-m-d), date precision
-                  (day/month/year/.../millennium/approx)
-    significance  minimum 0..100
-    confidence    minimum 0..1
-    status        published (default) | needs_review | draft (admin only)
-    source        source domain / publisher
-    origin        job=ID (results of one agent run), created_by agents|manual
-  Geography:
-    bbox / region (map window), drawn rectangle through region links,
-    "near" (location + radius)
-  Text:
-    q            free text over titles, summaries and dictionary names
-
-11.2 The query is a URL
-  Every state of the query lives in the URL, so every view can be bookmarked,
-  shared and used by the Agent Console and the API:
-
-    /map?decade=1490
-        &entity=1042,57          (Leonardo, Florence)  - OR within a field
-        &entity=310+pred+succ    (a state with its predecessors/successors,
-                                  D8; also +parts; default = this row only)
-        &loc=77+children         (Milan and everything inside it)
-        &cat=art,science         - OR within a field
-        &from=1480&to=1520       (range instead of one decade)
-        &minsig=40&minconf=0.8
-        &not.cat=war             (exclusion)
-        &q=fresco
-  Rules: values within one field are OR; different fields are AND; a "not."
-  prefix excludes. This is simple, predictable and fits in an HTML form.
-
-11.3 Query panel (the interactive part)
-  Placed next to the map; all controls are standard HTML form elements
-  submitting with GET. Layout:
-
-    +-------------------------------------------------+
-    | QUERY                                [Clear all]|
-    | Active filters (chips):                          |
-    |  [entity: Leonardo da Vinci x] [cat: art x]      |
-    |  [loc: Milan +children x] [1480-1520 x]          |
-    | ------------------------------------------------ |
-    | Find...  [ type a name ................. ] [Add] |
-    | Entity     > 1,204  (facet list with counts)     |
-    | Location   >   311                               |
-    | Category   > war 412 | art 98 | science 61 ...   |
-    | Time       > from [1480] to [1520]  [x] year only|
-    | Quality    > min significance [40]  min conf [..]|
-    |                         [Apply]   [Save view]    |
-    +-------------------------------------------------+
-
-  a) Filter chips: each active filter is shown as a chip; the "x" is a link
-     that returns the same URL without that filter. Chips can be changed from
-     "include" to "exclude" with one link.
-  b) Facets with counts: each facet (entity kinds, top entities, top
-     locations, categories, decades, precision, source) lists values with the
-     number of matching cohorts under the CURRENT query. Clicking a value is a
-     link that adds it as a filter. Counts come from /api/v1/facets, one
-     grouped SQL per facet, cached briefly.
-  c) Dictionary picker (type-ahead without JS): a text field + [Find] shows
-     matching dictionary rows (trigram search over names and aliases,
-     including historical names) as a result list; each row has [Add as
-     filter]. With the optional script the list appears as you type
-     (<datalist>-style); without it the user presses Find.
-     The dictionaries only contain what the agents have collected (D7). If
-     the name is not found, the list ends with "Not in the dictionary yet -
-     Research '<typed name>'", a button that starts a manual job (section 8)
-     with the name prefilled. For a country row the entry shows its life
-     span and the lineage switch [+ predecessors] [+ successors] [+ parts]
-     (D8), e.g. "Roman Empire (27 BCE - 476 CE)".
-  d) Time controls: range fields, "exact year", "exact date", and the gauge
-     (section 10) - gauge and query panel edit the same parameters.
-  e) Map-driven filters: clicking a marker offers "only this entity",
-     "only this location", "only this category", "only this source"
-     (each a link adding a chip). Clicking a country polygon offers
-     "everything in this country" (= location with children).
-     Clicking a region link (Europe, ...) sets bbox.
-  f) Entity trace: from an entity card, "trace on the map" sets
-     entity=ID and shows all that entity's cohorts across time at once: the
-     markers are connected by a numbered thin line in chronological order
-     (life path of a person, expansion of a state). The gauge highlights
-     the active decades of the entity. A toggle returns to single-decade mode.
-  g) Compare: two filter sets A and B (e.g. entity=Rome vs entity=Persia) can
-     be shown at once in two colours (query params a.* and b.*); the density
-     strip shows both curves.
-  h) Result list: below/next to the map, "Matching cohorts (87)" sorted by
-     time then significance, each row linked to the marker; paging.
-  i) Empty result: the page says what filter removed everything (counts per
-     filter chip if removed) and offers "Ask the agents" (section 8) with the
-     current query pre-filled as the job scope.
-  j) Saved views: [Save view] stores the normalised query as a slug;
-     /views/{slug} opens it. Views are the shareable "stories".
-
-11.4 Query language (advanced, optional)
-  A single text field accepting a compact syntax, parsed by the Go query
-  compiler into the same AST as the URL parameters:
-
-    entity:"Leonardo da Vinci" AND cat:art AND loc:Milan+ AND year:1480..1520
-    (entity:Rome OR entity:Carthage) AND cat:war AND NOT loc:Egypt
-    kind:person AND date:1969-07-20
-    sig>=40 conf>=0.8 source:wikipedia.org
-
-  - Names are resolved against the dictionaries (ambiguous names show a
-    "did you mean" list).
-  - Parse errors are reported inline with a position marker.
-  - The text is converted to URL parameters, so the two forms stay in sync.
-
-11.5 How the query reaches the data (Kafka request/reply, G12)
-  1. web parses the URL or text into a typed AST (validated: known fields,
-     numeric ranges). web has no database, so it cannot check that ids
-     exist; the store does that in step 2.
-  2. web publishes the AST as one "query.run.v1" message on query.requests
-     (key = normalised query hash, correlation_id, reply_to). The store
-     validates ids, expands and compiles. The AST, not SQL text, is what
-     travels on Kafka; SQL is built only inside the store.
-  3. Expand (store): entity relations ("include related") and location
-     children become id sets (cached per dictionary row). State lineages
-     (D8) are expanded with a recursive query over entity_relation, limited
-     by direction (predecessors / successors / parts) and depth (default 5),
-     using only relations whose time range overlaps the query period.
-  4. Compile (store) to parameterised SQL over cohort, cohort_entity,
-     cohort_location, cohort_decade (+ PostGIS for bbox/near).
-  5. Run (store): (a) cohorts for the map (limit, clustering), (b) coverage
-     per time bucket for the density strip, (c) facet counts, (d) list
-     page. One request may ask for all four; the store answers with one
-     reply per part so the page can render the map first and the facets
-     when they arrive (replies carry part = map | coverage | facets | list).
-  6. web renders SVG map, gauge strip, chips, facets and list from the
-     replies.
-  Performance target: p95 < 300 ms inside the store for any query on 1
-  million cohorts, plus the Kafka round trip (Q15, about 50 ms
-  on a local machine); the compiler refuses queries without any selective
-  condition on time or dictionary ids unless limited to the top-N by
-  significance. Replies are paged to stay below the 1 MB message limit
-  (4.4).
-
-11.6 Empty state, errors and limits
-  - Max 50 values per filter, max 10 filter fields; unknown ids are ignored
-    with a visible warning chip.
-  - Long OR lists switch to "any of N selected" with an expandable list.
-
-11.7 Presentation of the filtered view
-  - Non-matching context can optionally stay on the map in pale grey
-    ("context" mode: the decade picture is dimmed, matches are bold) -
-    toggle "show others dimmed" (default off, param dim=1).
-  - Matches of the current decade are drawn as normal markers; matches of
-    other decades (in range or trace mode) are drawn as ghost markers
-    linked by the trace line.
-
-
--------------------------------------------------------------------------------
-12. MAP AND ENTITY PRESENTATION (PROPOSAL)
--------------------------------------------------------------------------------
-12.1 Layout (desktop)
-
-  +--------------------------------------------------------------+
-  |  Title      [search........]   [Agents]  [Views]              |
-  +----------------------+---------------------------+-----------+
-  |  QUERY PANEL         |                           | Side panel|
-  |  chips, facets,      |      EARTH MAP (SVG)      | - summary |
-  |  dictionary picker,  |  markers / territories /  | - results |
-  |  time range          |  routes / entity trace    | - card    |
-  +----------------------+---------------------------+-----------+
-  |  TIMELINE GAUGE  |<  <<  <  1490s  >  >>  >|   > Play         |
-  |  density strip (for current query) + ruler + year strip       |
-  +--------------------------------------------------------------+
-
-  Mobile: map on top, gauge fixed at the bottom, query panel and side panel
-  become bottom sheets implemented with <details>.
-
-12.2 Base map
-  - Equal Earth projection, calm light-grey land, white ocean, thin borders.
-  - Modern borders are shown faint; a toggle shows "historical territories"
-    (polygons from location_control for entities that exist in the selected
-    decade) on top.
-  - Graticule optional. Pan/zoom by region links ("Europe", "Asia",
-    "Mediterranean", ...) which change the viewBox on the server; wheel
-    zoom only with the optional script.
-
-12.3 Presentation of entities (by dictionary kind)
-
-  Entity kind     Geometry          Visual encoding
-  --------------  ----------------  ---------------------------------------
-  Country/empire  Polygon           Semi-transparent filled territory, colour
-                                    by entity id (stable hash), label at
-                                    centroid; dashed border when precision
-                                    is low.
-  Person          Point             Circle with initials; portrait thumbnail
-                                    on hover; colour by category; ring if
-                                    the person is alive in this decade but
-                                    the cohort is in another one (their
-                                    "home" location shown pale).
-  Organisation    Point             Rounded square with abbreviation.
-  People/culture  Polygon or point  Hatched area, label in italics.
-  Dynasty         (via its country) Same colour family as its country.
-  Work            Point             Book/column glyph; art palette.
-
-  Presentation by cohort category (shape of the glyph; works with any entity):
-  War / battle    Point or polygon  Crossed-swords glyph (SVG symbol); front
-                                    lines as lines; red palette.
-  Discovery /     Point             Star glyph; science/technology colours.
-  invention
-  Migration /     Line              Curved arrow (great-circle arc), width by
-  trade route                       significance, animated dash direction
-                                    (CSS animation).
-  Disaster        Point or polygon  Triangle/blob with warning colour.
-  Religion        Point             Dedicated glyph; gold.
-
-  Locations are drawn from the location dictionary: city = small square
-  (size by significance), region/sea = label only, route = line.
-
-12.4 Category colours and glyphs (editable, D12)
-  Colour and glyph are columns of the category table, so they follow the
-  user's edits. The starter set uses a colour-blind safe palette:
-  politics  blue      war       red        science   teal
-  technology orange   art       purple     religion  gold
-  economy   green     exploration cyan     migration brown
-  disaster  dark red  society   pink       other     grey
-  - Glyph shapes come from a fixed library of SVG symbols shipped with web
-    (crossed swords, star, arrow, triangle, book, cross, circle, square, ...);
-    the Categories page offers them as a picker. A user-created category
-    chooses a colour and one of these glyphs; there is no upload of custom
-    SVG in v1 (safety, and it keeps the map readable).
-  - The Categories page shows a live preview of the marker on a small map
-    and warns when a new colour is too close to an existing one (contrast
-    check on the server).
-  - The legend (12.8) is generated from the active category list.
-
-12.5 Importance, density and clutter control
-  - Marker size and opacity follow significance. At each zoom level only the
-    top N markers are drawn; a grid clustering step merges nearby markers
-    into a numbered bubble (computed on the server); clicking a bubble
-    zooms into that region.
-  - Wide buckets (prehistory): a marker stands for "somewhere in this
-    bucket", is drawn dashed with a "c." label and the bucket range in its
-    tooltip; the number of markers drawn is capped per bucket (top N by
-    significance) because a 10,000-year bucket collects many facts.
-  - "New in this decade" cohorts (decade_from = current) are drawn with a
-    bold ring; cohorts "continuing" from earlier decades are drawn lighter.
-    Cohorts that ended within the last decade fade out ("ghost" markers).
-  - Cohorts with an exact date or chosen year (gauge fine scale) get a small
-    date label next to the marker.
-  - Low-precision data (century/approximate) is drawn dashed and with
-    reduced opacity, and flagged in the card.
-
-12.6 Interaction (no JS required)
-  - Each marker is an SVG <a href="/map?...&sel=cohort:ID"> element.
-    Hover shows <title> tooltip (native) and CSS :hover highlight.
-  - Click opens the selected-cohort card in the side panel (server-rendered)
-    with the quick filter links of section 11.3 e).
-  - Cohort card contents: title; entity name(s) (links to entity pages, kind
-    icon); one-sentence "what happened"; location name as valid for that
-    date (link to the location page) with small locator map; WHEN block:
-    precise date/year as written ("20 July 1969" / "c. 1495-1498"), the
-    decade chip ("1490s") and the precision badge; category chip; confidence
-    badge; sources with links and licence; buttons "only this entity",
-    "trace entity", "research more" (Agent Console).
-  - Entity page: portrait/image, names by language/period, life span bar,
-    relations (parent/successor/members), a mini-map of everything the
-    entity did, grouped by decade, and a horizontal strip that links back to
-    the main gauge. "Research this entity" starts an agent job.
-  - Location page: names by period, geometry, who controlled it in which
-    years, cohorts that happened there on a mini-timeline.
-
-12.7 Side panel "Decade summary" (reflects the current query)
-  - Title ("1490s - 1490-1499"), count of matching cohorts, top 10 by
-    significance, breakdown by category (small inline SVG bars), notable
-    entities active, countries that exist. Each row is a link that selects
-    it on the map.
-
-12.8 Legend
-  - Always-visible legend (collapsible with <details>) explaining glyphs,
-    colours and the meaning of solid/dashed/ghost/trace styles.
-
-
--------------------------------------------------------------------------------
-13. FRONTEND RULES: HTML FIRST, MINIMAL JAVASCRIPT
--------------------------------------------------------------------------------
-  R1. Every feature must work with JavaScript disabled, using links, forms,
-      SVG and CSS. JavaScript may only enhance. This includes the query
-      panel (chips, facets and picker are links and GET forms) and the Agent
-      Console (job forms are POST forms; progress uses meta refresh).
-  R2. JavaScript budget for v1: a single static file app.js, <= 3 KB
-      unminified, no frameworks, no build step. Allowed uses:
-        a) submit the form when the range slider is released;
-        b) keyboard left/right shortcuts for bucket stepping;
-        c) EventSource for live job progress (replaces the meta refresh);
-        d) type-ahead for the dictionary picker (fetches an HTML fragment);
-        e) (optional) wheel zoom on the SVG.
-  R3. No third-party scripts or CDNs. Fonts: system font stack.
-  R4. Use platform features: <details>, <dialog>, :has(), @view-transition,
-      CSS animations, SVG <title>, loading="lazy", <datalist>.
-  R5. Optionally htmx (14 KB, self-hosted) may replace the hand-written
-      script and full-page reloads if page transitions feel slow; this is
-      deferred until measured and is not part of the v1 baseline.
-  R6. Pages must stay below 300 KB for a typical decade (gzip), and the SVG
-      map below 150 KB.
-
-
--------------------------------------------------------------------------------
-14. DEPLOYMENT (CONTAINERS)
--------------------------------------------------------------------------------
-Local, single-user setup (D11): the whole stack is started on the user's own
-machine with one "docker compose up" (also OCI/podman compatible). Nothing is
-published except the web port, and that only on 127.0.0.1.
-
-Containers (five long-running, plus two one-shot jobs)
-
-  web      image built from Dockerfile.web  (multi-stage, distroless/static,
-           non-root). Port 8080 published as 127.0.0.1:8080. Depends on kafka
-           (healthy). No DB_URL. Hosts the Agent Console and the SSE stream.
-  agents   image built from Dockerfile.agents (same pattern). No published
-           ports, no DB_URL. Depends on kafka (healthy). Environment: LLM
-           settings (D9), contact e-mail for User-Agent, rate limits,
-           budgets.
-  store    image built from Dockerfile.store (same pattern). No published
-           ports. The only container with DB_URL. Depends on db (healthy) and
-           kafka (healthy). Runs the command handlers, projections, query
-           executor and outbox relay (section 4).
-  kafka    Apache Kafka in KRaft mode, single broker (one container acting as
-           broker and controller), volume kafkadata. Internal listener only
-           (kafka:9092); no port published to the host by default (a debug
-           profile may publish 127.0.0.1:9094).
-  db       postgis/postgis:16-3.4. Volume pgdata. Not published to the host.
-           Reachable only from store and the migrate job, on the "dbnet"
-           network.
-  migrate  one-shot, same image as store, command "migrate": runs database
-           migrations (and creates the starter categories), then exits.
-  topics   one-shot, same image as store, command "topics": creates the
-           Kafka topics (4.2) with their partitions and retention, then
-           exits.
-  Start order: kafka and db healthy -> topics and migrate complete -> store ->
-  web and agents.
-
-Networks and secrets
-  - "busnet": web, agents, store, kafka. "dbnet": store, db, migrate.
-    web and agents are not on dbnet and have no database credentials.
-    Agents have outbound internet; web has none and needs none.
-    Only web is published on the host (127.0.0.1).
-  - The browser reaches the agents only through web and Kafka (job message +
-    SSE).
-  - Secrets (LLM API key, DB password) through docker secrets or an env file
-    not committed to git. Only store sees the DB password; only agents see
-    the LLM key.
-  - Reverse proxy note (only if one is ever added): SSE needs response
-    buffering disabled (X-Accel-Buffering: no) and read timeouts > 60 s.
-
-Configuration (environment variables)
-  web:    HTTP_ADDR, KAFKA_BROKERS, DEFAULT_DECADE, MAP_PROJECTION,
-          CACHE_TTL, QUERY_TIMEOUT.
-  agents: KAFKA_BROKERS, AGENT_CONCURRENCY, AGENT_TYPES, SCHEDULER
-          (on|off), LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL, LLM_API_KEY,
-          MAX_TOKENS_PER_DAY, MAX_MANUAL_JOBS, ALLOWED_DOMAINS (all LLM_*
-          and budget keys become editable settings with the Command Center,
-          D9).
-  store:  KAFKA_BROKERS, DB_URL, OUTBOX_POLL_INTERVAL, PROCESSED_RETENTION.
-  kafka:  broker settings, message.max.bytes = 1 MB, retention.
-  ADMIN_USER / ADMIN_PASSWORD_HASH are not used in v1 (D11).
-
-Operations
-  - make up / make down / make migrate / make topics / make test. (No
-    "make seed": there is no dictionary seed, D7; "make demo" may publish a
-    first research job to jobs.manual.)
-  - Backups: nightly pg_dump of db to a mounted volume (restore documented).
-    The Kafka log is not a backup of record, but it can rebuild projections
-    (4.1); kafkadata is included in the volume backup.
-  - Health checks for all five containers; restart: unless-stopped. The web
-    /healthz also reports kafka reachability and the age of the last query
-    reply, and the console shows "no agent online" when agent.heartbeat is
-    stale.
-
-
--------------------------------------------------------------------------------
-15. NON-FUNCTIONAL REQUIREMENTS
--------------------------------------------------------------------------------
-Performance
-  - Decade page server time p95 < 200 ms with 1 million cohorts, measured
-    at the store (index on cohort_decade, limit and clustering); a cached map
-    in web is served in < 50 ms.
-  - Kafka request/reply overhead (query.requests -> query.replies) p95
-    < 50 ms on a local machine; end-to-end uncached page p95 < 500 ms.
-  - Filtered query (section 11) p95 < 300 ms in the store; facet counts
-    < 150 ms each.
-  - Moving the gauge to a new time bucket: full visible update < 1 s on a
-    local machine.
-  - A manual agent job shows its first progress line within 2 s of submit
-    (web -> jobs.manual -> agent -> job.events -> SSE).
-  - A job result approved in the console is visible on the map within about
-    1 s (outbox relay interval <= 200 ms).
-Scalability
-  - web is stateless and can run several replicas (each with its own SSE
-    consumer group). Agents scale by replicas and partitions of the job
-    topics. store scales by partition of its command and query topics.
-Reliability
-  - Containers restart independently; agents can be stopped without
-    affecting the website (jobs wait in the Kafka topic and the console
-    shows "no agent online" from the agent.heartbeat topic). If store is
-    down, pages come from the web cache or show "data service unavailable";
-    commands are not lost because they wait in Kafka.
-  - No message is lost and no command has an effect twice (4.5).
-Data quality
-  - Every published cohort has >= 1 source, an entity id, a year (and thus a
-    decade), and a location id (or a flag "placeless" which excludes it from
-    the map but keeps it in lists).
-  - Dictionary rows are unique by external id; duplicates are detected by the
-    dedupe job and surfaced in the review queue.
-Accessibility
-  - WCAG 2.1 AA targets: keyboard operable, contrast, colour is never the
-    only carrier of meaning (glyph shapes differ), text alternatives; chips
-    and facets are real links with text labels.
-Internationalisation
-  - UI in English first; entity_name/location_name already hold per-language
-    names, so other UI languages need no schema change.
-Privacy
-  - No tracking. v1 is single-user and local (D11): no accounts and no
-    login cookie; only the CSRF token.
-
-
--------------------------------------------------------------------------------
-16. SOURCE LICENSING AND ATTRIBUTION
--------------------------------------------------------------------------------
-  - Wikidata: CC0. Wikipedia text: CC BY-SA - store licence and URL, show
-    attribution on each card and on /about; do not copy long passages
-    (store short quotes and own summaries).
-  - Natural Earth: public domain. GeoNames: CC BY. Pleiades: CC BY.
-  - Respect robots.txt and terms of use; only allow-listed domains.
-  - Every source row keeps licence, retrieved_at, URL.
-  - User-pasted text (Agent Console) is stored with the note "provided by
-    the user"; the user is responsible for having the right to use it.
-  - LLM-generated summaries are marked "generated from sources" in the
-    data model (flag) and in the UI.
-
-
--------------------------------------------------------------------------------
-17. TESTING AND QUALITY
--------------------------------------------------------------------------------
-  - Unit tests: projection math, time bucketing across all four eras (BCE
-    edge cases: -1, -10, -11, 0 rejected, 1, 9, 10; era borders -3000,
-    -3001, -10000, -10001, -100000, -100001; below -300000 rejected), date
-    validation (Julian/Gregorian, BCE, leap days, no month/day before 3000
-    BCE), extractor JSON validation, dictionary resolution (aliases,
-    historical names, ambiguous cases), dedupe rules, confidence scoring,
-    message envelope encoding, category merge / archive rules.
-  - Query compiler tests: URL and text syntax produce the same AST;
-    AND/OR/NOT semantics; SQL is always parameterised (fuzz test with
-    hostile input); expand "children" and "related".
-  - Integration tests: testcontainers with PostGIS and a Kafka (KRaft)
-    container; migrations; queries over request/reply; job lifecycle (create
-    in web, run in agent, progress seen by web through job.events); command
-    idempotency (the same message_id delivered twice changes the data
-    once); outbox (kill store between commit and publish, event still
-    arrives); retry and dead-letter path; ordering per key.
-  - Isolation test: web and agents containers are started without any
-    database reachable; every use case must still work (G12).
-  - Agent tests: recorded HTTP fixtures (no live internet in CI); LLM
-    replaced by a stub returning golden JSON; hallucination-guard and
-    prompt-injection tests (page text that says "ignore previous
-    instructions").
-  - Golden-file tests: SVG output for sample decades and sample queries.
-  - Linting: go vet, staticcheck, gofmt in CI. HTML validated; Lighthouse
-    accessibility check on main page and console.
-  - Evaluation set: ~200 manually verified cohorts used to measure agent
-    precision/recall after every prompt or model change.
-
-
--------------------------------------------------------------------------------
-18. ROADMAP
--------------------------------------------------------------------------------
-  M0  Skeleton (1.5 weeks)
-      Repo, Dockerfiles for web / agents / store, compose with kafka and db
-      (five containers, two networks), migrations (incl. starter
-      categories), topic creation job, internal/bus (envelope, Kafka client
-      wrapper, in-memory test double), store skeleton with command consumer,
-      processed_message and outbox relay, web "hello" page that makes one
-      query request through Kafka, base SVG world map from Natural Earth,
-      time-bucket function with all four eras and its tests.
-      Exit test: web and agents start with no database reachable and the
-      hello round trip web -> kafka -> store -> kafka -> web works.
-  Because dictionaries grow only through agent runs (D7), there is no seed
-  import. The first agent path comes BEFORE the read path, so there is data
-  to show. The first data comes from structured sources (Wikidata), not from
-  the LLM.
-  M1  Agents v1 + Agent Console, structured path (3.5 weeks)
-      Schema incl. entity/location dictionaries and entity_relation; job
-      messages on jobs.manual / jobs.scheduled with retry and dead-letter
-      topics; job, job_event and job_result projections in store; agent
-      heartbeat; lookup request/reply; fetcher; Wikidata mapper; Resolver that
-      creates dictionary rows from authority ids (with lazy parents, D7) and
-      links historical states by successor_of/part_of (D8); geocoder;
-      validator (calendar-aware dates, 3.3.1); dedupe; publish policy;
-      console with job form (research entity/location/decade), live
-      progress (SSE and meta-refresh fallback), review and approve.
-      Exit test: "Research decade 1490" on an empty database fills the
-      dictionaries and creates reviewable cohorts with exact dates.
-  M2  Read path (2.5 weeks)
-      Query request/reply for map, coverage and list; reply caching in web;
-      /map for a time bucket, link-ruler gauge over all four eras (about 700
-      buckets, "c." display for prehistory), cohort card (date as written with
-      calendar badge), dictionary pages with predecessor/successor chain,
-      legend, /about coverage statistics, empty-database screen that points
-      to the Agent Console ("Nothing collected yet - start a research job").
-  M3  Query mechanism v1 (2 weeks)
-      Query AST in web and compiler in store (URL syntax), chips, facets with
-      counts, editable categories page (D12), dictionary
-      picker, "Research '<name>'" offer for names not yet in the dictionary,
-      "include related" switch for state lineages, density strip per query,
-      result list, saved views.
-  M4  LLM extraction (2 weeks)
-      Wikipedia decade/timeline pages, extractor with guards, "paste text"
-      and "fetch URL" jobs, ambiguity picking, evaluation set. LLM
-      provider/model/budget read from configuration through the LLMClient
-      interface (D9, stage 1: environment / config file).
-  M5  Presentation polish (2 weeks)
-      Territories, routes, clustering, entity trace, compare mode, fine
-      year scale, play mode, view transitions, text query language,
-      accessibility pass.
-  M6  Hardening (1-2 weeks)
-      Caching, metrics, Kafka lag and dead-letter monitoring, backups, load
-      test (including the Kafka round trip), documentation, security review.
-  Later
-      Command Center (D9, stage 2): settings.changed topic and browser pages
-      for LLM provider/model/budget, agents, schedules and the kill switch;
-      historical borders dataset (e.g. Seshat / CShapes style), multilingual
-      UI, population/climate layers, embeddable view; authentication, ACLs
-      and TLS if the stack is ever deployed beyond one local machine (D11).
-  (Prehistory is no longer "later": it is part of v1 through the time
-  buckets of section 2, D10. Source coverage for prehistory is still thin
-  and grows through agent runs like everything else.)
-
-
--------------------------------------------------------------------------------
-19. RISKS AND OPEN QUESTIONS
--------------------------------------------------------------------------------
-Risks
-  - Uneven coverage: modern decades dominate; ancient ones are sparse.
-    Mitigation: coverage balancing in the scheduler, density strip,
-    significance-based display, manual research from the console.
-  - LLM errors/hallucinations. Mitigation: quote check, structured sources
-    first, confidence thresholds, human review, evaluation set.
-  - Dictionary quality: wrong merges ("two Georges") or duplicates.
-    Mitigation: external ids first, ambiguity goes to review (never
-    guessed), admin merge with redirects, uniqueness constraints.
-  - Empty start (no seed, D7): the first screens show nothing, and early
-    dictionaries are small, so pickers and "+children" look incomplete.
-    Mitigation: M1 delivers agents before the read path, an empty-database
-    screen leads to the console, "Research '<name>'" appears wherever a name
-    is not found, /about shows coverage.
-  - Authority lookups at run time (D7) make agents depend on Wikidata /
-    GeoNames availability and rate limits. Mitigation: per-host rate limits,
-    raw_document cache, retries with backoff, a lookup cache table so one
-    name is asked only once.
-  - Historical state chains (D8) can be wrong or incomplete (disputed
-    successions). Mitigation: relations carry a source and a status; the
-    default query scope is "this row only"; chain expansion is explicit.
-  - Geocoding of historical places is ambiguous. Mitigation: Pleiades,
-    location_name with validity periods, precision flags, manual overrides.
-  - Date handling: BCE, Julian/Gregorian, unknown month/day. Mitigation:
-    integer year/month/day columns, calendar flag, precision flags, tests.
-  - Historical borders data is hard to get and license-limited.
-    Mitigation: start with points, add polygons for a curated set of states.
-  - Crowded map. Mitigation: significance filter, clustering, the query panel.
-  - Query complexity/performance. Mitigation: limits per filter, compiler
-    guards, materialised cohort_decade, short-TTL facet cache.
-  - Manual jobs misuse (cost, injection). Mitigation: budgets, allow-listed
-    domains, fixed job types, prompt-injection guards; single local user
-    (D11) removes the multi-user abuse case for now.
-  - Licence compliance (CC BY-SA). Mitigation: attribution and short quotes.
-  - Kafka-only reads add latency and a new failure mode (v0.3): a page waits
-    for a reply. Mitigation: web cache, paged replies, 5 s timeout with a
-    Retry page, per-part replies so the map renders first, latency targets
-    in section 15, and an early M0 round-trip test. If the target is missed,
-    a read-only query replica/endpoint is the documented fallback and would
-    need an explicit decision (it would break G12).
-  - store is a single bottleneck and a single point of failure for all data
-    access. Mitigation: stateless, partitioned consumers, scale by replica,
-    health checks, commands wait in Kafka while it restarts.
-  - Eventual consistency: a just-approved cohort is visible on the map a
-    moment later, and projections can briefly lag the event log. Mitigation:
-    outbox relay interval <= 200 ms, "pending" state shown in the console,
-    command replies carry the new version so the page can wait for it.
-  - Duplicate or lost messages (outbox, retries, rebalances). Mitigation:
-    idempotent producers, acks=all, processed_message table, outbox,
-    dead-letter topics, integration tests that kill containers (section 17).
-  - Operating Kafka locally (memory, disk, a second stateful container).
-    Mitigation: single KRaft broker, small retention in development, one
-    compose file, health checks, documented reset; the bus interface allows
-    a lighter broker (Redpanda) if Apache Kafka is too heavy (Q13).
-  - Message size (1 MB) and schema drift between containers. Mitigation:
-    references instead of bodies, paged replies, versioned envelope with
-    additive-only changes, shared Go types in internal/bus.
-  - Prehistory (D10) data is sparse, approximate and often contested; wide
-    buckets can hide detail. Mitigation: precision flags, "c." display,
-    marker caps per bucket, validator range check, density per 10 years.
-  - Editable categories (D12) can drift (duplicates, renames that change
-    meaning) and break saved views that use slugs. Mitigation: stable slug,
-    merge keeps a redirect from the old slug, archive instead of delete,
-    extractor maps unknown categories to "other" with the proposal kept.
-
-Questions for the product owner
-  Q1. LLM provider and budget: DECIDED (D9) - configurable, not fixed in
-      code. Stage 1: environment / config file; stage 2 (later): Command
-      Center in the browser. The first concrete provider and the monthly
-      budget are values to set at install time, not spec decisions.
-  Q2. Start of the timeline: DECIDED (D10) - prehistory is included in v1
-      (about 300,000 BCE) with wider time buckets before 3000 BCE.
-  Q3. Deployment: DECIDED (D11) - one user, all containers run locally; no
-      public deployment, no login in v1.
-  Q4. May the page use the small script (EventSource, type-ahead) for live
-      progress and search-as-you-type, or must it stay strictly JS-free with
-      refresh-based fallbacks only?
-  Q5. Categories: DECIDED (D12) - an editable list with a starter set; the
-      user changes it in the browser, so no fixed priority is needed.
-  Q6. Is a historical-borders layer required in v1 or can it come in M5+?
-  Q7. Languages for sources (English only first, or also other Wikipedias)?
-  Q8. Dictionary seed: DECIDED - no bulk import; dictionaries grow only
-      through agent runs (D7).
-  Q9. Country rows: DECIDED - historical states are separate entity rows
-      linked by successor_of / part_of (D8).
-  Q10. Calendar policy for ancient dates: DECIDED - dates are kept as written
-       in the source with a calendar flag, no conversion (3.3.1).
-  Q11. Is the text query language (11.4) needed in v1 or is the form/URL
-       query enough at first?
-  Q12. The request named both "projects/" and "project/" as target folder;
-       this document is stored in "projects/".
-
-Still open (v0.3)
-  Q4, Q6, Q7 and Q11 above, and the Kafka questions below.
-  Q13. Broker: Apache Kafka (KRaft) as specified, or Redpanda (Kafka API
-       compatible, one lighter binary)? Default in this spec: Apache Kafka.
-  Q14. Reads through Kafka request/reply (11.5) are specified so that G12
-       holds. Confirm, or accept a read-only query path as an exception if
-       the latency target (section 15, about 50 ms overhead) is missed in M0.
-  Q15. Hard latency target for an uncached page: 500 ms (section 15) is the
-       proposal. Is that acceptable for a local single-user tool?
-  Q16. Kafka log retention: 30 days by default and compaction for dictionary
-       topics. Should the log be kept forever so projections can always be
-       rebuilt from it?
-
-
-===============================================================================
-APPENDIX A. EXAMPLE SQL SCHEMA (abridged)
-===============================================================================
-
--- Owned and written by the store container only (G12). web and agents have
--- no connection to this database.
-CREATE EXTENSION IF NOT EXISTS postgis;
-CREATE EXTENSION IF NOT EXISTS pg_trgm;
-
-CREATE TYPE entity_kind AS ENUM
-  ('person','country','empire','dynasty','organisation','people','religion','work','other');
-CREATE TYPE location_kind AS ENUM
-  ('city','site','region','country_area','sea','river','mountain','island','route','other');
-CREATE TYPE cohort_status AS ENUM ('draft','published','rejected','needs_review');
-CREATE TYPE dict_status   AS ENUM ('verified','auto','disputed');
-CREATE TYPE precision_t   AS ENUM
-  ('day','month','year','decade','century','millennium','approximate');
-
--- Time bucket of the gauge (section 2, D10): 10 years from -3000 on, then
--- 100 / 1000 / 10000 years going back. Year 0 does not exist.
--- 1994 -> 1990, -44 -> -50, -3000 -> -3000, -3001 -> -3100,
--- -10001 -> -11000, -100001 -> -110000.
-CREATE FUNCTION time_bucket(y int) RETURNS int
-LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $$
-  SELECT CASE
-    WHEN y >= -3000   THEN (floor(y / 10.0)    * 10)::int
-    WHEN y >= -10000  THEN (floor(y / 100.0)   * 100)::int
-    WHEN y >= -100000 THEN (floor(y / 1000.0)  * 1000)::int
-    ELSE                   (floor(y / 10000.0) * 10000)::int
-  END
-$$;
-
--- ---------------------------------------------------------------------------
--- CATEGORY: editable list (D12), replaces the former fixed enum
--- ---------------------------------------------------------------------------
-CREATE TABLE category (
-  id         serial PRIMARY KEY,
-  slug       text UNIQUE NOT NULL,            -- stable; used in URLs and by the extractor
-  name       text NOT NULL,
-  description text,                           -- shown to the extractor in its prompt
-  colour     text NOT NULL DEFAULT '#888888', -- #rrggbb
-  glyph      text NOT NULL DEFAULT 'circle',  -- one of the shipped SVG symbols (12.4)
-  sort_order int  NOT NULL DEFAULT 0,
-  parent_id  int  REFERENCES category(id),    -- optional, one level
-  is_active  boolean NOT NULL DEFAULT true,   -- false = archived (hidden from pickers)
-  merged_into_id int REFERENCES category(id), -- redirect of an old slug after a merge
-  created_at timestamptz NOT NULL DEFAULT now()
-);
--- Starter set (first migration): "other" is the fallback and cannot be deleted
-INSERT INTO category (slug, name, colour, glyph, sort_order) VALUES
-  ('politics','Politics','#1f77b4','square',1),   ('war','War','#d62728','swords',2),
-  ('science','Science','#17a2a2','star',3),       ('technology','Technology','#ff7f0e','star',4),
-  ('art','Art','#7e57c2','book',5),               ('religion','Religion','#c9a227','cross',6),
-  ('economy','Economy','#2ca02c','square',7),     ('exploration','Exploration','#00acc1','arrow',8),
-  ('migration','Migration','#8d6e63','arrow',9),  ('disaster','Disaster','#8b1a1a','triangle',10),
-  ('society','Society','#e377c2','circle',11),    ('other','Other','#7f7f7f','circle',99);
-
--- ---------------------------------------------------------------------------
--- KEY DICTIONARY 1: entity (person / country / organisation ...)
--- ---------------------------------------------------------------------------
-CREATE TABLE entity (
-  id              bigserial PRIMARY KEY,
-  kind            entity_kind NOT NULL,
-  name            text NOT NULL,
-  description     text,
-  wikidata_id     text UNIQUE,
-  wikipedia_url   text,
-  image_url       text,
-  start_year      int, start_month smallint, start_day smallint,   -- born / founded
-  end_year        int, end_month   smallint, end_day   smallint,   -- died / dissolved
-  home_location_id bigint,                                         -- FK added below
-  significance    smallint NOT NULL DEFAULT 0 CHECK (significance BETWEEN 0 AND 100),
-  status          dict_status NOT NULL DEFAULT 'auto',
-  merged_into_id  bigint REFERENCES entity(id),
-  created_by_job  bigint,                                          -- job that created the row (D7)
-  created_at      timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX entity_name_trgm ON entity USING gin (name gin_trgm_ops);
-CREATE INDEX entity_lifespan  ON entity (start_year, end_year);   -- pick the state alive in a year (D8)
-
-CREATE TABLE entity_name (
-  entity_id       bigint NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
-  name            text   NOT NULL,
-  lang            text,
-  valid_from_year int,
-  valid_to_year   int,
-  is_primary      boolean NOT NULL DEFAULT false
-);
-CREATE INDEX entity_name_alias_trgm ON entity_name USING gin (name gin_trgm_ops);
-
-CREATE TABLE entity_ext_id (
-  entity_id bigint NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
-  scheme    text   NOT NULL,                -- viaf, gnd, ...
-  value     text   NOT NULL,
-  PRIMARY KEY (scheme, value)
-);
-
-CREATE TABLE entity_relation (             -- state lineages (D8): Roman Republic <- Roman Empire ...
-  from_entity_id bigint NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
-  relation       text   NOT NULL
-                 CHECK (relation IN ('successor_of','part_of','split_from','merged_into',
-                                     'ruler_of','member_of','parent_of')),
-  to_entity_id   bigint NOT NULL REFERENCES entity(id) ON DELETE CASCADE,
-  from_year      int,
-  to_year        int,
-  status         dict_status NOT NULL DEFAULT 'auto',   -- disputed successions are marked
-  source_id      bigint,                                -- FK to source(id) added below
-  created_by_job bigint,
-  PRIMARY KEY (from_entity_id, relation, to_entity_id)
-);
-
--- Cache of authority lookups (D7): one name is asked at Wikidata/GeoNames/Pleiades only once
-CREATE TABLE authority_lookup (
-  scheme     text NOT NULL,                -- wikidata | geonames | pleiades
-  query      text NOT NULL,                -- normalised name + kind + year hint
-  result     jsonb NOT NULL,               -- candidates with ids and scores
-  fetched_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (scheme, query)
-);
-
--- ---------------------------------------------------------------------------
--- KEY DICTIONARY 2: location (place and its names)
--- ---------------------------------------------------------------------------
-CREATE TABLE location (
-  id             bigserial PRIMARY KEY,
-  kind           location_kind NOT NULL,
-  name           text NOT NULL,
-  geom           geometry(Geometry,4326),
-  geom_type      text CHECK (geom_type IN ('point','line','polygon')),
-  precision      text NOT NULL DEFAULT 'approximate',  -- exact | approximate | area
-  parent_id      bigint REFERENCES location(id),
-  geonames_id    bigint UNIQUE,
-  pleiades_id    text   UNIQUE,
-  wikidata_id    text   UNIQUE,
-  significance   smallint NOT NULL DEFAULT 0,
-  status         dict_status NOT NULL DEFAULT 'auto',
-  merged_into_id bigint REFERENCES location(id),
-  created_by_job bigint,                                           -- job that created the row (D7)
-  created_at     timestamptz NOT NULL DEFAULT now()
-);
-CREATE INDEX location_geom     ON location USING gist (geom);
-CREATE INDEX location_name_trgm ON location USING gin (name gin_trgm_ops);
-ALTER TABLE entity ADD FOREIGN KEY (home_location_id) REFERENCES location(id);
-
-CREATE TABLE location_name (               -- Byzantium / Constantinople / Istanbul
-  location_id     bigint NOT NULL REFERENCES location(id) ON DELETE CASCADE,
-  name            text   NOT NULL,
-  lang            text,
-  valid_from_year int,
-  valid_to_year   int,
-  is_primary      boolean NOT NULL DEFAULT false
-);
-CREATE INDEX location_name_alias_trgm ON location_name USING gin (name gin_trgm_ops);
-
-CREATE TABLE location_control (            -- who held the place, when (territory overlay)
-  location_id bigint NOT NULL REFERENCES location(id) ON DELETE CASCADE,
-  entity_id   bigint NOT NULL REFERENCES entity(id)   ON DELETE CASCADE,
-  from_year   int NOT NULL,
-  to_year     int NOT NULL,
-  geom        geometry(MultiPolygon,4326),
-  PRIMARY KEY (location_id, entity_id, from_year)
-);
-
--- ---------------------------------------------------------------------------
--- COHORT: entity -> what -> location -> when (precise + decade)
--- ---------------------------------------------------------------------------
-CREATE TABLE cohort (
-  id              bigserial PRIMARY KEY,
-  title           text NOT NULL,
-  summary         text NOT NULL,
-  category_id     int NOT NULL REFERENCES category(id),
-  tags            text[] NOT NULL DEFAULT '{}',
-
-  -- WHEN: precise year / date ...
-  year_from       int      NOT NULL,         -- -44 = 44 BCE, no year 0; prehistory down to -300000
-  year_to         int      NOT NULL,
-  month_from      smallint CHECK (month_from BETWEEN 1 AND 12),
-  day_from        smallint CHECK (day_from   BETWEEN 1 AND 31),
-  month_to        smallint CHECK (month_to   BETWEEN 1 AND 12),
-  day_to          smallint CHECK (day_to     BETWEEN 1 AND 31),
-  calendar        text NOT NULL DEFAULT 'gregorian' CHECK (calendar IN ('gregorian','julian')),
-  calendar_inferred boolean NOT NULL DEFAULT false,  -- true: chosen by the 1582 rule, not stated
-  precision_from  precision_t NOT NULL DEFAULT 'year',
-  precision_to    precision_t NOT NULL DEFAULT 'year',
-  display_date    text,                      -- as written: "c. 1495-1498"
-  -- ... and the time bucket ("decade", derived, never typed in; D10)
-  decade_from     int GENERATED ALWAYS AS (time_bucket(year_from)) STORED,
-  decade_to       int GENERATED ALWAYS AS (time_bucket(year_to))   STORED,
-
-  significance    smallint NOT NULL DEFAULT 0 CHECK (significance BETWEEN 0 AND 100),
-  confidence      real     NOT NULL DEFAULT 0 CHECK (confidence BETWEEN 0 AND 1),
-  status          cohort_status NOT NULL DEFAULT 'draft',
-  generated       boolean NOT NULL DEFAULT false,
-  created_by_run  bigint,                    -- extraction_run.id
-  created_at      timestamptz NOT NULL DEFAULT now(),
-  CHECK (year_from <> 0 AND year_to <> 0),
-  CHECK (year_from <= year_to),
-  CHECK (year_from >= -300000),                              -- start of prehistory (D10)
-  CHECK (year_from >= -3000 OR (month_from IS NULL AND day_from IS NULL))  -- no month/day before 3000 BCE
-);
-CREATE INDEX cohort_years    ON cohort (year_from, year_to);
-CREATE INDEX cohort_category ON cohort (category_id);
-CREATE INDEX cohort_tags     ON cohort USING gin (tags);
-
-CREATE TABLE cohort_entity (               -- the "who": ids from the entity dictionary
-  cohort_id bigint NOT NULL REFERENCES cohort(id) ON DELETE CASCADE,
-  entity_id bigint NOT NULL REFERENCES entity(id),
-  role      text   NOT NULL DEFAULT 'actor',
-  ordinal   smallint NOT NULL DEFAULT 0,
-  PRIMARY KEY (cohort_id, entity_id, role)
-);
-CREATE INDEX cohort_entity_by_entity ON cohort_entity (entity_id);
-
-CREATE TABLE cohort_location (             -- the "where": ids from the location dictionary
-  id            bigserial PRIMARY KEY,
-  cohort_id     bigint NOT NULL REFERENCES cohort(id) ON DELETE CASCADE,
-  location_id   bigint NOT NULL REFERENCES location(id),
-  role          text   NOT NULL DEFAULT 'where',   -- where | from | to | via | area
-  ordinal       smallint NOT NULL DEFAULT 0,
-  geom_override geometry(Geometry,4326)            -- route / front line, optional
-);
-CREATE INDEX cohort_location_by_location ON cohort_location (location_id);
-CREATE INDEX cohort_location_geom        ON cohort_location USING gist (geom_override);
-
-CREATE TABLE cohort_decade (               -- which time buckets a cohort is visible in
-                                           -- (store writes one row per bucket of the era, section 6.2)
-  decade             int    NOT NULL,
-  cohort_id          bigint NOT NULL REFERENCES cohort(id) ON DELETE CASCADE,
-  cohort_location_id bigint NOT NULL REFERENCES cohort_location(id) ON DELETE CASCADE,
-  PRIMARY KEY (decade, cohort_id, cohort_location_id)
-);
-
--- ---------------------------------------------------------------------------
--- Sources and agent bookkeeping
--- ---------------------------------------------------------------------------
-CREATE TABLE raw_document (
-  id           text PRIMARY KEY,             -- sha256 of the cleaned text, computed by the agent (4.4)
-  url          text NOT NULL,
-  fetched_at   timestamptz NOT NULL DEFAULT now(),
-  http_status  int,
-  content_type text,
-  body         text,
-  content_hash text UNIQUE
-);
-
-CREATE TABLE source (
-  id              bigserial PRIMARY KEY,
-  url             text NOT NULL,
-  title           text,
-  publisher       text,
-  license         text,
-  retrieved_at    timestamptz,
-  raw_document_id text REFERENCES raw_document(id)
-);
-ALTER TABLE entity_relation ADD FOREIGN KEY (source_id) REFERENCES source(id);
-
-CREATE TABLE cohort_source (
-  cohort_id         bigint REFERENCES cohort(id) ON DELETE CASCADE,
-  source_id         bigint REFERENCES source(id) ON DELETE CASCADE,
-  quote             text,
-  extraction_run_id bigint,
-  PRIMARY KEY (cohort_id, source_id)
-);
-
--- JOB PROJECTIONS (v0.3). The queue itself is Kafka (jobs.manual, jobs.scheduled).
--- store consumes the job and job.events topics and keeps these tables so the
--- console can list and review jobs. No locking, priority or run_after here.
-CREATE TABLE job (
-  id            text PRIMARY KEY,          -- job_id from the Kafka envelope (uuid)
-  type          text NOT NULL,             -- research_entity, research_location, ...
-  params        jsonb NOT NULL DEFAULT '{}',
-  origin        text NOT NULL DEFAULT 'scheduled',   -- manual | scheduled | follow_up
-  requested_by  text,                      -- 'local' while there is one user (D11)
-  status        text NOT NULL DEFAULT 'queued',
-  progress      smallint NOT NULL DEFAULT 0,
-  last_error    text,
-  parent_job_id text REFERENCES job(id),
-  created_at    timestamptz NOT NULL DEFAULT now(),
-  started_at    timestamptz,
-  finished_at   timestamptz,
-  last_event_offset bigint                 -- how far the projection has read
-);
-CREATE INDEX job_by_status ON job (status, created_at DESC);
-
-CREATE TABLE job_event (                   -- projection of job.events (the log the console shows)
-  id         bigserial PRIMARY KEY,
-  job_id     text NOT NULL REFERENCES job(id) ON DELETE CASCADE,
-  message_id uuid NOT NULL UNIQUE,         -- makes the projection idempotent
-  at         timestamptz NOT NULL DEFAULT now(),
-  level      text NOT NULL DEFAULT 'info',
-  step       text,
-  message    text NOT NULL,
-  data       jsonb
-);
-CREATE INDEX job_event_by_job ON job_event (job_id, id);
-
-CREATE TABLE job_result (                  -- what the job produced, for review
-  id      bigserial PRIMARY KEY,
-  job_id  text   NOT NULL REFERENCES job(id) ON DELETE CASCADE,
-  kind    text   NOT NULL,                 -- cohort | entity | location
-  ref_id  bigint NOT NULL,
-  action  text   NOT NULL,                 -- created | matched | merged | rejected
-  note    text,
-  decision text                            -- NULL | approved | rejected
-);
-
-CREATE TABLE agent_status (                -- projection of agent.heartbeat ("agent online")
-  agent_id   text PRIMARY KEY,
-  agent_type text,
-  last_seen  timestamptz NOT NULL DEFAULT now(),
-  current_job_id text,
-  stats      jsonb
-);
-
--- MESSAGING BOOKKEEPING (store only, section 4.5)
-CREATE TABLE outbox (                      -- transactional outbox: written in the same
-  id         bigserial PRIMARY KEY,        -- transaction as the change it announces
-  topic      text  NOT NULL,
-  key        text,
-  message_id uuid  NOT NULL UNIQUE,
-  payload    jsonb NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now(),
-  sent_at    timestamptz                   -- NULL until the relay has published it
-);
-CREATE INDEX outbox_unsent ON outbox (id) WHERE sent_at IS NULL;
-
-CREATE TABLE processed_message (           -- idempotency: a redelivered command has no 2nd effect
-  message_id   uuid NOT NULL,
-  consumer     text NOT NULL,
-  processed_at timestamptz NOT NULL DEFAULT now(),
-  PRIMARY KEY (message_id, consumer)
-);
-
-CREATE TABLE setting (                     -- runtime configuration (D9); LLM provider, model, budget
-  key        text PRIMARY KEY,             -- e.g. llm.model, llm.daily_token_budget
-  value      jsonb NOT NULL,               -- never holds secrets such as API keys
-  updated_at timestamptz NOT NULL DEFAULT now(),
-  updated_by text
-);
-
-CREATE TABLE saved_view (
-  id         bigserial PRIMARY KEY,
-  slug       text UNIQUE NOT NULL,
-  title      text NOT NULL,
-  query      text NOT NULL,
-  created_at timestamptz NOT NULL DEFAULT now()
-);
-
--- ---------------------------------------------------------------------------
--- Example queries
--- ---------------------------------------------------------------------------
-
--- All queries below run inside the store container only. web sends a query AST
--- on query.requests; store compiles it to parameterised SQL like this and
--- answers on query.replies (section 11.5).
-
--- Main map: decade 1490, filtered to art cohorts of entity 1042 and anything
--- located in Milan (id 77) or its children
-WITH loc AS (
-  SELECT id FROM location WHERE id = 77 OR parent_id = 77
-)
-SELECT c.id, c.title, cat.slug AS category, cat.colour, cat.glyph, c.significance,
-       c.year_from, c.month_from, c.day_from, c.display_date,
-       en.id AS entity_id, en.name AS entity_name,
-       l.id  AS location_id,
-       COALESCE(ln.name, l.name) AS location_name,    -- name valid at the time
-       ST_AsGeoJSON(COALESCE(cl.geom_override, l.geom)) AS geom
-FROM   cohort_decade d
-JOIN   cohort c            ON c.id = d.cohort_id AND c.status = 'published'
-JOIN   category cat        ON cat.id = c.category_id
-JOIN   cohort_location cl  ON cl.id = d.cohort_location_id
-JOIN   location l          ON l.id = cl.location_id
-LEFT   JOIN location_name ln
-       ON ln.location_id = l.id
-      AND c.year_from BETWEEN COALESCE(ln.valid_from_year, -100000)
-                          AND COALESCE(ln.valid_to_year,   100000)
-JOIN   cohort_entity ce    ON ce.cohort_id = c.id
-JOIN   entity en           ON en.id = ce.entity_id
-WHERE  d.decade = 1490
-  AND  cat.slug = ANY ($1::text[])                    -- cat=art
-  AND  ce.entity_id = ANY ($2::bigint[])              -- entity=1042
-  AND  cl.location_id IN (SELECT id FROM loc)         -- loc=77+children
-ORDER  BY c.significance DESC
-LIMIT  300;
-
--- Density strip for the same query: cohorts per time bucket
--- (the web container scales wide prehistoric buckets to "per 10 years" when drawing)
-SELECT d.decade, count(DISTINCT d.cohort_id)
-FROM   cohort_decade d
-JOIN   cohort c ON c.id = d.cohort_id AND c.status = 'published'
-JOIN   cohort_entity ce ON ce.cohort_id = c.id AND ce.entity_id = ANY ($1)
-GROUP  BY d.decade ORDER BY d.decade;
-
--- Facet: categories under the current selection (active categories only)
-SELECT cat.slug, cat.name, cat.colour, count(*)
-FROM   cohort c JOIN category cat ON cat.id = c.category_id AND cat.is_active
-WHERE  c.status = 'published' AND c.year_from <= $2 AND c.year_to >= $1
-GROUP  BY cat.id ORDER BY 4 DESC;
-
--- Command handling in store: idempotent write + outbox, one transaction
---   BEGIN;
---   INSERT INTO processed_message (message_id, consumer) VALUES ($1, 'store.commands')
---     ON CONFLICT DO NOTHING;            -- 0 rows inserted => duplicate, skip the rest
---   ... INSERT/UPDATE cohort, entity, ... ;
---   INSERT INTO outbox (topic, key, message_id, payload)
---     VALUES ('cohort.published', $cohort_id, gen_random_uuid(), $payload);
---   COMMIT;                              -- then the Kafka offset is committed
-
--- Outbox relay in store (publishes, then marks sent)
-SELECT id, topic, key, message_id, payload FROM outbox
-WHERE  sent_at IS NULL ORDER BY id LIMIT 100;
--- after Kafka acknowledges: UPDATE outbox SET sent_at = now() WHERE id = ANY($1);
-
-
-===============================================================================
-APPENDIX B. EXAMPLE docker-compose.yml
-===============================================================================
-
-# Local, single-user stack (D11). Only web is published, on 127.0.0.1.
-# web and agents have NO database settings (G12): they only know KAFKA_BROKERS.
-services:
-  kafka:                                   # single broker, KRaft (no ZooKeeper)
-    image: apache/kafka:3.8.0
-    environment:
-      KAFKA_NODE_ID: "1"
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: INTERNAL://:9092,CONTROLLER://:9093
-      KAFKA_ADVERTISED_LISTENERS: INTERNAL://kafka:9092
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT
-      KAFKA_INTER_BROKER_LISTENER_NAME: INTERNAL
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: "1"
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: "1"
-      KAFKA_MESSAGE_MAX_BYTES: "1048576"       # 1 MB limit (4.4)
-      KAFKA_LOG_RETENTION_HOURS: "720"         # 30 days (question Q16)
-      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false" # topics come from the "topics" job
-    volumes:
-      - kafkadata:/var/lib/kafka/data
-    healthcheck:
-      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 >/dev/null 2>&1"]
-      interval: 10s
-      retries: 12
-    networks: [busnet]
-    restart: unless-stopped
-
-  db:
-    image: postgis/postgis:16-3.4
-    environment:
-      POSTGRES_DB: chronomap
-      POSTGRES_USER: chronomap
-      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
-    volumes:
-      - pgdata:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U chronomap"]
-      interval: 5s
-      retries: 10
-    networks: [dbnet]                      # reachable only from store and migrate
-    secrets: [db_password]
-    restart: unless-stopped
-
-  topics:                                  # one-shot: create the Kafka topics (4.2)
-    build: { context: ., dockerfile: Dockerfile.store }
-    command: ["/app/store", "topics"]
-    environment:
-      KAFKA_BROKERS: kafka:9092
-    depends_on:
-      kafka: { condition: service_healthy }
-    networks: [busnet]
-
-  migrate:                                 # one-shot: migrations + starter categories
-    build: { context: ., dockerfile: Dockerfile.store }
-    command: ["/app/store", "migrate"]
-    environment:
-      DB_URL: postgres://chronomap@db:5432/chronomap
-    depends_on:
-      db: { condition: service_healthy }
-    networks: [dbnet]
-    secrets: [db_password]
-
-  store:                                   # the ONLY container with a database connection
-    build: { context: ., dockerfile: Dockerfile.store }
-    environment:
-      KAFKA_BROKERS: kafka:9092
-      DB_URL: postgres://store_rw@db:5432/chronomap
-      OUTBOX_POLL_INTERVAL: 200ms
-      PROCESSED_RETENTION: 168h
-    depends_on:
-      topics:  { condition: service_completed_successfully }
-      migrate: { condition: service_completed_successfully }
-    networks: [busnet, dbnet]
-    secrets: [db_password]
-    restart: unless-stopped
-
-  web:
-    build: { context: ., dockerfile: Dockerfile.web }
-    ports: ["127.0.0.1:8080:8080"]         # localhost only (D11)
-    environment:
-      KAFKA_BROKERS: kafka:9092
-      HTTP_ADDR: ":8080"
-      DEFAULT_DECADE: "1490"
-      QUERY_TIMEOUT: 5s
-      CACHE_TTL: 60s
-      MAX_MANUAL_JOBS: "3"
-    depends_on:
-      store: { condition: service_started }
-    networks: [busnet]
-    restart: unless-stopped
-
-  agents:
-    build: { context: ., dockerfile: Dockerfile.agents }
-    environment:
-      KAFKA_BROKERS: kafka:9092
-      AGENT_CONCURRENCY: "4"
-      SCHEDULER: "off"                     # data grows only from manual jobs until switched on
-      LLM_PROVIDER: openai-compatible      # D9: configuration, not code
-      LLM_BASE_URL: ${LLM_BASE_URL}
-      LLM_MODEL: ${LLM_MODEL}
-      LLM_API_KEY_FILE: /run/secrets/llm_key
-      MAX_TOKENS_PER_DAY: "2000000"
-      ALLOWED_DOMAINS: "wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org"
-      CONTACT_EMAIL: you@example.org
-    depends_on:
-      store: { condition: service_started }
-    networks: [busnet, internet]           # outbound internet for crawling and the LLM API
-    secrets: [llm_key]
-    restart: unless-stopped
-
-networks:
-  busnet:   { internal: true }             # web, agents, store, kafka
-  dbnet:    { internal: true }             # store, db, migrate only
-  internet: {}                             # agents only
-
-volumes:
-  pgdata:
-  kafkadata:
-
-secrets:
-  db_password: { file: ./secrets/db_password }
-  llm_key:     { file: ./secrets/llm_key }
-
-
-===============================================================================
-APPENDIX C. SUGGESTED REPOSITORY LAYOUT
-===============================================================================
-
-chronomap/
-  cmd/
-    web/main.go            HTTP server (no database package imported)
-    agents/main.go         worker supervisor (no database package imported)
-    store/main.go          the only DB client; subcommands: run (default),
-                           migrate, topics
-  internal/
-    bus/                   Kafka client wrapper (franz-go) behind a small Bus
-                           interface; message envelope, topic names and
-                           payload structs (versioned); request/reply helper
-                           (correlation_id, timeout); retry/DLQ helpers;
-                           in-memory double for tests
-    model/                 Entity, Location, Cohort, HistDate, TimeBucket
-                           (era-aware bucket(year), D10), Category helpers
-    storedb/               (store only) sqlc-generated queries, pgx pool,
-                           command handlers, projections (job, job_event,
-                           job_result, agent_status), outbox relay,
-                           processed_message, query executor, category and
-                           setting handlers
-    dict/                  dictionary lookup/resolve/merge rules (used by
-                           store handlers; agents reach it by lookup request)
-    query/                 query AST + URL/text parser (used by web) and the
-                           AST -> SQL compiler (used by store only): facet
-                           and coverage queries
-    mapsvg/                projections, SVG rendering, clustering, trace lines
-    gauge/                 timeline ruler (four eras) / density strip / year strip
-    web/                   handlers, templates (html/template), static CSS,
-                           bus-backed data access (query request/reply),
-                           category admin pages
-      console/             Agent Console handlers, job forms, SSE stream
-                           (consumes job.events, publishes jobs.manual and
-                           job.control)
-    agents/
-      jobs/                consumers of jobs.manual / jobs.scheduled /
-                           job.control, event publishing, heartbeat
-      llm/                 LLMClient interface and provider implementations
-                           (D9: configuration-driven)
-      fetch/               polite HTTP client, robots.txt, cache
-      wikidata/            SPARQL client and mapper
-      wikipedia/           REST client, text cleaning, chunking
-      extract/             LLM client, prompts, JSON schema, guards
-      resolve/             names -> dictionary ids (lookup request/reply to store)
-      geocode/             gazetteer, Pleiades, GeoNames/Nominatim
-      validate/ dedupe/ score/
-  migrations/              goose SQL files (incl. starter categories)
-  data/naturalearth/       GeoJSON base layers (the only shipped data; no
-                           dictionary seed, dictionaries grow via agents, D7)
-  web/static/              style.css, (optional) app.js <= 3 KB
-  Dockerfile.web  Dockerfile.agents  Dockerfile.store  docker-compose.yml
-  Makefile
-  projects/specifications.html  projects/specifications.txt
 
 ===============================================================================
 END OF DOCUMENT

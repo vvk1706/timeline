@@ -1,0 +1,156 @@
+===============================================================================
+ CHRONOMAP - CONTAINER: DB
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+PostgreSQL with PostGIS, the single source of truth for history data. Reachable
+only from store and the migrate job on an internal network.
+
+Status: planned Not built. Target image postgis/postgis:16-3.4, volume pgdata,
+internal network dbnet.
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+     Building blocks (containers)
+        building-blocks.txt
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+     Container: web
+        web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+     Container: agents-companion
+        agents-companion.txt
+     Container: store
+        store.txt
+     Container: kafka
+        kafka.txt
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+   * Container: db
+        (this file)
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+     Job: migrate
+        migrate.txt
+
+CONTENTS
+  1  Role
+  2  Image and storage
+  3  Access
+  4  Health
+  5  Backup
+  6  Sizing
+
+
+-------------------------------------------------------------------------------
+1. ROLE
+-------------------------------------------------------------------------------
+
+db holds dictionaries, cohorts, sources, raw documents, the job projections and
+the messaging bookkeeping (data model [data-model.txt, section 1]). It is a
+plain database with no logic of its own. Every application read and write comes
+from store [store.txt]; the db-companion [db-companion.txt] only observes.
+
+  | Implementation status. Not built. No db service exists in
+  | deployments/docker or deployments/k8s, and migrations/ does not exist. The
+  | compose fragment is in target additions [building-blocks.txt, section 6.1].
+
+
+-------------------------------------------------------------------------------
+2. IMAGE AND STORAGE
+-------------------------------------------------------------------------------
+
+  - Image postgis/postgis:16-3.4 (upstream, not rebuilt). If a thin image of
+    our own becomes useful, it follows D14.
+  - Volume pgdata mounted at /var/lib/postgresql/data (Kubernetes: a
+    StatefulSet with a volumeClaimTemplate, like kafka [kafka.txt, section 4]).
+  - Database chronomap, owner role chronomap (used by migrate only). The
+    password comes from a secret file (POSTGRES_PASSWORD_FILE), never from the
+    environment.
+  - Extensions needed by the schema: postgis and pg_trgm (name search), created
+    by the first migration (SQL schema [data-model.txt, section 13]).
+
+
+-------------------------------------------------------------------------------
+3. ACCESS
+-------------------------------------------------------------------------------
+
+P2. Only store and migrate can reach the database for writing. The db-companion
+[db-companion.txt] reads it for the operator, through a role that cannot write
+(D23).
+
+  +-------------------+-------------------------------------------------------+
+  | Rule              | How                                                   |
+  +===================+=======================================================+
+  | Separate network  | dbnet, Docker internal: true, members: db, store,     |
+  |                   | migrate and (planned) the db-companion. web, agents,  |
+  |                   | kafka and the other companions are not on it.         |
+  +-------------------+-------------------------------------------------------+
+  | Kubernetes        | A NetworkPolicy that admits only pods labelled for    |
+  |                   | the store and the migrate Job (planned, same pattern  |
+  |                   | as networkpolicy.yaml for kafka).                     |
+  +-------------------+-------------------------------------------------------+
+  | No published port | Nothing is mapped to the host. For a manual look use  |
+  |                   | docker compose exec db psql or kubectl exec.          |
+  +-------------------+-------------------------------------------------------+
+  | Roles             | chronomap (owner, migrations), store_rw (the running  |
+  |                   | store: DML on the schema, no DDL), companion_ro (the  |
+  |                   | db-companion: SELECT only, read-only sessions,        |
+  |                   | timeouts). A read-only role for the query executor is |
+  |                   | optional.                                             |
+  +-------------------+-------------------------------------------------------+
+  | Secrets           | Only store and migrate mount the db_password secret;  |
+  |                   | the db-companion has a password of its own for its    |
+  |                   | read-only role.                                       |
+  +-------------------+-------------------------------------------------------+
+
+
+-------------------------------------------------------------------------------
+4. HEALTH
+-------------------------------------------------------------------------------
+
+pg_isready -U chronomap every 5 s, 10 retries. Store and migrate start only
+after the database is healthy (start order [building-blocks.txt, section 6]).
+
+
+-------------------------------------------------------------------------------
+5. BACKUP
+-------------------------------------------------------------------------------
+
+Planned: a nightly pg_dump to a mounted volume with a documented restore. The
+Kafka log is not a backup of record, but it can rebuild the projections
+(deployment rules [building-blocks.txt, section 11]); do not rely on it for
+dictionaries or cohorts that were edited by hand.
+
+
+-------------------------------------------------------------------------------
+6. SIZING
+-------------------------------------------------------------------------------
+
+Design target: up to 1 million cohorts with the indexes in data model
+[data-model.txt, section 11]. Time-bucket page under 200 ms at the store
+(performance [quality-roadmap.txt, section 1.1]). Nothing is measured yet.
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

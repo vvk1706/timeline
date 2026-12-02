@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Quality, roadmap and risks</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a class="cur" href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Quality, roadmap and risks</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>Non-functional requirements, the test strategy with what exists today, the roadmap re-based on what is built, risks, and the open questions with their answers.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#nfr">1 Non-functional requirements</a></li>
+<li class="l2"><a href="#performance">1.1 Performance</a></li>
+<li class="l2"><a href="#reliability-nfr">1.2 Scalability and reliability</a></li>
+<li class="l2"><a href="#data-quality">1.3 Data quality</a></li>
+<li class="l2"><a href="#a11y">1.4 Accessibility, language, privacy</a></li>
+<li><a href="#testing">2 Testing</a></li>
+<li class="l2"><a href="#test-strategy">2.1 Strategy</a></li>
+<li class="l2"><a href="#test-built">2.2 What exists today</a></li>
+<li><a href="#roadmap">3 Roadmap</a></li>
+<li><a href="#risks">4 Risks</a></li>
+<li><a href="#questions">5 Open questions</a></li>
+</ol></nav>
+<h2 id="nfr"><span class="n">1</span>Non-functional requirements</h2>
+<h3 id="performance"><span class="n">1.1</span>Performance</h3>
+<p>Targets for the full system on a local machine with up to 1 million cohorts. Nothing here is measured yet, because store and db do not exist.</p>
+<table><thead><tr><th>Measure</th><th>Target</th></tr></thead><tbody>
+<tr><td>Time-bucket page, server time at the store</td><td>p95 under 200 ms</td></tr>
+<tr><td>Cached map in web</td><td>under 50 ms</td></tr>
+<tr><td>Kafka request/reply overhead</td><td>p95 under 50 ms</td></tr>
+<tr><td>End-to-end uncached page</td><td>p95 under 500 ms (Q15)</td></tr>
+<tr><td>Filtered query in the store</td><td>p95 under 300 ms; facet counts under 150 ms each</td></tr>
+<tr><td>Moving the gauge to a new bucket, full visible update</td><td>under 1 s</td></tr>
+<tr><td>First progress line of a manual job after submit</td><td>under 2 s</td></tr>
+<tr><td>An approved result visible on the map</td><td>about 1 s (outbox relay interval 200 ms or less)</td></tr>
+</tbody></table>
+<p>Measured today on the mock (single web container), which says nothing about the Kafka path: <code>/map</code> is 234 KB (215 KB before the Locations list, whose 57 rows add about 19 KB) and <code>/agents</code> 153 KB, both <strong>uncompressed</strong> (web does not gzip yet). The inline SVG is 148 KB, of which 124 KB is the base land path, so it is already at the 150 KB limit of <a href="web-ui.html#rules">rule R6</a> with 75 markers. Compression and a simpler base path (or a cached <code>map.svg</code> file) are needed before the marker count grows.</p>
+<h3 id="reliability-nfr"><span class="n">1.2</span>Scalability and reliability</h3>
+<ul>
+<li>web is stateless and can run several replicas (each with its own SSE consumer group). Agents scale by replicas and partitions. The store scales by partition of its command and query topics. <strong>Today web is not stateless</strong>: the mock keeps chat and approvals in memory, so a restart resets them and two replicas would disagree.
+</li>
+<li>Containers restart independently. Agents can be stopped without affecting the site; jobs wait in the topic. If the store is down, pages come from the web cache or show "data service unavailable"; commands wait in Kafka.
+</li>
+<li>No message is lost and no command has an effect twice (<a href="event-driven-design.html#reliability">event-driven design</a>).
+</li></ul>
+<h3 id="data-quality"><span class="n">1.3</span>Data quality</h3>
+<p>Every published cohort has at least one source, an entity id, a year and a location id (or the flag "placeless", which keeps it off the map but in lists). Dictionary rows are unique by external id; duplicates are found by the dedupe step and surfaced in review.</p>
+<h3 id="a11y"><span class="n">1.4</span>Accessibility, language, privacy</h3>
+<ul>
+<li>WCAG 2.1 AA targets: keyboard operable, contrast, colour is never the only carrier of meaning (glyph shapes differ), text alternatives. Chips, facets and lists are real links with text labels. Today: form labels exist (screen-reader-only for the boxes), the gauge sliders have <code>aria-label</code> and <code>aria-valuetext</code>, the map has a role and label, marker tooltips are native <code>&lt;title&gt;</code>.
+</li>
+<li>UI in English first. <code>entity_name</code> and <code>location_name</code> already hold per-language names. Search already treats Cyrillic correctly (<a href="data-model.html#built">data model</a>).
+</li>
+<li>No tracking, no accounts, no login cookie. CSRF tokens on POST are planned.
+</li></ul>
+<h2 id="testing"><span class="n">2</span>Testing</h2>
+<h3 id="test-strategy"><span class="n">2.1</span>Strategy</h3>
+<ul>
+<li>Unit: projection math, time bucketing across all four eras and their edge cases, date validation (Julian and Gregorian, BCE, leap days), extractor JSON validation, dictionary resolution, dedupe, confidence, envelope encoding, category merge rules.
+</li>
+<li>Query compiler: URL and text syntax give the same AST; AND, OR and NOT; SQL is always parameterised (fuzz with hostile input).
+</li>
+<li>Integration: testcontainers with PostGIS and Kafka (KRaft); migrations; query request/reply; the job life cycle across web, agents and store; idempotency (same message_id twice changes data once); outbox (kill the store between commit and publish); retry and dead letter; ordering per key.
+</li>
+<li><strong>Isolation test</strong>: web and agents start with no database reachable and every use case still works (G12).
+</li>
+<li>Agents: recorded HTTP fixtures, LLM replaced by a stub returning golden JSON, hallucination and prompt-injection tests.
+</li>
+<li>Golden files for SVG output; <code>go vet</code>, <code>staticcheck</code>, <code>gofmt</code>; HTML validation; an accessibility check.
+</li>
+<li>Evaluation set of about 200 verified cohorts to measure agent precision and recall after each prompt or model change.
+</li></ul>
+<h3 id="test-built"><span class="n">2.2</span>What exists today</h3>
+<table><thead><tr><th>Package</th><th>Tests</th></tr></thead><tbody>
+<tr><td><code>internal/model</code></td><td>Query semantics (untouched selects all, categories OR, fields AND, deselect all, text), round trip of the query as a URL, entity and location multi-select, list search round trip and clone, name matching and Cyrillic folding, year formatting.</td></tr>
+<tr><td><code>internal/mapsvg</code></td><td>Projection, base path, marker rendering with the zoom layer (<code>&lt;g class="view"&gt;</code>, <code>class="pt"</code>, <code>data-x</code>).</td></tr>
+<tr><td><code>internal/web</code></td><td>Root redirect; both tabs; query narrowing; three lists; entity, location and category multi-select and hidden selections; bulk links; facet counts; empty result; selected card; chat, review, approve all and publication onto the map; "Show me" button and scrollable results; Russian search; bad requests (400 and 405); HTML escaping of chat text; script set and CSP; <code>app.js</code> size budget; <code>map.js</code> and <code>gauge.js</code> served; time gauge position and the Years box first; Agents tab year filter; "Show me" hidden only when scripts run; static files and <code>/healthz</code>.</td></tr>
+</tbody></table>
+<p>Run: <code>go vet ./... &amp;&amp; go test ./...</code>. The browser behaviour of <code>map.js</code> and <code>gauge.js</code> was checked by hand with headless Chrome; those scripts were ad hoc and are <strong>not</strong> in the repository, so there is no browser test in CI.</p>
+<h2 id="roadmap"><span class="n">3</span>Roadmap</h2>
+<p>Re-based on what is built (see the <a href="building-blocks.html#build-order">build order</a>). Durations are the original estimates.</p>
+<table><thead><tr><th>Milestone</th><th>Content</th><th>State</th></tr></thead><tbody>
+<tr><td>M-A Platform</td><td>Kafka image, compose, Kubernetes, topics job, Kafka UI, repository layout</td><td><strong>done</strong> (v0.3.01-0.3.04)</td></tr>
+<tr><td>M-B Presentation on a mock</td><td>web container, Map and Agents tabs, query panel stage 1, review, map zoom and pan, live updates, time gauge stage 1</td><td><strong>done</strong> (v0.3.03-0.3.04); scripts need a budget decision (D17)</td></tr>
+<tr><td>M0 Skeleton (1.5 weeks)</td><td><code>internal/bus</code> (envelope, Kafka wrapper, in-memory double), store skeleton with command consumer, processed_message and outbox relay, db, migrations with the starter categories, a hello round trip web to kafka to store and back, time-bucket function with tests. Exit test: web and agents start with no database reachable.</td><td>next</td></tr>
+<tr><td>M1 Agents v1 and console (3.5 weeks)</td><td>Job messages with retry and dead letter; job, job_event, job_result projections; heartbeat; lookup request/reply; fetcher; Wikidata mapper; Resolver with lazy parents and state lineages; geocoder; validator; dedupe; publish policy; console with job form, SSE progress, review. Exit test: "Research decade 1490" on an empty database fills the dictionaries and creates reviewable cohorts.</td><td>planned</td></tr>
+<tr><td>M2 Read path (2.5 weeks)</td><td>Query request/reply for map, coverage and list; reply cache in web; bucket-ruler gauge over all four eras; cohort card with calendar badge; dictionary pages; legend; /about; empty-database screen. The mock is removed.</td><td>planned</td></tr>
+<tr><td>M3 Query mechanism v1 (2 weeks)</td><td>AST in web, compiler in store; chips, facets, editable categories page, dictionary picker, "Research this name", include-related switch, density strip, saved views.</td><td>planned</td></tr>
+<tr><td>M4 LLM extraction (2 weeks)</td><td>Wikipedia pages, extractor with guards, paste text and fetch URL jobs, ambiguity picking, evaluation set, LLM from configuration.</td><td>planned</td></tr>
+<tr><td>M5 Presentation polish (2 weeks)</td><td>Territories, routes, clustering, entity trace, compare, fine year scale, play, view transitions, text query language, accessibility pass.</td><td>planned</td></tr>
+<tr><td>M6 Hardening (1-2 weeks)</td><td>Caching, metrics, Kafka lag and dead-letter monitoring, backups, load test, security review.</td><td>planned</td></tr>
+<tr><td>M7 Command and control (unscheduled)</td><td>The command-center container: settings and agent control through <code>settings.changed</code> and <code>agent.control</code>, job oversight, dead letters, audit log. Packaging and technology decided first (Q24).</td><td>specified</td></tr>
+<tr><td>M8 Connections (unscheduled)</td><td>Connection tables and categories in the store, the <code>connection.*</code> commands, the connection builder agent, review of connection candidates, the connection part of the cohort card. Pair-selection method and vocabularies decided first (Q19 to Q21).</td><td>specified</td></tr>
+<tr><td>M9 Companions (unscheduled)</td><td>db-companion and agents-companion (read-only). The tool and the channel are decided first (Q22, Q23).</td><td>specified</td></tr>
+<tr><td>Later</td><td>Historical borders dataset, multilingual UI, population and climate layers, authentication, ACLs and TLS beyond one machine.</td><td>later</td></tr>
+</tbody></table>
+<h2 id="risks"><span class="n">4</span>Risks</h2>
+<table><thead><tr><th>Risk</th><th>Mitigation</th></tr></thead><tbody>
+<tr><td>Uneven coverage: modern decades dominate.</td><td>Coverage balancing in the scheduler, density strip, significance-based display, manual research.</td></tr>
+<tr><td>LLM errors and hallucinations.</td><td>Quote check, structured sources first, confidence thresholds, human review, evaluation set.</td></tr>
+<tr><td>Dictionary quality: wrong merges, duplicates.</td><td>External ids first, ambiguity goes to review, admin merge with redirects, uniqueness constraints.</td></tr>
+<tr><td>Empty start (no seed, D7): the first screens show nothing.</td><td>Agents before the read path, an empty-database screen that leads to the console, "Research this name", /about coverage. The mock seed hides this until M2.</td></tr>
+<tr><td>Authority lookups at run time depend on Wikidata / GeoNames availability and limits.</td><td>Per-host rate limits, raw_document cache, retries, lookup cache table.</td></tr>
+<tr><td>Historical state chains can be wrong or incomplete.</td><td>Relations carry a source and a status; default scope is "this row only".</td></tr>
+<tr><td>Geocoding of historical places is ambiguous.</td><td>Pleiades, validity periods, precision flags, manual overrides.</td></tr>
+<tr><td>Date handling: BCE, calendars, unknown month or day.</td><td>Integer year, month, day columns, calendar flag, precision flags, tests.</td></tr>
+<tr><td>Crowded map.</td><td>Significance filter, clustering, the query panel.</td></tr>
+<tr><td>Query complexity and performance.</td><td>Limits per filter, compiler guards, <code>cohort_decade</code>, short-TTL facet cache.</td></tr>
+<tr><td>Kafka-only reads add latency and a new failure mode.</td><td>Web cache, paged replies, 5 s timeout with a Retry page, per-part replies, an early round-trip test in M0. Fallback: a read-only query replica, which would break G12 and needs an explicit decision.</td></tr>
+<tr><td>The store is a bottleneck and a single point of failure.</td><td>Stateless partitioned consumers, scale by replica, commands wait in Kafka.</td></tr>
+<tr><td>Eventual consistency: an approved cohort appears a moment later.</td><td>Outbox interval 200 ms or less; commands return the new version.</td></tr>
+<tr><td>Duplicate or lost messages.</td><td>Idempotent producers, <code>acks=all</code>, processed_message, outbox, dead letters, tests that kill containers.</td></tr>
+<tr><td>Operating Kafka locally (memory, disk).</td><td>Single KRaft broker, small retention in development, health checks, documented reset (<code>make reset</code>), Redpanda as an alternative (Q13). The broker image is 382 MB and asks for 768 Mi to 1.5 Gi in Kubernetes.</td></tr>
+<tr><td>Message size and schema drift.</td><td>References instead of bodies, paged replies, additive-only envelope, shared Go types.</td></tr>
+<tr><td>Prehistory data is sparse and contested.</td><td>Precision flags, "c." display, marker caps per bucket, range check.</td></tr>
+<tr><td>Editable categories drift and break saved views.</td><td>Stable slug, redirect after a merge, archive instead of delete.</td></tr>
+<tr><td><strong>New (D25, D26).</strong> Connections multiply with the cohorts (a pair graph) and weak links dilute the map.</td><td>Review before publish, a confidence threshold, a limit on pairs per job set in settings, an evaluation set, a depth limit in queries.</td></tr>
+<tr><td><strong>New (D22).</strong> Unbounded descriptions can produce very large messages and pages.</td><td>Reference instead of body above the bus limit, paged replies, fold long text in the UI, a body limit that grows only for the routes that need it.</td></tr>
+<tr><td><strong>New (D23, D24).</strong> Operator tools expose and control everything.</td><td>Read-only roles and rights for companions, a separate command-center with an audit log, loopback only now and authentication plus bus ACLs before any other use (Q14).</td></tr>
+<tr><td><strong>New in 0.4.</strong> Script growth: <code>map.js</code> (9 KB) and <code>gauge.js</code> (5 KB) exceed the old 3 KB rule.</td><td>D17 sets per-script budgets; keep plain, no build step, review growth in each release.</td></tr>
+<tr><td><strong>New in 0.4.</strong> The mock seed gives a false sense of coverage and the mock keeps state in memory.</td><td>Marked temporary in <a href="data-model.html#built">data model</a>; replaced at M2.</td></tr>
+<tr><td><strong>New in 0.4.</strong> Locally built images tagged <code>0.1</code> with no registry: a remote cluster cannot pull them, and same-tag rebuilds need an explicit restart.</td><td>Build and load per context (<code>make image</code>); introduce a registry and version tags before any non-local deployment.</td></tr>
+<tr><td><strong>New in 0.4.</strong> NetworkPolicy is enforced only when the CNI supports it, and on a shared dev machine host ports can collide (8080 is taken by another tool).</td><td>Documented ports (D20); verify the CNI before relying on the policy.</td></tr>
+</tbody></table>
+<h2 id="questions"><span class="n">5</span>Open questions</h2>
+<p>Decided:</p>
+<table><thead><tr><th>Id</th><th>Question</th><th>Answer</th></tr></thead><tbody>
+<tr><td>Q1</td><td>LLM provider and budget</td><td>D9: configuration; environment or file first, the command-center (D24) later.</td></tr>
+<tr><td>Q2</td><td>Start of the timeline</td><td>D10: prehistory in v1, about 300,000 BCE, with wide buckets.</td></tr>
+<tr><td>Q3</td><td>Deployment</td><td>D11: one user, local, no login.</td></tr>
+<tr><td>Q5</td><td>Categories</td><td>D12: editable list with a starter set.</td></tr>
+<tr><td>Q8</td><td>Dictionary seed</td><td>No bulk import; dictionaries grow only through agents (D7).</td></tr>
+<tr><td>Q9</td><td>Country rows</td><td>Historical states are separate rows linked by relations (D8).</td></tr>
+<tr><td>Q10</td><td>Calendar policy</td><td>Dates as written with a calendar flag (<a href="data-model.html#calendar">data model</a>).</td></tr>
+<tr><td>Q4</td><td>May pages use a script?</td><td>Answered in practice by D17: yes, small plain scripts, pages still work without them.</td></tr>
+</tbody></table>
+<p>Still open:</p>
+<table><thead><tr><th>Id</th><th>Question</th></tr></thead><tbody>
+<tr><td>Q6</td><td>Is a historical-borders layer required in v1 or can it wait for M5 or later?</td></tr>
+<tr><td>Q7</td><td>Source languages: English only first, or other Wikipedias too?</td></tr>
+<tr><td>Q11</td><td>Is the text query language needed in v1, or are the form and URL enough?</td></tr>
+<tr><td>Q13</td><td>Broker: Apache Kafka (KRaft) as built, or Redpanda (lighter, same API)? Default: Apache Kafka.</td></tr>
+<tr><td>Q14</td><td>Confirm reads through Kafka request/reply, or accept a read-only query path as an exception if the latency target is missed in M0. Also: when to enable Kafka ACLs and TLS.</td></tr>
+<tr><td>Q15</td><td>Is a 500 ms end-to-end target for an uncached page acceptable for a local tool?</td></tr>
+<tr><td>Q16</td><td>Kafka retention: 30 days with compaction for dictionary topics (as built), or keep the log forever so projections can always be rebuilt?</td></tr>
+<tr><td>Q17</td><td><strong>New.</strong> The time gauge: keep the free two-thumb range (D18) or build the bucket ruler with density strip and play mode first?</td></tr>
+<tr><td>Q18</td><td><strong>New.</strong> Keep the temporary mock seed (75 cohorts, 73 entities, 57 places) as an optional demo dataset after the real data path exists? It conflicts with D7.</td></tr>
+<tr><td>Q19</td><td><strong>New.</strong> Connections: the starter list of connection categories and its names; one-way or two-way as a property of the category or of each link; how the connection builder picks pairs (rules, embeddings, LLM, a mix).</td></tr>
+<tr><td>Q20</td><td><strong>New.</strong> Connections: is <code>effect</code> free text or a controlled vocabulary (with a free note); may a "forward" link point back in time; may a link connect to a cohort still in review; is a connection between a cohort and a dictionary entity allowed.</td></tr>
+<tr><td>Q21</td><td><strong>New.</strong> Connections in the product: how they are drawn on the map, the query vocabulary (<code>linked</code>, <code>conn</code>), full-text search over long descriptions (D22), and whether connection data is exported.</td></tr>
+<tr><td>Q22</td><td><strong>New.</strong> db-companion: off-the-shelf tool or own pages; one read-only role or several; read replica or direct reads; which tables are visible.</td></tr>
+<tr><td>Q23</td><td><strong>New.</strong> agents-companion: the observation channel (bus only, introspection endpoint, or both), what the heartbeat carries, whether logs and history are kept, and whether the three companions become one operator page.</td></tr>
+<tr><td>Q24</td><td><strong>New.</strong> command-center: own container or part of another; language and UI technology; authentication and audit; the exact command set; names of the new topics (<code>settings.changed</code>, <code>agent.control</code>).</td></tr>
+</tbody></table>
+<div class="pn"><span>
+&larr; <a href="building-blocks.html">Building blocks (containers)</a>
+</span><span>
+<a href="web.html">Container: web</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="quality-roadmap.txt">quality-roadmap.txt</a></footer>
+</main>
+</body>
+</html>

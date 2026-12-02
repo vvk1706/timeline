@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Job: migrate</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a class="cur" href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Job: migrate</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The one-shot job that creates and upgrades the database schema and inserts the starter categories, then exits.</p>
+<p><span class="st planned">planned</span>Not built. Runs as <code>store migrate</code> once db exists (M0).</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#steps">2 What it does</a></li>
+<li><a href="#image">3 Image and deployment</a></li>
+<li><a href="#safety">4 Safety</a></li>
+<li><a href="#testing">5 Tests</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>migrate brings the database to the schema version the current store expects, inserts the starter categories (D12) on first run, and exits. The store starts only after it completed successfully. It is the only container besides store that holds the database password, and it is the only one that runs DDL.</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built. There is no <code>migrations/</code> directory and no <code>cmd/store</code>.</p></div>
+<h2 id="steps"><span class="n">2</span>What it does</h2>
+<ol>
+<li>Wait for the database (health check).
+</li>
+<li>Take an advisory lock so two runs cannot overlap.
+</li>
+<li>Apply the numbered SQL files in <code>migrations/</code> that are not yet recorded in a <code>schema_migration</code> table, each in a transaction. The first migration is the schema in <a href="data-model.html#sql">data model</a>.
+</li>
+<li>On an empty database insert the starter categories (<a href="data-model.html#categories">categories</a>). The dictionaries stay empty (D7).
+</li>
+<li>Release the lock and exit with 0, or non-zero on any error.
+</li></ol>
+<p>Migrations move forward only and are additive where possible. A column is removed only after a release in which nothing reads it.</p>
+<h2 id="image"><span class="n">3</span>Image and deployment</h2>
+<ul>
+<li>Same image as store: <code>chronomap-store</code>, command <code>/app/store migrate</code> (<a href="store.html#image">store</a>).
+</li>
+<li>Compose service <code>migrate</code>: <code>depends_on: db: service_healthy</code>, network <code>dbnet</code>, secret <code>db_password</code>, environment <code>DB_URL=postgres://chronomap@db:5432/chronomap</code> (<a href="building-blocks.html#compose-target">target additions</a>).
+</li>
+<li>Kubernetes: a Job (or an init step) with the same pattern as <a href="topics.html#deployment">topics</a>; <code>kubectl</code> waits for completion before the store Deployment rolls out.
+</li>
+<li>Network access: <a href="db.html#access">db access rules</a>.
+</li></ul>
+<h2 id="safety"><span class="n">4</span>Safety</h2>
+<ul>
+<li>It runs with the owner role, the store with <code>store_rw</code>; a bug in the running store cannot change the schema.
+</li>
+<li>A failed migration leaves the transaction rolled back and the store does not start.
+</li>
+<li>Before a destructive migration take a <code>pg_dump</code> (<a href="db.html#backup">backup</a>).
+</li></ul>
+<h2 id="testing"><span class="n">5</span>Tests</h2>
+<p>Migrations are applied from scratch to a PostGIS test container on every integration run, and the result is compared with the schema file (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
+<div class="pn"><span>
+&larr; <a href="topics.html">Job: topics</a>
+</span><span>
+</span></div>
+<footer>Plain-text version of this document: <a href="migrate.txt">migrate.txt</a></footer>
+</main>
+</body>
+</html>

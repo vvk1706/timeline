@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Building blocks (containers)</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a class="cur" href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Building blocks (containers)</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The container catalogue with status, the diagram, networks and ports, images and build, run-time hardening, Docker Compose and Kubernetes deployment, configuration, the repository layout, and the order in which containers are built.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#catalogue">1 Catalogue</a></li>
+<li><a href="#diagram">2 Architecture diagram</a></li>
+<li><a href="#ports">3 Networks and ports</a></li>
+<li class="l2"><a href="#networks">3.1 Networks</a></li>
+<li class="l2"><a href="#ports-table">3.2 Ports</a></li>
+<li><a href="#images">4 Images and build</a></li>
+<li><a href="#hardening">5 Run-time hardening</a></li>
+<li><a href="#compose">6 Docker Compose</a></li>
+<li class="l2"><a href="#compose-target">6.1 Target additions</a></li>
+<li><a href="#k8s">7 Kubernetes</a></li>
+<li><a href="#config">8 Configuration</a></li>
+<li><a href="#repo">9 Repository layout</a></li>
+<li><a href="#build-order">10 Build order</a></li>
+<li><a href="#deployment">11 Deployment rules</a></li>
+</ol></nav>
+<h2 id="catalogue"><span class="n">1</span>Catalogue</h2>
+<p>The system is a set of containers that talk only through Kafka. Each container has its own specification document; this page is the map.</p>
+<table><thead><tr><th>Container</th><th>Role</th><th>Kind</th><th>Status</th><th>Specification</th></tr></thead><tbody>
+<tr><td>web</td><td>Presentation: pages, SVG map, query panel, Agent Console, SSE.</td><td>long-running</td><td><strong>built</strong> on an in-memory mock</td><td><a href="web.html">web</a>, <a href="web-ui.html">web UI</a></td></tr>
+<tr><td>command-center</td><td>Control plane: agents, settings, budgets, jobs, dead letters, audit.</td><td>long-running</td><td>planned (D24)</td><td><a href="command-center.html">command-center</a></td></tr>
+<tr><td>agents</td><td>The only component that calls the internet and the LLM. Includes the connection builder.</td><td>long-running</td><td>planned</td><td><a href="agents.html">agents</a></td></tr>
+<tr><td>agents-companion</td><td>Read-only view of the agents for the operator (D23).</td><td>long-running</td><td>planned</td><td><a href="agents-companion.html">agents-companion</a></td></tr>
+<tr><td>store</td><td>The only database client: commands, projections, queries, outbox.</td><td>long-running</td><td>planned</td><td><a href="store.html">store</a></td></tr>
+<tr><td>kafka</td><td>Single KRaft broker, the log of all commands and events.</td><td>long-running</td><td><strong>built</strong></td><td><a href="kafka.html">kafka</a></td></tr>
+<tr><td>kafka-companion</td><td>Kafka UI for operators.</td><td>long-running</td><td><strong>built</strong></td><td><a href="kafka-ui.html">kafka-ui</a></td></tr>
+<tr><td>db</td><td>PostgreSQL + PostGIS, source of truth.</td><td>long-running</td><td>planned</td><td><a href="db.html">db</a></td></tr>
+<tr><td>db-companion</td><td>Read-only view of the database for the operator (D23).</td><td>long-running</td><td>planned</td><td><a href="db-companion.html">db-companion</a></td></tr>
+<tr><td>topics</td><td>One-shot job: creates the 34 topics.</td><td>one-shot</td><td><strong>built</strong></td><td><a href="topics.html">topics</a></td></tr>
+<tr><td>migrate</td><td>One-shot job: runs migrations, inserts starter categories.</td><td>one-shot</td><td>planned</td><td><a href="migrate.html">migrate</a></td></tr>
+</tbody></table>
+<p>Names: the compose service names are <code>web</code>, <code>kafka</code>, <code>kafka-companion</code>, <code>topics</code> (planned: <code>store</code>, <code>agents</code>, <code>db</code>, <code>migrate</code>, <code>command-center</code>, <code>agents-companion</code>, <code>db-companion</code>). The compose project is <code>timeline</code>, so containers are called <code>timeline-web</code>, <code>timeline-kafka-1</code>, <code>timeline-kafka-companion</code>. The web image is called <code>chronomap-web</code> for historical reasons (the product name is Chronomap, the repository <code>timeline</code>).</p>
+<h2 id="diagram"><span class="n">2</span>Architecture diagram</h2>
+<pre><code>   [ Browser ]  map, gauge, query panel, Agent Console
+       |  HTTP: pages, static files (SSE planned)
+       v
+   +--------------------+                          +---------------------------+
+   | web                | -- commands, queries --&gt; |                           |
+   | Go, HTML, SVG      | &lt;-- events, replies ---- |  kafka  (KRaft, 1 broker) |
+   +--------------------+                          |  34 topics, volume        |
+                                                   |  kafkadata                |
+   +--------------------+                          |                           |
+   | agents             | -- jobs, candidates ---&gt; |                           |
+   | Go workers, LLM    | &lt;-- jobs, replies ------ |                           |
+   +---------+----------+                          +------+--------------^-----+
+             | HTTPS                                      consume          | produce
+         [ Internet:                                      v               |
+   Wikipedia, Wikidata,                            +------+--------------+-----+
+   Pleiades, GeoNames, LLM API ]                   | store                     |
+                                                   | the ONLY database client  |
+   +--------------------+                          +-------------+-------------+
+   | kafka-companion    | -- reads topics --------&gt;               | SQL (dbnet)
+   | Kafka UI :8081     |                                         v
+   +--------------------+                          +-------------+-------------+
+                                                   | db  PostgreSQL + PostGIS  |
+   topics (one-shot) creates the topics            | volume pgdata             |
+   migrate (one-shot) creates the schema           +---------------------------+</code></pre>
+<p>Planned additions (not in the picture above, decided later): <code>command-center</code> on <code>busnet</code>, controlling agents and settings through Kafka; <code>agents-companion</code> on <code>busnet</code>, reading <code>agent.heartbeat</code> and <code>job.events</code>; <code>db-companion</code> on <code>dbnet</code>, reading the database through a read-only role. The three companions (Kafka UI, agents, db) only observe; control exists only in the command-center (D23, D24).</p>
+<p>Rule of the picture: there is no arrow from web or agents to db. The only way to the database is a Kafka message to store. In the current build only web, kafka, kafka-companion and topics exist, and web talks to nothing.</p>
+<h2 id="ports"><span class="n">3</span>Networks and ports</h2>
+<h3 id="networks"><span class="n">3.1</span>Networks</h3>
+<table><thead><tr><th>Network</th><th>Members</th><th>Properties</th></tr></thead><tbody>
+<tr><td><code>busnet</code></td><td>web, agents, store, kafka, kafka-companion, topics</td><td>Docker <code>internal: true</code>: no route to the outside, no published ports. Kafka is reachable only here, as <code>kafka:9092</code>.</td></tr>
+<tr><td><code>uinet</code></td><td>web, kafka-companion (planned: command-center, agents-companion, db-companion)</td><td>Ordinary bridge. It exists because ports cannot be published from an internal network; it carries only the host-facing ports.</td></tr>
+<tr><td><code>dbnet</code> (planned)</td><td>store, db, migrate, db-companion</td><td>Internal. Web, agents, kafka and the other companions are not on it. The db-companion is the only member besides the store pair, and reads only (D23).</td></tr>
+<tr><td><code>internet</code> (planned)</td><td>agents</td><td>The only container with outbound access.</td></tr>
+<tr><td><code>hostnet</code> (debug only)</td><td>kafka</td><td>Added by <code>docker-compose.debug.yml</code> to publish 9094.</td></tr>
+</tbody></table>
+<h3 id="ports-table"><span class="n">3.2</span>Ports</h3>
+<p>All host ports bind to 127.0.0.1 only (D11). Port 8080 is intentionally not used on the host because other tools on the same machine use it (D20). The three planned containers have <strong>proposed</strong> ports only; they are not reserved and are fixed when each container is built.</p>
+<table><thead><tr><th>Service</th><th>Container port</th><th>Docker host port</th><th>Kubernetes</th></tr></thead><tbody>
+<tr><td>web</td><td>8080</td><td><code>127.0.0.1:8086</code> (<code>WEB_PORT</code> overrides)</td><td>Service NodePort 31086; <code>make web</code> forwards to 127.0.0.1:8086</td></tr>
+<tr><td>kafka-companion</td><td>8080</td><td><code>127.0.0.1:8081</code></td><td>NodePort 31081; <code>make ui</code> forwards to 127.0.0.1:8081</td></tr>
+<tr><td>kafka, internal listener</td><td>9092</td><td>not published</td><td>ClusterIP None (headless), <code>kafka:9092</code></td></tr>
+<tr><td>kafka, debug listener</td><td>9094</td><td><code>127.0.0.1:9094</code> with the debug override</td><td><code>make debug</code> port-forwards <code>pod/kafka-0</code> to 127.0.0.1:9094</td></tr>
+<tr><td>kafka, controller</td><td>9093</td><td>not published</td><td>not exposed</td></tr>
+<tr><td>command-center (proposed)</td><td>8080</td><td><code>127.0.0.1:8087</code></td><td>NodePort 31087</td></tr>
+<tr><td>db-companion (proposed)</td><td>tool-specific</td><td><code>127.0.0.1:8082</code></td><td>NodePort 31082</td></tr>
+<tr><td>agents-companion (proposed)</td><td>tool-specific</td><td><code>127.0.0.1:8083</code></td><td>NodePort 31083</td></tr>
+</tbody></table>
+<p>The Docker stack and <code>make web</code> share host port 8086: stop one before using the other, or set <code>WEB_PORT</code>. On kind, <code>localhost:31086</code> does not work (kind publishes a fixed set of ports); use a node IP or <code>make web</code>.</p>
+<h2 id="images"><span class="n">4</span>Images and build</h2>
+<p>D13: one Dockerfile per binary, next to the code it builds. D14: Kafka images are thin layers over upstream. Images are built locally and tagged <code>0.1</code>; there is no registry.</p>
+<table><thead><tr><th>Image</th><th>Dockerfile</th><th>Base</th><th>Size</th><th>Notes</th></tr></thead><tbody>
+<tr><td><code>chronomap-web:0.1</code></td><td><code>cmd/web/Dockerfile</code></td><td>build <code>golang:1.23-alpine</code>, run <code>gcr.io/distroless/static-debian12:nonroot</code></td><td>11 MB</td><td>Static binary, user <code>nonroot</code>. Build context is the repository root (needs <code>go.mod</code>, <code>internal/</code>, <code>data/</code>).</td></tr>
+<tr><td><code>timeline-kafka:0.1</code></td><td><code>kafka/Dockerfile</code></td><td><code>apache/kafka:3.8.0</code> (build arg <code>KAFKA_VERSION</code>)</td><td>382 MB</td><td>KRaft roles, listeners, limits, retention baked in. Reused by the topics job.</td></tr>
+<tr><td><code>timeline-kafka-companion:0.1</code></td><td><code>kafka/companion/Dockerfile</code></td><td><code>provectuslabs/kafka-ui:v0.7.2</code> (build arg <code>KAFKA_UI_VERSION</code>)</td><td>291 MB</td><td>Cluster name and <code>DYNAMIC_CONFIG_ENABLED=false</code> baked in.</td></tr>
+<tr><td><code>chronomap-agents</code>, <code>chronomap-store</code> (planned)</td><td><code>cmd/agents/Dockerfile</code>, <code>cmd/store/Dockerfile</code></td><td>same pattern as web</td><td></td><td>The store image also runs the one-shot commands <code>migrate</code> and <code>topics</code>.</td></tr>
+<tr><td><code>chronomap-command-center</code>, the two companion images (planned)</td><td>not decided</td><td>not decided</td><td></td><td>Technology and packaging are decided later (Q22 to Q24); D14 (thin images over upstream) applies if an off-the-shelf tool is chosen.</td></tr>
+</tbody></table>
+<p>Build commands: <code>docker compose build</code> in <code>deployments/docker</code>; <code>make image CONTEXT=&lt;ctx&gt;</code> in <code>deployments/k8s</code> (builds all three images, and loads them with <code>kind load</code> for <code>kind-*</code> contexts); <code>make -C kafka build|broker|companion|load|images</code>.</p>
+<p>The <code>.dockerignore</code> excludes <code>bin/</code> and <code>*.test</code>.</p>
+<h2 id="hardening"><span class="n">5</span>Run-time hardening</h2>
+<p>P11. What the built containers already do:</p>
+<table><thead><tr><th>Measure</th><th>web</th><th>kafka</th><th>kafka-companion</th></tr></thead><tbody>
+<tr><td>Non-root user</td><td>65532</td><td>1000</td><td>1000</td></tr>
+<tr><td>Read-only root file system</td><td>yes</td><td>no (writes the log volume)</td><td>no</td></tr>
+<tr><td><code>cap_drop: ALL</code> / <code>capabilities.drop: [ALL]</code></td><td>yes</td><td>Kubernetes yes</td><td>Kubernetes yes</td></tr>
+<tr><td><code>no-new-privileges</code></td><td>Compose yes</td><td>no</td><td>no</td></tr>
+<tr><td><code>seccompProfile: RuntimeDefault</code></td><td>Kubernetes yes</td><td>Kubernetes yes</td><td>Kubernetes yes</td></tr>
+<tr><td>Resource limits</td><td>memory 256 Mi (Kubernetes)</td><td>memory 1536 Mi</td><td>memory 768 Mi</td></tr>
+<tr><td>Health check</td><td><code>web -healthcheck</code> (Compose), <code>/healthz</code> probes (Kubernetes)</td><td><code>kafka-broker-api-versions.sh</code></td><td><code>/actuator/health</code> readiness (Kubernetes)</td></tr>
+<tr><td>Restart policy</td><td><code>unless-stopped</code></td><td><code>unless-stopped</code></td><td><code>unless-stopped</code></td></tr>
+</tbody></table>
+<h2 id="compose"><span class="n">6</span>Docker Compose</h2>
+<p>Directory <code>deployments/docker</code>: <code>docker-compose.yml</code>, <code>docker-compose.debug.yml</code>, <code>Makefile</code>. Project name <code>timeline</code>.</p>
+<table><thead><tr><th>Make target</th><th>Effect</th></tr></thead><tbody>
+<tr><td><code>make up</code></td><td>Start kafka, wait until healthy, run topics, start Kafka UI. (The web service is started with <code>docker compose up -d --build web</code>.)</td></tr>
+<tr><td><code>make topics</code></td><td>Run the topics job again (idempotent).</td></tr>
+<tr><td><code>make debug</code></td><td>As <code>up</code>, but publish Kafka on 127.0.0.1:9094.</td></tr>
+<tr><td><code>make down</code></td><td>Stop the containers, keep the volume.</td></tr>
+<tr><td><code>make logs</code>, <code>make ui-logs</code>, <code>make ps</code></td><td>Inspect.</td></tr>
+<tr><td><code>make reset</code></td><td>Stop and <strong>delete</strong> the <code>kafkadata</code> volume.</td></tr>
+</tbody></table>
+<p>Current services: <code>kafka</code> (healthcheck, volume <code>kafkadata</code>), <code>topics</code> (one-shot, depends on kafka healthy, bind-mounts <code>kafka/create-topics.sh</code>), <code>kafka-companion</code>, <code>web</code>. Planned services (store, agents, db, migrate and the networks they need) are specified in <a href="building-blocks.html#compose-target">the target compose additions</a>. Start order: kafka and db healthy, then topics and migrate complete, then store, then web and agents.</p>
+<h3 id="compose-target"><span class="n">6.1</span>Target additions</h3>
+<p>These services and networks are added when their containers exist. Secrets (LLM key, database password) come from Docker secrets or an env file that is not committed; only store sees the database password and only agents see the LLM key.</p>
+<pre><code># TARGET services not built yet (db, migrate, store, agents). Add them to deployments/docker/docker-compose.yml
+# when the containers exist. web, kafka, topics and kafka-companion are already in that file.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: chronomap
+      POSTGRES_USER: chronomap
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: [&quot;CMD-SHELL&quot;, &quot;pg_isready -U chronomap&quot;]
+      interval: 5s
+      retries: 10
+    networks: [dbnet]                      # reachable only from store and migrate
+    secrets: [db_password]
+    restart: unless-stopped
+
+  migrate:                                 # one-shot: migrations + starter categories
+    build: { context: ., dockerfile: cmd/store/Dockerfile }
+    command: [&quot;/app/store&quot;, &quot;migrate&quot;]
+    environment:
+      DB_URL: postgres://chronomap@db:5432/chronomap
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [dbnet]
+    secrets: [db_password]
+
+  store:                                   # the ONLY container with a database connection
+    build: { context: ., dockerfile: cmd/store/Dockerfile }
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      DB_URL: postgres://store_rw@db:5432/chronomap
+      OUTBOX_POLL_INTERVAL: 200ms
+      PROCESSED_RETENTION: 168h
+    depends_on:
+      topics:  { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+    networks: [busnet, dbnet]
+    secrets: [db_password]
+    restart: unless-stopped
+
+  agents:
+    build: { context: ., dockerfile: cmd/agents/Dockerfile }
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      AGENT_CONCURRENCY: &quot;4&quot;
+      SCHEDULER: &quot;off&quot;                     # data grows only from manual jobs until switched on
+      LLM_PROVIDER: openai-compatible      # D9: configuration, not code
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_API_KEY_FILE: /run/secrets/llm_key
+      MAX_TOKENS_PER_DAY: &quot;2000000&quot;
+      ALLOWED_DOMAINS: &quot;wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org&quot;
+      CONTACT_EMAIL: you@example.org
+    depends_on:
+      store: { condition: service_started }
+    networks: [busnet, internet]           # outbound internet for crawling and the LLM API
+    secrets: [llm_key]
+    restart: unless-stopped
+
+networks:
+  busnet:   { internal: true }             # web, agents, store, kafka
+  dbnet:    { internal: true }             # store, db, migrate only
+  internet: {}                             # agents only
+
+volumes:
+  pgdata:
+  kafkadata:
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  llm_key:     { file: ./secrets/llm_key }
+</code></pre>
+<h2 id="k8s"><span class="n">7</span>Kubernetes</h2>
+<p>Directory <code>deployments/k8s</code>, namespace <code>timeline</code>, assembled by <code>kustomization.yaml</code> (it needs <code>--load-restrictor LoadRestrictionsNone</code> because <code>create-topics.sh</code> lives in <code>kafka/</code>; the Makefile passes it). The Makefile default context is <code>orbstack</code>; override with <code>CONTEXT=&lt;name&gt;</code> (this machine uses <code>kind-mk</code>).</p>
+<table><thead><tr><th>Manifest</th><th>Content</th></tr></thead><tbody>
+<tr><td><code>namespace.yaml</code></td><td>Namespace <code>timeline</code>.</td></tr>
+<tr><td><code>kafka.yaml</code></td><td>Headless Service <code>kafka</code>; StatefulSet <code>kafka</code> (1 replica, <code>enableServiceLinks: false</code>, startup and readiness probes, volumeClaimTemplate <code>kafkadata</code> 5 Gi).</td></tr>
+<tr><td><code>networkpolicy.yaml</code></td><td>Only pods labelled <code>timeline/bus-client=true</code> may reach kafka on 9092. This is the Kubernetes counterpart of <code>busnet</code>. Enforced only if the CNI supports NetworkPolicy.</td></tr>
+<tr><td><code>topics-job.yaml</code></td><td>Job <code>topics</code> (backoffLimit 12, TTL 1 h); the script comes from ConfigMap <code>create-topics</code>, generated by kustomize from <code>kafka/create-topics.sh</code>.</td></tr>
+<tr><td><code>kafka-companion.yaml</code></td><td>Deployment plus NodePort Service 31081.</td></tr>
+<tr><td><code>web.yaml</code></td><td>Deployment (<code>readOnlyRootFilesystem</code>, non-root 65532) plus NodePort Service 31086. Labelled <code>timeline/bus-client=true</code>, ready for when it uses Kafka.</td></tr>
+</tbody></table>
+<table><thead><tr><th>Make target</th><th>Effect</th></tr></thead><tbody>
+<tr><td><code>make image</code></td><td>Build the web and Kafka images; load into kind when the context is <code>kind-*</code>.</td></tr>
+<tr><td><code>make up</code></td><td>Delete the old topics Job, apply the kustomization, wait for rollouts and the Job, print the topic list.</td></tr>
+<tr><td><code>make web</code>, <code>make ui</code>, <code>make debug</code></td><td>Port-forward web (8086), Kafka UI (8081), Kafka debug (9094).</td></tr>
+<tr><td><code>make down</code></td><td>Remove everything but keep the volume claim.</td></tr>
+<tr><td><code>make reset</code></td><td>Delete the whole namespace, <strong>including the data volume</strong>.</td></tr>
+<tr><td><code>make render</code>, <code>make logs</code>, <code>make ps</code></td><td>Print manifests, follow Kafka log, list objects.</td></tr>
+</tbody></table>
+<p><strong>Redeploy after a code change.</strong> Image tags do not change (<code>:0.1</code>) and <code>kubectl apply</code> sees no difference, so rebuild and restart explicitly: <code>make image CONTEXT=&lt;ctx&gt;</code> then <code>kubectl --context &lt;ctx&gt; -n timeline rollout restart deployment/web</code>. In Docker: <code>docker compose up -d --build web</code>.</p>
+<h2 id="config"><span class="n">8</span>Configuration</h2>
+<p>Environment variables per container (target; built ones marked).</p>
+<table><thead><tr><th>Container</th><th>Variables</th></tr></thead><tbody>
+<tr><td>web</td><td><code>HTTP_ADDR</code> (built, default <code>:8080</code>); planned: <code>KAFKA_BROKERS</code>, <code>DEFAULT_DECADE</code>, <code>MAP_PROJECTION</code>, <code>CACHE_TTL</code>, <code>QUERY_TIMEOUT</code>, <code>MAX_MANUAL_JOBS</code>. Compose-only: <code>WEB_PORT</code>.</td></tr>
+<tr><td>command-center (planned)</td><td><code>KAFKA_BROKERS</code>, <code>HTTP_ADDR</code>. No secrets. Everything else is stored as settings.</td></tr>
+<tr><td>db-companion (planned)</td><td>Database host, name, read-only role, password file.</td></tr>
+<tr><td>agents-companion (planned)</td><td><code>KAFKA_BROKERS</code>, <code>HTTP_ADDR</code>, and the channel chosen for Q23.</td></tr>
+<tr><td>agents</td><td><code>KAFKA_BROKERS</code>, <code>AGENT_CONCURRENCY</code>, <code>AGENT_TYPES</code>, <code>SCHEDULER</code> (on or off), <code>LLM_PROVIDER</code>, <code>LLM_BASE_URL</code>, <code>LLM_MODEL</code>, <code>LLM_API_KEY_FILE</code>, <code>MAX_TOKENS_PER_DAY</code>, <code>ALLOWED_DOMAINS</code>, <code>CONTACT_EMAIL</code>.</td></tr>
+<tr><td>store</td><td><code>KAFKA_BROKERS</code>, <code>DB_URL</code>, <code>OUTBOX_POLL_INTERVAL</code>, <code>PROCESSED_RETENTION</code>.</td></tr>
+<tr><td>kafka</td><td>Baked into the image; per deployment: <code>KAFKA_ADVERTISED_LISTENERS</code>, <code>KAFKA_CONTROLLER_QUORUM_VOTERS</code> (<a href="kafka.html#config">kafka</a>).</td></tr>
+<tr><td>kafka-companion</td><td>Baked: cluster name, <code>DYNAMIC_CONFIG_ENABLED=false</code>. Per deployment: <code>KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS</code>.</td></tr>
+</tbody></table>
+<h2 id="repo"><span class="n">9</span>Repository layout</h2>
+<pre><code>timeline/                       (Go module &quot;chronomap&quot;, go 1.22)
+  cmd/
+    web/            main.go, Dockerfile                      built
+    agents/         (planned)
+    store/          (planned; subcommands run, migrate, topics)
+  internal/
+    model/          cohort, category, query, FormatYear, Fold   built (reduced)
+    mock/           in-memory Backend + seed data                built (temporary)
+    mapsvg/         Equal Earth projection, SVG rendering        built
+    web/            handlers, templates/, static/                built
+    bus/            envelope, Kafka wrapper, request/reply       planned
+    storedb/ dict/ query/ agents/...                             planned
+  data/naturalearth/  countries.geojson (embedded)               built
+  kafka/            Dockerfile, Makefile, create-topics.sh, companion/Dockerfile   built
+  deployments/
+    docker/         docker-compose.yml, docker-compose.debug.yml, Makefile
+    k8s/            manifests, kustomization.yaml, Makefile
+  migrations/       (planned)
+  projects/         this specification (src/*.md -&gt; .txt and .html, build.py)
+  reports/          day-NN-report.txt</code></pre>
+<h2 id="build-order"><span class="n">10</span>Build order</h2>
+<p>D16: build the visible part first, against a seam. The order actually followed and the order ahead:</p>
+<table><thead><tr><th>Step</th><th>Release</th><th>Content</th><th>State</th></tr></thead><tbody>
+<tr><td>1</td><td>v0.3.01</td><td>Kafka image, compose and Kubernetes, topics job</td><td>done</td></tr>
+<tr><td>2</td><td>v0.3.02</td><td>Kafka UI companion</td><td>done</td></tr>
+<tr><td>3</td><td>v0.3.03</td><td>web container on a mock: Map and Agents tabs, query panel, review</td><td>done</td></tr>
+<tr><td>4</td><td>v0.3.04</td><td>Repository re-arrangement, own Kafka images, map zoom and pan, live query, time gauge</td><td>done</td></tr>
+<tr><td>5</td><td>next</td><td><code>internal/bus</code> (envelope, Kafka client, in-memory double) and a hello round trip</td><td>planned</td></tr>
+<tr><td>6</td><td>next</td><td>store and db, migrations, command handlers, outbox, query executor; web switches from the mock to request/reply</td><td>planned</td></tr>
+<tr><td>7</td><td>next</td><td>agents: Wikidata path, Resolver, review in the console</td><td>planned</td></tr>
+<tr><td>8</td><td>later</td><td>LLM extraction, full query vocabulary, bucket-ruler gauge, polish, hardening</td><td>planned</td></tr>
+<tr><td>9</td><td>unscheduled</td><td>command-center, the db and agents companions, connections and the connection builder (D22 to D26)</td><td>specified, technology open</td></tr>
+</tbody></table>
+<p>The detailed roadmap is in <a href="quality-roadmap.html#roadmap">quality and roadmap</a>.</p>
+<h2 id="deployment"><span class="n">11</span>Deployment rules</h2>
+<ol>
+<li>The same image runs on Compose and Kubernetes; only the descriptors differ (<a href="principles-goals.html#decisions">D15</a>).
+</li>
+<li>Shared settings live in the image; per-deployment values live in the descriptor.
+</li>
+<li>Nothing is published except web and Kafka UI, and only on loopback. There is no login (D11); before any non-local deployment add authentication, rate limiting, Kafka ACLs and TLS (Q14).
+</li>
+<li>Backups (planned): nightly <code>pg_dump</code> of db to a mounted volume; <code>kafkadata</code> is included in the volume backup. The Kafka log is not a backup of record but can rebuild projections.
+</li>
+<li>After a pull, rebuild what changed and restart (see "Redeploy" above).
+</li></ol>
+<div class="pn"><span>
+&larr; <a href="apis.html">APIs</a>
+</span><span>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="building-blocks.txt">building-blocks.txt</a></footer>
+</main>
+</body>
+</html>

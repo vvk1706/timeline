@@ -1,0 +1,708 @@
+===============================================================================
+ CHRONOMAP - BUILDING BLOCKS (CONTAINERS)
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+The container catalogue with status, the diagram, networks and ports, images
+and build, run-time hardening, Docker Compose and Kubernetes deployment,
+configuration, the repository layout, and the order in which containers are
+built.
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+   * Building blocks (containers)
+        (this file)
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+     Container: web
+        web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+     Container: agents-companion
+        agents-companion.txt
+     Container: store
+        store.txt
+     Container: kafka
+        kafka.txt
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+     Container: db
+        db.txt
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+     Job: migrate
+        migrate.txt
+
+CONTENTS
+  1  Catalogue
+  2  Architecture diagram
+  3  Networks and ports
+      3.1  Networks
+      3.2  Ports
+  4  Images and build
+  5  Run-time hardening
+  6  Docker Compose
+      6.1  Target additions
+  7  Kubernetes
+  8  Configuration
+  9  Repository layout
+  10  Build order
+  11  Deployment rules
+
+
+-------------------------------------------------------------------------------
+1. CATALOGUE
+-------------------------------------------------------------------------------
+
+The system is a set of containers that talk only through Kafka. Each container
+has its own specification document; this page is the map.
+
+  +---------------+---------------+--------------+-----------+----------------+
+  | Container     | Role          | Kind         | Status    | Specification  |
+  +===============+===============+==============+===========+================+
+  | web           | Presentation: | long-running | built on  | web [web.txt], |
+  |               | pages, SVG    |              | an        | web UI         |
+  |               | map, query    |              | in-memory | [web-ui.txt]   |
+  |               | panel, Agent  |              | mock      |                |
+  |               | Console, SSE. |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | command-cente | Control       | long-running | planned   | command-center |
+  | r             | plane:        |              | (D24)     | [command-cente |
+  |               | agents,       |              |           | r.txt]         |
+  |               | settings,     |              |           |                |
+  |               | budgets,      |              |           |                |
+  |               | jobs, dead    |              |           |                |
+  |               | letters,      |              |           |                |
+  |               | audit.        |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | agents        | The only      | long-running | planned   | agents         |
+  |               | component     |              |           | [agents.txt]   |
+  |               | that calls    |              |           |                |
+  |               | the internet  |              |           |                |
+  |               | and the LLM.  |              |           |                |
+  |               | Includes the  |              |           |                |
+  |               | connection    |              |           |                |
+  |               | builder.      |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | agents-compan | Read-only     | long-running | planned   | agents-compani |
+  | ion           | view of the   |              |           | on [agents-com |
+  |               | agents for    |              |           | panion.txt]    |
+  |               | the operator  |              |           |                |
+  |               | (D23).        |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | store         | The only      | long-running | planned   | store          |
+  |               | database      |              |           | [store.txt]    |
+  |               | client:       |              |           |                |
+  |               | commands,     |              |           |                |
+  |               | projections,  |              |           |                |
+  |               | queries,      |              |           |                |
+  |               | outbox.       |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | kafka         | Single KRaft  | long-running | built     | kafka          |
+  |               | broker, the   |              |           | [kafka.txt]    |
+  |               | log of all    |              |           |                |
+  |               | commands and  |              |           |                |
+  |               | events.       |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | kafka-compani | Kafka UI for  | long-running | built     | kafka-ui       |
+  | on            | operators.    |              |           | [kafka-ui.txt] |
+  +---------------+---------------+--------------+-----------+----------------+
+  | db            | PostgreSQL +  | long-running | planned   | db [db.txt]    |
+  |               | PostGIS,      |              |           |                |
+  |               | source of     |              |           |                |
+  |               | truth.        |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | db-companion  | Read-only     | long-running | planned   | db-companion [ |
+  |               | view of the   |              |           | db-companion.t |
+  |               | database for  |              |           | xt]            |
+  |               | the operator  |              |           |                |
+  |               | (D23).        |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | topics        | One-shot job: | one-shot     | built     | topics         |
+  |               | creates the   |              |           | [topics.txt]   |
+  |               | 34 topics.    |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+  | migrate       | One-shot job: | one-shot     | planned   | migrate        |
+  |               | runs          |              |           | [migrate.txt]  |
+  |               | migrations,   |              |           |                |
+  |               | inserts       |              |           |                |
+  |               | starter       |              |           |                |
+  |               | categories.   |              |           |                |
+  +---------------+---------------+--------------+-----------+----------------+
+
+Names: the compose service names are web, kafka, kafka-companion, topics
+(planned: store, agents, db, migrate, command-center, agents-companion,
+db-companion). The compose project is timeline, so containers are called
+timeline-web, timeline-kafka-1, timeline-kafka-companion. The web image is
+called chronomap-web for historical reasons (the product name is Chronomap, the
+repository timeline).
+
+
+-------------------------------------------------------------------------------
+2. ARCHITECTURE DIAGRAM
+-------------------------------------------------------------------------------
+
+       [ Browser ]  map, gauge, query panel, Agent Console
+           |  HTTP: pages, static files (SSE planned)
+           v
+       +--------------------+                          +---------------------------+
+       | web                | -- commands, queries --> |                           |
+       | Go, HTML, SVG      | <-- events, replies ---- |  kafka  (KRaft, 1 broker) |
+       +--------------------+                          |  34 topics, volume        |
+                                                       |  kafkadata                |
+       +--------------------+                          |                           |
+       | agents             | -- jobs, candidates ---> |                           |
+       | Go workers, LLM    | <-- jobs, replies ------ |                           |
+       +---------+----------+                          +------+--------------^-----+
+                 | HTTPS                                      consume          | produce
+             [ Internet:                                      v               |
+       Wikipedia, Wikidata,                            +------+--------------+-----+
+       Pleiades, GeoNames, LLM API ]                   | store                     |
+                                                       | the ONLY database client  |
+       +--------------------+                          +-------------+-------------+
+       | kafka-companion    | -- reads topics -------->               | SQL (dbnet)
+       | Kafka UI :8081     |                                         v
+       +--------------------+                          +-------------+-------------+
+                                                       | db  PostgreSQL + PostGIS  |
+       topics (one-shot) creates the topics            | volume pgdata             |
+       migrate (one-shot) creates the schema           +---------------------------+
+
+Planned additions (not in the picture above, decided later): command-center on
+busnet, controlling agents and settings through Kafka; agents-companion on
+busnet, reading agent.heartbeat and job.events; db-companion on dbnet, reading
+the database through a read-only role. The three companions (Kafka UI, agents,
+db) only observe; control exists only in the command-center (D23, D24).
+
+Rule of the picture: there is no arrow from web or agents to db. The only way
+to the database is a Kafka message to store. In the current build only web,
+kafka, kafka-companion and topics exist, and web talks to nothing.
+
+
+-------------------------------------------------------------------------------
+3. NETWORKS AND PORTS
+-------------------------------------------------------------------------------
+
+
+3.1 Networks
+
+  +------------------+--------------------------+-----------------------------+
+  | Network          | Members                  | Properties                  |
+  +==================+==========================+=============================+
+  | busnet           | web, agents, store,      | Docker internal: true: no   |
+  |                  | kafka, kafka-companion,  | route to the outside, no    |
+  |                  | topics                   | published ports. Kafka is   |
+  |                  |                          | reachable only here, as     |
+  |                  |                          | kafka:9092.                 |
+  +------------------+--------------------------+-----------------------------+
+  | uinet            | web, kafka-companion     | Ordinary bridge. It exists  |
+  |                  | (planned:                | because ports cannot be     |
+  |                  | command-center,          | published from an internal  |
+  |                  | agents-companion,        | network; it carries only    |
+  |                  | db-companion)            | the host-facing ports.      |
+  +------------------+--------------------------+-----------------------------+
+  | dbnet (planned)  | store, db, migrate,      | Internal. Web, agents,      |
+  |                  | db-companion             | kafka and the other         |
+  |                  |                          | companions are not on it.   |
+  |                  |                          | The db-companion is the     |
+  |                  |                          | only member besides the     |
+  |                  |                          | store pair, and reads only  |
+  |                  |                          | (D23).                      |
+  +------------------+--------------------------+-----------------------------+
+  | internet         | agents                   | The only container with     |
+  | (planned)        |                          | outbound access.            |
+  +------------------+--------------------------+-----------------------------+
+  | hostnet (debug   | kafka                    | Added by                    |
+  | only)            |                          | docker-compose.debug.yml to |
+  |                  |                          | publish 9094.               |
+  +------------------+--------------------------+-----------------------------+
+
+
+3.2 Ports
+
+All host ports bind to 127.0.0.1 only (D11). Port 8080 is intentionally not
+used on the host because other tools on the same machine use it (D20). The
+three planned containers have proposed ports only; they are not reserved and
+are fixed when each container is built.
+
+  +--------------------+----------------+------------------+------------------+
+  | Service            | Container port | Docker host port | Kubernetes       |
+  +====================+================+==================+==================+
+  | web                | 8080           | 127.0.0.1:8086   | Service NodePort |
+  |                    |                | (WEB_PORT        | 31086; make web  |
+  |                    |                | overrides)       | forwards to      |
+  |                    |                |                  | 127.0.0.1:8086   |
+  +--------------------+----------------+------------------+------------------+
+  | kafka-companion    | 8080           | 127.0.0.1:8081   | NodePort 31081;  |
+  |                    |                |                  | make ui forwards |
+  |                    |                |                  | to               |
+  |                    |                |                  | 127.0.0.1:8081   |
+  +--------------------+----------------+------------------+------------------+
+  | kafka, internal    | 9092           | not published    | ClusterIP None   |
+  | listener           |                |                  | (headless),      |
+  |                    |                |                  | kafka:9092       |
+  +--------------------+----------------+------------------+------------------+
+  | kafka, debug       | 9094           | 127.0.0.1:9094   | make debug       |
+  | listener           |                | with the debug   | port-forwards    |
+  |                    |                | override         | pod/kafka-0 to   |
+  |                    |                |                  | 127.0.0.1:9094   |
+  +--------------------+----------------+------------------+------------------+
+  | kafka, controller  | 9093           | not published    | not exposed      |
+  +--------------------+----------------+------------------+------------------+
+  | command-center     | 8080           | 127.0.0.1:8087   | NodePort 31087   |
+  | (proposed)         |                |                  |                  |
+  +--------------------+----------------+------------------+------------------+
+  | db-companion       | tool-specific  | 127.0.0.1:8082   | NodePort 31082   |
+  | (proposed)         |                |                  |                  |
+  +--------------------+----------------+------------------+------------------+
+  | agents-companion   | tool-specific  | 127.0.0.1:8083   | NodePort 31083   |
+  | (proposed)         |                |                  |                  |
+  +--------------------+----------------+------------------+------------------+
+
+The Docker stack and make web share host port 8086: stop one before using the
+other, or set WEB_PORT. On kind, localhost:31086 does not work (kind publishes
+a fixed set of ports); use a node IP or make web.
+
+
+-------------------------------------------------------------------------------
+4. IMAGES AND BUILD
+-------------------------------------------------------------------------------
+
+D13: one Dockerfile per binary, next to the code it builds. D14: Kafka images
+are thin layers over upstream. Images are built locally and tagged 0.1; there
+is no registry.
+
+  +----------------+----------------+----------------+------+-----------------+
+  | Image          | Dockerfile     | Base           | Size | Notes           |
+  +================+================+================+======+=================+
+  | chronomap-web: | cmd/web/Docker | build golang:1 | 11   | Static binary,  |
+  | 0.1            | file           | .23-alpine,    | MB   | user nonroot.   |
+  |                |                | run gcr.io/dis |      | Build context   |
+  |                |                | troless/static |      | is the          |
+  |                |                | -debian12:nonr |      | repository root |
+  |                |                | oot            |      | (needs go.mod,  |
+  |                |                |                |      | internal/,      |
+  |                |                |                |      | data/).         |
+  +----------------+----------------+----------------+------+-----------------+
+  | timeline-kafka | kafka/Dockerfi | apache/kafka:3 | 382  | KRaft roles,    |
+  | :0.1           | le             | .8.0 (build    | MB   | listeners,      |
+  |                |                | arg            |      | limits,         |
+  |                |                | KAFKA_VERSION) |      | retention baked |
+  |                |                |                |      | in. Reused by   |
+  |                |                |                |      | the topics job. |
+  +----------------+----------------+----------------+------+-----------------+
+  | timeline-kafka | kafka/companio | provectuslabs/ | 291  | Cluster name    |
+  | -companion:0.1 | n/Dockerfile   | kafka-ui:v0.7. | MB   | and DYNAMIC_CON |
+  |                |                | 2 (build arg K |      | FIG_ENABLED=fal |
+  |                |                | AFKA_UI_VERSIO |      | se baked in.    |
+  |                |                | N)             |      |                 |
+  +----------------+----------------+----------------+------+-----------------+
+  | chronomap-agen | cmd/agents/Doc | same pattern   |      | The store image |
+  | ts, chronomap- | kerfile, cmd/s | as web         |      | also runs the   |
+  | store          | tore/Dockerfil |                |      | one-shot        |
+  | (planned)      | e              |                |      | commands        |
+  |                |                |                |      | migrate and     |
+  |                |                |                |      | topics.         |
+  +----------------+----------------+----------------+------+-----------------+
+  | chronomap-comm | not decided    | not decided    |      | Technology and  |
+  | and-center,    |                |                |      | packaging are   |
+  | the two        |                |                |      | decided later   |
+  | companion      |                |                |      | (Q22 to Q24);   |
+  | images         |                |                |      | D14 (thin       |
+  | (planned)      |                |                |      | images over     |
+  |                |                |                |      | upstream)       |
+  |                |                |                |      | applies if an   |
+  |                |                |                |      | off-the-shelf   |
+  |                |                |                |      | tool is chosen. |
+  +----------------+----------------+----------------+------+-----------------+
+
+Build commands: docker compose build in deployments/docker; make image
+CONTEXT=<ctx> in deployments/k8s (builds all three images, and loads them with
+kind load for kind-* contexts); make -C kafka
+build|broker|companion|load|images.
+
+The .dockerignore excludes bin/ and *.test.
+
+
+-------------------------------------------------------------------------------
+5. RUN-TIME HARDENING
+-------------------------------------------------------------------------------
+
+P11. What the built containers already do:
+
+  +-------------------+----------------+-------------------+------------------+
+  | Measure           | web            | kafka             | kafka-companion  |
+  +===================+================+===================+==================+
+  | Non-root user     | 65532          | 1000              | 1000             |
+  +-------------------+----------------+-------------------+------------------+
+  | Read-only root    | yes            | no (writes the    | no               |
+  | file system       |                | log volume)       |                  |
+  +-------------------+----------------+-------------------+------------------+
+  | cap_drop: ALL / c | yes            | Kubernetes yes    | Kubernetes yes   |
+  | apabilities.drop: |                |                   |                  |
+  | [ALL]             |                |                   |                  |
+  +-------------------+----------------+-------------------+------------------+
+  | no-new-privileges | Compose yes    | no                | no               |
+  +-------------------+----------------+-------------------+------------------+
+  | seccompProfile:   | Kubernetes yes | Kubernetes yes    | Kubernetes yes   |
+  | RuntimeDefault    |                |                   |                  |
+  +-------------------+----------------+-------------------+------------------+
+  | Resource limits   | memory 256 Mi  | memory 1536 Mi    | memory 768 Mi    |
+  |                   | (Kubernetes)   |                   |                  |
+  +-------------------+----------------+-------------------+------------------+
+  | Health check      | web            | kafka-broker-api- | /actuator/health |
+  |                   | -healthcheck   | versions.sh       | readiness        |
+  |                   | (Compose),     |                   | (Kubernetes)     |
+  |                   | /healthz       |                   |                  |
+  |                   | probes         |                   |                  |
+  |                   | (Kubernetes)   |                   |                  |
+  +-------------------+----------------+-------------------+------------------+
+  | Restart policy    | unless-stopped | unless-stopped    | unless-stopped   |
+  +-------------------+----------------+-------------------+------------------+
+
+
+-------------------------------------------------------------------------------
+6. DOCKER COMPOSE
+-------------------------------------------------------------------------------
+
+Directory deployments/docker: docker-compose.yml, docker-compose.debug.yml,
+Makefile. Project name timeline.
+
+  +---------------------------------+-----------------------------------------+
+  | Make target                     | Effect                                  |
+  +=================================+=========================================+
+  | make up                         | Start kafka, wait until healthy, run    |
+  |                                 | topics, start Kafka UI. (The web        |
+  |                                 | service is started with docker compose  |
+  |                                 | up -d --build web.)                     |
+  +---------------------------------+-----------------------------------------+
+  | make topics                     | Run the topics job again (idempotent).  |
+  +---------------------------------+-----------------------------------------+
+  | make debug                      | As up, but publish Kafka on             |
+  |                                 | 127.0.0.1:9094.                         |
+  +---------------------------------+-----------------------------------------+
+  | make down                       | Stop the containers, keep the volume.   |
+  +---------------------------------+-----------------------------------------+
+  | make logs, make ui-logs, make   | Inspect.                                |
+  | ps                              |                                         |
+  +---------------------------------+-----------------------------------------+
+  | make reset                      | Stop and delete the kafkadata volume.   |
+  +---------------------------------+-----------------------------------------+
+
+Current services: kafka (healthcheck, volume kafkadata), topics (one-shot,
+depends on kafka healthy, bind-mounts kafka/create-topics.sh), kafka-companion,
+web. Planned services (store, agents, db, migrate and the networks they need)
+are specified in the target compose additions [section 6.1]. Start order: kafka
+and db healthy, then topics and migrate complete, then store, then web and
+agents.
+
+
+6.1 Target additions
+
+These services and networks are added when their containers exist. Secrets (LLM
+key, database password) come from Docker secrets or an env file that is not
+committed; only store sees the database password and only agents see the LLM
+key.
+
+    # TARGET services not built yet (db, migrate, store, agents). Add them to deployments/docker/docker-compose.yml
+    # when the containers exist. web, kafka, topics and kafka-companion are already in that file.
+    services:
+      db:
+        image: postgis/postgis:16-3.4
+        environment:
+          POSTGRES_DB: chronomap
+          POSTGRES_USER: chronomap
+          POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+        volumes:
+          - pgdata:/var/lib/postgresql/data
+        healthcheck:
+          test: ["CMD-SHELL", "pg_isready -U chronomap"]
+          interval: 5s
+          retries: 10
+        networks: [dbnet]                      # reachable only from store and migrate
+        secrets: [db_password]
+        restart: unless-stopped
+
+      migrate:                                 # one-shot: migrations + starter categories
+        build: { context: ., dockerfile: cmd/store/Dockerfile }
+        command: ["/app/store", "migrate"]
+        environment:
+          DB_URL: postgres://chronomap@db:5432/chronomap
+        depends_on:
+          db: { condition: service_healthy }
+        networks: [dbnet]
+        secrets: [db_password]
+
+      store:                                   # the ONLY container with a database connection
+        build: { context: ., dockerfile: cmd/store/Dockerfile }
+        environment:
+          KAFKA_BROKERS: kafka:9092
+          DB_URL: postgres://store_rw@db:5432/chronomap
+          OUTBOX_POLL_INTERVAL: 200ms
+          PROCESSED_RETENTION: 168h
+        depends_on:
+          topics:  { condition: service_completed_successfully }
+          migrate: { condition: service_completed_successfully }
+        networks: [busnet, dbnet]
+        secrets: [db_password]
+        restart: unless-stopped
+
+      agents:
+        build: { context: ., dockerfile: cmd/agents/Dockerfile }
+        environment:
+          KAFKA_BROKERS: kafka:9092
+          AGENT_CONCURRENCY: "4"
+          SCHEDULER: "off"                     # data grows only from manual jobs until switched on
+          LLM_PROVIDER: openai-compatible      # D9: configuration, not code
+          LLM_BASE_URL: ${LLM_BASE_URL}
+          LLM_MODEL: ${LLM_MODEL}
+          LLM_API_KEY_FILE: /run/secrets/llm_key
+          MAX_TOKENS_PER_DAY: "2000000"
+          ALLOWED_DOMAINS: "wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org"
+          CONTACT_EMAIL: you@example.org
+        depends_on:
+          store: { condition: service_started }
+        networks: [busnet, internet]           # outbound internet for crawling and the LLM API
+        secrets: [llm_key]
+        restart: unless-stopped
+
+    networks:
+      busnet:   { internal: true }             # web, agents, store, kafka
+      dbnet:    { internal: true }             # store, db, migrate only
+      internet: {}                             # agents only
+
+    volumes:
+      pgdata:
+      kafkadata:
+
+    secrets:
+      db_password: { file: ./secrets/db_password }
+      llm_key:     { file: ./secrets/llm_key }
+
+
+-------------------------------------------------------------------------------
+7. KUBERNETES
+-------------------------------------------------------------------------------
+
+Directory deployments/k8s, namespace timeline, assembled by kustomization.yaml
+(it needs --load-restrictor LoadRestrictionsNone because create-topics.sh lives
+in kafka/; the Makefile passes it). The Makefile default context is orbstack;
+override with CONTEXT=<name> (this machine uses kind-mk).
+
+  +----------------------+----------------------------------------------------+
+  | Manifest             | Content                                            |
+  +======================+====================================================+
+  | namespace.yaml       | Namespace timeline.                                |
+  +----------------------+----------------------------------------------------+
+  | kafka.yaml           | Headless Service kafka; StatefulSet kafka (1       |
+  |                      | replica, enableServiceLinks: false, startup and    |
+  |                      | readiness probes, volumeClaimTemplate kafkadata 5  |
+  |                      | Gi).                                               |
+  +----------------------+----------------------------------------------------+
+  | networkpolicy.yaml   | Only pods labelled timeline/bus-client=true may    |
+  |                      | reach kafka on 9092. This is the Kubernetes        |
+  |                      | counterpart of busnet. Enforced only if the CNI    |
+  |                      | supports NetworkPolicy.                            |
+  +----------------------+----------------------------------------------------+
+  | topics-job.yaml      | Job topics (backoffLimit 12, TTL 1 h); the script  |
+  |                      | comes from ConfigMap create-topics, generated by   |
+  |                      | kustomize from kafka/create-topics.sh.             |
+  +----------------------+----------------------------------------------------+
+  | kafka-companion.yaml | Deployment plus NodePort Service 31081.            |
+  +----------------------+----------------------------------------------------+
+  | web.yaml             | Deployment (readOnlyRootFilesystem, non-root       |
+  |                      | 65532) plus NodePort Service 31086. Labelled       |
+  |                      | timeline/bus-client=true, ready for when it uses   |
+  |                      | Kafka.                                             |
+  +----------------------+----------------------------------------------------+
+
+  +---------------------------------+-----------------------------------------+
+  | Make target                     | Effect                                  |
+  +=================================+=========================================+
+  | make image                      | Build the web and Kafka images; load    |
+  |                                 | into kind when the context is kind-*.   |
+  +---------------------------------+-----------------------------------------+
+  | make up                         | Delete the old topics Job, apply the    |
+  |                                 | kustomization, wait for rollouts and    |
+  |                                 | the Job, print the topic list.          |
+  +---------------------------------+-----------------------------------------+
+  | make web, make ui, make debug   | Port-forward web (8086), Kafka UI       |
+  |                                 | (8081), Kafka debug (9094).             |
+  +---------------------------------+-----------------------------------------+
+  | make down                       | Remove everything but keep the volume   |
+  |                                 | claim.                                  |
+  +---------------------------------+-----------------------------------------+
+  | make reset                      | Delete the whole namespace, including   |
+  |                                 | the data volume.                        |
+  +---------------------------------+-----------------------------------------+
+  | make render, make logs, make ps | Print manifests, follow Kafka log, list |
+  |                                 | objects.                                |
+  +---------------------------------+-----------------------------------------+
+
+Redeploy after a code change. Image tags do not change (:0.1) and kubectl apply
+sees no difference, so rebuild and restart explicitly: make image CONTEXT=<ctx>
+then kubectl --context <ctx> -n timeline rollout restart deployment/web. In
+Docker: docker compose up -d --build web.
+
+
+-------------------------------------------------------------------------------
+8. CONFIGURATION
+-------------------------------------------------------------------------------
+
+Environment variables per container (target; built ones marked).
+
+  +----------------------------+----------------------------------------------+
+  | Container                  | Variables                                    |
+  +============================+==============================================+
+  | web                        | HTTP_ADDR (built, default :8080); planned:   |
+  |                            | KAFKA_BROKERS, DEFAULT_DECADE,               |
+  |                            | MAP_PROJECTION, CACHE_TTL, QUERY_TIMEOUT,    |
+  |                            | MAX_MANUAL_JOBS. Compose-only: WEB_PORT.     |
+  +----------------------------+----------------------------------------------+
+  | command-center (planned)   | KAFKA_BROKERS, HTTP_ADDR. No secrets.        |
+  |                            | Everything else is stored as settings.       |
+  +----------------------------+----------------------------------------------+
+  | db-companion (planned)     | Database host, name, read-only role,         |
+  |                            | password file.                               |
+  +----------------------------+----------------------------------------------+
+  | agents-companion (planned) | KAFKA_BROKERS, HTTP_ADDR, and the channel    |
+  |                            | chosen for Q23.                              |
+  +----------------------------+----------------------------------------------+
+  | agents                     | KAFKA_BROKERS, AGENT_CONCURRENCY,            |
+  |                            | AGENT_TYPES, SCHEDULER (on or off),          |
+  |                            | LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL,       |
+  |                            | LLM_API_KEY_FILE, MAX_TOKENS_PER_DAY,        |
+  |                            | ALLOWED_DOMAINS, CONTACT_EMAIL.              |
+  +----------------------------+----------------------------------------------+
+  | store                      | KAFKA_BROKERS, DB_URL, OUTBOX_POLL_INTERVAL, |
+  |                            | PROCESSED_RETENTION.                         |
+  +----------------------------+----------------------------------------------+
+  | kafka                      | Baked into the image; per deployment:        |
+  |                            | KAFKA_ADVERTISED_LISTENERS,                  |
+  |                            | KAFKA_CONTROLLER_QUORUM_VOTERS (kafka        |
+  |                            | [kafka.txt, section 4]).                     |
+  +----------------------------+----------------------------------------------+
+  | kafka-companion            | Baked: cluster name,                         |
+  |                            | DYNAMIC_CONFIG_ENABLED=false. Per            |
+  |                            | deployment:                                  |
+  |                            | KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS.           |
+  +----------------------------+----------------------------------------------+
+
+
+-------------------------------------------------------------------------------
+9. REPOSITORY LAYOUT
+-------------------------------------------------------------------------------
+
+    timeline/                       (Go module "chronomap", go 1.22)
+      cmd/
+        web/            main.go, Dockerfile                      built
+        agents/         (planned)
+        store/          (planned; subcommands run, migrate, topics)
+      internal/
+        model/          cohort, category, query, FormatYear, Fold   built (reduced)
+        mock/           in-memory Backend + seed data                built (temporary)
+        mapsvg/         Equal Earth projection, SVG rendering        built
+        web/            handlers, templates/, static/                built
+        bus/            envelope, Kafka wrapper, request/reply       planned
+        storedb/ dict/ query/ agents/...                             planned
+      data/naturalearth/  countries.geojson (embedded)               built
+      kafka/            Dockerfile, Makefile, create-topics.sh, companion/Dockerfile   built
+      deployments/
+        docker/         docker-compose.yml, docker-compose.debug.yml, Makefile
+        k8s/            manifests, kustomization.yaml, Makefile
+      migrations/       (planned)
+      projects/         this specification (src/*.md -> .txt and .html, build.py)
+      reports/          day-NN-report.txt
+
+
+-------------------------------------------------------------------------------
+10. BUILD ORDER
+-------------------------------------------------------------------------------
+
+D16: build the visible part first, against a seam. The order actually followed
+and the order ahead:
+
+  +------+-------------+-----------------------------+------------------------+
+  | Step | Release     | Content                     | State                  |
+  +======+=============+=============================+========================+
+  | 1    | v0.3.01     | Kafka image, compose and    | done                   |
+  |      |             | Kubernetes, topics job      |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 2    | v0.3.02     | Kafka UI companion          | done                   |
+  +------+-------------+-----------------------------+------------------------+
+  | 3    | v0.3.03     | web container on a mock:    | done                   |
+  |      |             | Map and Agents tabs, query  |                        |
+  |      |             | panel, review               |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 4    | v0.3.04     | Repository re-arrangement,  | done                   |
+  |      |             | own Kafka images, map zoom  |                        |
+  |      |             | and pan, live query, time   |                        |
+  |      |             | gauge                       |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 5    | next        | internal/bus (envelope,     | planned                |
+  |      |             | Kafka client, in-memory     |                        |
+  |      |             | double) and a hello round   |                        |
+  |      |             | trip                        |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 6    | next        | store and db, migrations,   | planned                |
+  |      |             | command handlers, outbox,   |                        |
+  |      |             | query executor; web         |                        |
+  |      |             | switches from the mock to   |                        |
+  |      |             | request/reply               |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 7    | next        | agents: Wikidata path,      | planned                |
+  |      |             | Resolver, review in the     |                        |
+  |      |             | console                     |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 8    | later       | LLM extraction, full query  | planned                |
+  |      |             | vocabulary, bucket-ruler    |                        |
+  |      |             | gauge, polish, hardening    |                        |
+  +------+-------------+-----------------------------+------------------------+
+  | 9    | unscheduled | command-center, the db and  | specified, technology  |
+  |      |             | agents companions,          | open                   |
+  |      |             | connections and the         |                        |
+  |      |             | connection builder (D22 to  |                        |
+  |      |             | D26)                        |                        |
+  +------+-------------+-----------------------------+------------------------+
+
+The detailed roadmap is in quality and roadmap [quality-roadmap.txt, section
+3].
+
+
+-------------------------------------------------------------------------------
+11. DEPLOYMENT RULES
+-------------------------------------------------------------------------------
+
+  1. The same image runs on Compose and Kubernetes; only the descriptors differ
+     (D15 [principles-goals.txt, section 6]).
+  2. Shared settings live in the image; per-deployment values live in the
+     descriptor.
+  3. Nothing is published except web and Kafka UI, and only on loopback. There
+     is no login (D11); before any non-local deployment add authentication,
+     rate limiting, Kafka ACLs and TLS (Q14).
+  4. Backups (planned): nightly pg_dump of db to a mounted volume; kafkadata is
+     included in the volume backup. The Kafka log is not a backup of record but
+     can rebuild projections.
+  5. After a pull, rebuild what changed and restart (see "Redeploy" above).
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: db</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a class="cur" href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: db</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>PostgreSQL with PostGIS, the single source of truth for history data. Reachable only from store and the migrate job on an internal network.</p>
+<p><span class="st planned">planned</span>Not built. Target image postgis/postgis:16-3.4, volume pgdata, internal network dbnet.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#image">2 Image and storage</a></li>
+<li><a href="#access">3 Access</a></li>
+<li><a href="#health">4 Health</a></li>
+<li><a href="#backup">5 Backup</a></li>
+<li><a href="#sizing">6 Sizing</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>db holds dictionaries, cohorts, sources, raw documents, the job projections and the messaging bookkeeping (<a href="data-model.html#overview">data model</a>). It is a plain database with no logic of its own. Every application read and write comes from <a href="store.html">store</a>; the <a href="db-companion.html">db-companion</a> only observes.</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built. No <code>db</code> service exists in <code>deployments/docker</code> or <code>deployments/k8s</code>, and <code>migrations/</code> does not exist. The compose fragment is in <a href="building-blocks.html#compose-target">target additions</a>.</p></div>
+<h2 id="image"><span class="n">2</span>Image and storage</h2>
+<ul>
+<li>Image <code>postgis/postgis:16-3.4</code> (upstream, not rebuilt). If a thin image of our own becomes useful, it follows D14.
+</li>
+<li>Volume <code>pgdata</code> mounted at <code>/var/lib/postgresql/data</code> (Kubernetes: a StatefulSet with a volumeClaimTemplate, like <a href="kafka.html#config">kafka</a>).
+</li>
+<li>Database <code>chronomap</code>, owner role <code>chronomap</code> (used by migrate only). The password comes from a secret file (<code>POSTGRES_PASSWORD_FILE</code>), never from the environment.
+</li>
+<li>Extensions needed by the schema: <code>postgis</code> and <code>pg_trgm</code> (name search), created by the first migration (<a href="data-model.html#sql">SQL schema</a>).
+</li></ul>
+<h2 id="access"><span class="n">3</span>Access</h2>
+<p>P2. Only <code>store</code> and <code>migrate</code> can reach the database for <strong>writing</strong>. The <a href="db-companion.html">db-companion</a> reads it for the operator, through a role that cannot write (D23).</p>
+<table><thead><tr><th>Rule</th><th>How</th></tr></thead><tbody>
+<tr><td>Separate network</td><td><code>dbnet</code>, Docker <code>internal: true</code>, members: db, store, migrate and (planned) the db-companion. web, agents, kafka and the other companions are not on it.</td></tr>
+<tr><td>Kubernetes</td><td>A NetworkPolicy that admits only pods labelled for the store and the migrate Job (planned, same pattern as <code>networkpolicy.yaml</code> for kafka).</td></tr>
+<tr><td>No published port</td><td>Nothing is mapped to the host. For a manual look use <code>docker compose exec db psql</code> or <code>kubectl exec</code>.</td></tr>
+<tr><td>Roles</td><td><code>chronomap</code> (owner, migrations), <code>store_rw</code> (the running store: DML on the schema, no DDL), <code>companion_ro</code> (the db-companion: <code>SELECT</code> only, read-only sessions, timeouts). A read-only role for the query executor is optional.</td></tr>
+<tr><td>Secrets</td><td>Only store and migrate mount the <code>db_password</code> secret; the db-companion has a password of its own for its read-only role.</td></tr>
+</tbody></table>
+<h2 id="health"><span class="n">4</span>Health</h2>
+<p><code>pg_isready -U chronomap</code> every 5 s, 10 retries. Store and migrate start only after the database is healthy (<a href="building-blocks.html#compose">start order</a>).</p>
+<h2 id="backup"><span class="n">5</span>Backup</h2>
+<p>Planned: a nightly <code>pg_dump</code> to a mounted volume with a documented restore. The Kafka log is not a backup of record, but it can rebuild the projections (<a href="building-blocks.html#deployment">deployment rules</a>); do not rely on it for dictionaries or cohorts that were edited by hand.</p>
+<h2 id="sizing"><span class="n">6</span>Sizing</h2>
+<p>Design target: up to 1 million cohorts with the indexes in <a href="data-model.html#indexes">data model</a>. Time-bucket page under 200 ms at the store (<a href="quality-roadmap.html#performance">performance</a>). Nothing is measured yet.</p>
+<div class="pn"><span>
+&larr; <a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+</span><span>
+<a href="db-companion.html">Container: db-companion</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="db.txt">db.txt</a></footer>
+</main>
+</body>
+</html>

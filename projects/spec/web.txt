@@ -1,0 +1,290 @@
+===============================================================================
+ CHRONOMAP - CONTAINER: WEB
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+The presentation container. Server-rendered HTML pages with an inline SVG Earth
+map, a query panel, the Agents tab, and small optional scripts. It is the only
+container a user talks to. Its UI is specified in a separate document.
+
+Status: built Runs on an in-memory mock; Kafka request/reply replaces the mock
+(M0-M2). Image chronomap-web:0.1, 11 MB.
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+     Building blocks (containers)
+        building-blocks.txt
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+   * Container: web
+        (this file)
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+     Container: agents-companion
+        agents-companion.txt
+     Container: store
+        store.txt
+     Container: kafka
+        kafka.txt
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+     Container: db
+        db.txt
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+     Job: migrate
+        migrate.txt
+
+CONTENTS
+  1  Role
+  2  Status
+  3  Backend seam
+  4  Process
+  5  Rendering
+  6  Security
+  7  Bus use (target)
+  8  Configuration
+  9  Build and run
+  10  Roadmap
+
+
+-------------------------------------------------------------------------------
+1. ROLE
+-------------------------------------------------------------------------------
+
+web serves the pages, renders the map, hosts the Agent Console and (later)
+streams job progress. It has no database credentials and never talks to the
+internet for content. To show data it will send a query request to Kafka and
+render the reply; to start work it will publish a job message (event-driven
+design [event-driven-design.txt, section 4]).
+
+Related documents: the pages, forms and scripts are specified in web UI
+[web-ui.txt]; the routes in APIs [apis.txt, section 2]; the bus rules in
+event-driven design [event-driven-design.txt, section 7].
+
+
+-------------------------------------------------------------------------------
+2. STATUS
+-------------------------------------------------------------------------------
+
+  +--------------------------------------------+------------------------------+
+  | Capability                                 | State                        |
+  +============================================+==============================+
+  | Map tab: map, query panel, results,        | built                        |
+  | selected card                              |                              |
+  +--------------------------------------------+------------------------------+
+  | Agents tab: map, dialog with the agent,    | built (mock agent)           |
+  | review (approve, reject, approve all)      |                              |
+  +--------------------------------------------+------------------------------+
+  | Zoom and pan, live in-place query, hover   | built                        |
+  | link, time gauge                           |                              |
+  +--------------------------------------------+------------------------------+
+  | Static assets embedded in the binary,      | built                        |
+  | /healthz, health command                   |                              |
+  +--------------------------------------------+------------------------------+
+  | Security headers, request body limit, HTML | built                        |
+  | escaping                                   |                              |
+  +--------------------------------------------+------------------------------+
+  | Kafka client, query request/reply, reply   | planned (M0, M2)             |
+  | cache                                      |                              |
+  +--------------------------------------------+------------------------------+
+  | Agent Console job pages, SSE progress      | planned (M1)                 |
+  +--------------------------------------------+------------------------------+
+  | Connections on the cohort card, connection | planned (after D25 is built) |
+  | browser, review of connection candidates   |                              |
+  +--------------------------------------------+------------------------------+
+  | Detail pages, dictionary browsers,         | planned (M2, M3)             |
+  | categories admin, /about                   |                              |
+  +--------------------------------------------+------------------------------+
+  | CSRF tokens, gzip, ETag                    | planned                      |
+  +--------------------------------------------+------------------------------+
+
+
+-------------------------------------------------------------------------------
+3. BACKEND SEAM
+-------------------------------------------------------------------------------
+
+D16. Handlers depend only on the methods of one type, mock.Backend, so the mock
+can be replaced by a Kafka-backed type with the same methods and no handler
+change.
+
+  +---------------------------+---------------------+-------------------------+
+  | Method                    | Meaning             | Future bus counterpart  |
+  +===========================+=====================+=========================+
+  | Cohorts()                 | All published       | query.requests (part    |
+  |                           | cohorts.            | map or list)            |
+  +---------------------------+---------------------+-------------------------+
+  | Cohort(id)                | One cohort, for the | query.requests (single) |
+  |                           | selected card.      |                         |
+  +---------------------------+---------------------+-------------------------+
+  | Candidates()              | Candidates with     | job projection through  |
+  |                           | status pending,     | a query request         |
+  |                           | approved or         |                         |
+  |                           | rejected.           |                         |
+  +---------------------------+---------------------+-------------------------+
+  | Chat(), Say(text)         | The dialog with the | jobs.manual publish;    |
+  |                           | agent. Say creates  | replies from job.events |
+  |                           | a job and           |                         |
+  |                           | candidates.         |                         |
+  +---------------------------+---------------------+-------------------------+
+  | Review(id, approve),      | Decisions.          | store.commands          |
+  | ApproveAbove(min)         |                     | (review.decide)         |
+  +---------------------------+---------------------+-------------------------+
+  | Categories                | The editable        | query.requests          |
+  |                           | categories.         | (categories)            |
+  +---------------------------+---------------------+-------------------------+
+
+The mock (internal/mock) holds 75 cohorts, 73 entity names, 57 place names and
+15 categories as seed data. The mock agent knows five topics (Silk Road, Black
+Death, Rome, Vikings, space), finds nothing for anything else, and answers only
+in English. All state is in memory and resets on restart. A mutex guards it.
+
+
+-------------------------------------------------------------------------------
+4. PROCESS
+-------------------------------------------------------------------------------
+
+cmd/web/main.go:
+
+  - Reads HTTP_ADDR (default :8080).
+  - web -healthcheck probes http://127.0.0.1:<port>/healthz and exits 0 or 1.
+    The distroless image has no shell or curl, so this is the container health
+    check.
+  - Builds the server from the mock and the embedded Natural Earth GeoJSON,
+    wraps it in the security-headers handler, and serves with timeouts: read
+    header 5 s, read 10 s, write 20 s, idle 60 s.
+  - Shuts down gracefully on SIGINT or SIGTERM (5 s).
+  - Logs with slog.
+
+
+-------------------------------------------------------------------------------
+5. RENDERING
+-------------------------------------------------------------------------------
+
+  - Templates: html/template, three files (layout.html with the shared head,
+    header and legend, map.html, agents.html), parsed from the embedded file
+    system.
+  - Map: internal/mapsvg projects lon/lat with the Equal Earth formula into a
+    1000 by 487 canvas, turns the GeoJSON country layer into one path (one
+    decimal), and draws each marker in its own <g class="pt" data-x data-y> at
+    the origin so the script can keep markers a constant size while zooming.
+    Glyphs: circle, square, diamond, triangle, cross, star. Pending candidates
+    are hollow and dashed; the selected one gets a ring.
+  - Marker size follows significance: radius = 4 + significance / 25. Larger
+    markers are drawn first so small ones stay clickable.
+  - Pages are Cache-Control: no-store. Today they are not compressed (see
+    quality [quality-roadmap.txt, section 1.1]).
+
+
+-------------------------------------------------------------------------------
+6. SECURITY
+-------------------------------------------------------------------------------
+
+D11: one local user. web listens inside its container on 8080 and is published
+on 127.0.0.1 only.
+
+  - Headers on every response: a strict CSP (own origin only, no inline
+    script), nosniff, Referrer-Policy: same-origin (APIs [apis.txt, section
+    9]).
+  - POST bodies limited to 8 KB and the mock's chat text to 500 characters;
+    unknown actions give 400. These two are transport safeguards, not a limit
+    on the data: the data model has no limit on description fields (D22), and
+    the body limit must grow for the paste-text job.
+  - All text is escaped by html/template; the marker title is escaped
+    separately for the SVG; a test posts <script> and checks it is escaped.
+  - The container runs as 65532, read-only root file system, no capabilities
+    (building blocks [building-blocks.txt, section 5]).
+  - Planned: CSRF tokens on POST, rate limit on job creation, a limit on
+    concurrent manual jobs. A login (basic auth or reverse proxy) is required
+    before any non-local deployment.
+
+
+-------------------------------------------------------------------------------
+7. BUS USE (TARGET)
+-------------------------------------------------------------------------------
+
+  +----------+----------------------------------------------------------------+
+  | Produces | jobs.manual, job.control, store.commands (review decisions and |
+  |          | category edits), query.requests                                |
+  +==========+================================================================+
+  | Consumes | job.events (own consumer group, for SSE), query.replies,       |
+  |          | cohort.published and dictionary.changed (cache invalidation),  |
+  |          | agent.heartbeat ("no agent online")                            |
+  +----------+----------------------------------------------------------------+
+
+Pages that must render when the store is slow show an HTML "data is loading"
+shell with a meta refresh. Query timeout 5 s, then an error page with a Retry
+link. A rendered-map cache keyed by (normalised query, viewport) lives in web
+memory and is invalidated by the two events; facet counts are cached for a
+short TTL (60 s).
+
+
+-------------------------------------------------------------------------------
+8. CONFIGURATION
+-------------------------------------------------------------------------------
+
+See building blocks [building-blocks.txt, section 8]. Built: HTTP_ADDR. Compose
+adds WEB_PORT for the published host port.
+
+
+-------------------------------------------------------------------------------
+9. BUILD AND RUN
+-------------------------------------------------------------------------------
+
+  +----------------------------+----------------------------------------------+
+  | Task                       | Command                                      |
+  +============================+==============================================+
+  | Unit tests                 | go vet ./... && go test ./...                |
+  +----------------------------+----------------------------------------------+
+  | Docker image and container | docker compose up -d --build web in          |
+  |                            | deployments/docker                           |
+  +----------------------------+----------------------------------------------+
+  | Kubernetes                 | make image CONTEXT=<ctx>, then kubectl       |
+  |                            | --context <ctx> -n timeline rollout restart  |
+  |                            | deployment/web                               |
+  +----------------------------+----------------------------------------------+
+  | Local, no container        | go run ./cmd/web, then open                  |
+  |                            | http://127.0.0.1:8080/                       |
+  +----------------------------+----------------------------------------------+
+
+Dockerfile (cmd/web/Dockerfile): stage golang:1.23-alpine builds ./cmd/web with
+CGO_ENABLED=0 -trimpath -ldflags="-s -w"; the run stage is
+distroless/static-debian12:nonroot, USER nonroot, EXPOSE 8080, entrypoint
+/app/web.
+
+
+-------------------------------------------------------------------------------
+10. ROADMAP
+-------------------------------------------------------------------------------
+
+Order of work for this container:
+
+  1. Replace the mock behind the seam with a bus-backed backend (M0 hello round
+     trip, M2 read path).
+  2. Agent Console: job form, job page with SSE and meta-refresh fallback,
+     pause, resume, cancel (M1).
+  3. Detail pages, dictionary browsers, /about, categories admin (M2, M3).
+  4. Gauge stage 2, query vocabulary stage 2, gzip, ETag, CSRF (M3-M6).
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Web UI (pages, map, query panel, gauge, scripts)</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a class="cur" href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Web UI (pages, map, query panel, gauge, scripts)</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>What the user sees and how it behaves: layout, the Map tab, the query panel, the time gauge, the map interaction, the Agents tab, the legend and the rules for HTML and JavaScript. Belongs to the web container.</p>
+<p><span class="st built">built</span>Map and Agents tabs, query panel stage 1, gauge stage 1. Target features are marked "planned".</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#layout">1 Layout</a></li>
+<li><a href="#map-tab">2 Map tab</a></li>
+<li><a href="#query-panel">3 Query panel</a></li>
+<li><a href="#gauge">4 Time gauge</a></li>
+<li><a href="#map-interaction">5 Map interaction</a></li>
+<li><a href="#agent-console">6 Agents tab</a></li>
+<li><a href="#legend">7 Legend</a></li>
+<li><a href="#rules">8 Rules for HTML and JavaScript</a></li>
+<li><a href="#assets">9 Assets</a></li>
+<li><a href="#target">10 Presentation target (planned)</a></li>
+</ol></nav>
+<h2 id="layout"><span class="n">1</span>Layout</h2>
+<p>One page frame for both tabs (<code>layout.html</code>):</p>
+<pre><code>+------------------------------------------------------------------------------+
+| time gauge: from &lt;earliest&gt;                                  to &lt;latest&gt;      |  full width, first row
+| [=====o=================================o========]  ticks: 20000 BCE ... 2025   |
++------------------------------------------------------------------------------+
+| Chronomap   [ Map ] [ Agents (n) ]                                            |  header
++------------------------------------------+-----------------------------------+
+|                                          |  side panel (380 px)               |
+|   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
+|   zoom +  -  home                        |              cohorts               |
+|   Legend                                 |  Agents tab: Dialog, Review        |
+|   selected card (Map tab)                |                                    |
++------------------------------------------+-----------------------------------+</code></pre>
+<ul>
+<li>The gauge is the first row of the header and spans its whole width; the title and tabs sit below it. It exists on both tabs.
+</li>
+<li>The body is two columns: the map column and a 380 px side panel. Both scroll on their own; the page itself does not.
+</li>
+<li>Under 900 px wide the columns stack, the page scrolls normally, and the lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480 px).
+</li>
+<li>The Agents tab shows a badge with the number of pending candidates.
+</li>
+<li>System fonts, one stylesheet, a light palette (<code>--accent #3b82d4</code>). Every colour is also carried by a glyph shape.
+</li></ul>
+<h2 id="map-tab"><span class="n">2</span>Map tab</h2>
+<p>Left: the map, the legend (collapsible <code>&lt;details&gt;</code>), and, after a click, a card with the selected cohort: title, category glyph and name, year, place, summary, entity, significance, source.</p>
+<p>Right: the <a href="web-ui.html#query-panel">query panel</a> and the list <strong>Matching cohorts (N)</strong>: a list sorted by year then significance, each row with glyph, title and year, linking to the cohort. It is as tall as its rows when there are few and is capped (about 190 to 340 px, following the window height) with its own scroll when there are many. The first 200 rows are shown; a note says so when more match. An empty result says "Nothing matches this selection" and links to the Agents tab.</p>
+<h2 id="query-panel"><span class="n">3</span>Query panel</h2>
+<p>D19: stage 1 vocabulary. Top to bottom:</p>
+<ol>
+<li><strong>Header</strong> "Query" with a "Clear all" link.
+</li>
+<li><strong>Years (BCE &lt; 0)</strong>: two number boxes, from and to, placeholders "from -3000" and "to 2025". First, because the gauge edits them. Empty means no limit.
+</li>
+<li><strong>Chips</strong> of active filters (categories, entities, locations, years, text); each chip has a link that removes that one filter.
+</li>
+<li><strong>Categories</strong> list: "N of M selected", a search box, "Select all shown" / "Clear shown", and a scrolling list of rows (checkbox, glyph, name, count).
+</li>
+<li><strong>Entities</strong> list: same pattern with a neutral dot instead of a glyph. None selected means all entities. Sorted by count, then name.
+</li>
+<li><strong>Locations</strong> list: the places of the cohorts (the <code>Place</code> field today, dictionary locations later), same pattern and same row layout as Entities. None selected means all locations. Sorted by count, then name.
+</li>
+<li><strong>Text</strong> box: free text over title, entity, place and summary.
+</li>
+<li><strong>Show me</strong> button. When scripts run this button is hidden, because every control already applies itself; without scripts it is the only way to apply the form.
+</li></ol>
+<p>Behaviour:</p>
+<ul>
+<li>Values inside one list are OR; different fields are AND.
+</li>
+<li>The three lists (categories, entities, locations) show the same fixed, scrollable height and the same row layout.
+</li>
+<li>Counts of each list ignore that list's own filter (faceted counts).
+</li>
+<li>Search in a list only shrinks the list. With scripts it shrinks while you type; without, the Find button searches on the server. Selections hidden by a search stay selected (kept as hidden inputs). The script does not send the search text, so the page does not reload pre-cut.
+</li>
+<li>Search folds case and "e with diaeresis" to "e"; Cyrillic works in all three lists and in the text box. There is no transliteration.
+</li>
+<li>The whole state is the URL (<a href="apis.html#query-params">query string</a>), so views can be bookmarked.
+</li></ul>
+<p>Target (planned): dictionary picker with "Research this name", include-related switches, time bucket control, quality thresholds, geography filters, exclusions, compare, saved views, text query language.</p>
+<h2 id="gauge"><span class="n">4</span>Time gauge</h2>
+<p>D18: stage 1. A two-thumb range slider that mirrors the Years boxes in both directions. It is built by <code>gauge.js</code> only when the boxes exist, so it appears on both tabs and the boxes work alone without it.</p>
+<table><thead><tr><th>Aspect</th><th>Behaviour</th></tr></thead><tbody>
+<tr><td>Position</td><td>Full-width first row of the header.</td></tr>
+<tr><td>Reading</td><td>Above the rail: "from earliest" / "to latest", or "from 1500", "to 20 BCE" and so on.</td></tr>
+<tr><td>Rail</td><td>A track with a filled part between the thumbs, 16 px thumbs, labelled ticks below: 20000 BCE, 3000 BCE, 1, 1500, 2025.</td></tr>
+<tr><td>Scale</td><td>Piecewise linear over positions 0 to 1000, because the data runs from 17000 BCE and most of it is recent. Nodes: position 0 = 20000 BCE, 120 = 3000 BCE, 280 = year 1, 560 = 1500, 1000 = 2025.</td></tr>
+<tr><td>Rounding</td><td>Coarse where the data is old, exact where it is recent: 100 years before 3000 BCE, 10 years to year 1, 5 years to 1500, 1 year after. There is no year 0.</td></tr>
+<tr><td>Ends</td><td>The lowest position means "no lower limit" and the highest "no upper limit": the box is emptied, so the URL carries no <code>from</code> or <code>to</code>.</td></tr>
+<tr><td>Thumbs</td><td>Cannot cross: moving one past the other drags it along.</td></tr>
+<tr><td>Boxes to gauge</td><td>Typing a year, or opening a URL with <code>from</code> and <code>to</code>, moves the thumb. An empty or invalid box returns it to its end stop.</td></tr>
+<tr><td>Gauge to boxes</td><td>Moving a thumb writes the box and fires the same <code>input</code> event typing would.</td></tr>
+<tr><td>Map tab</td><td><code>map.js</code> hears that event and re-runs the query after 250 ms, replacing map, list, chips and counts in place.</td></tr>
+<tr><td>Agents tab</td><td>The page has no in-place update. Releasing a thumb, or committing a box, submits the small Years form and reloads the page with the new years; the map narrows to them. The Show button there is hidden when scripts run.</td></tr>
+<tr><td>Accessibility</td><td>Each slider has <code>aria-label</code> ("Years from", "Years to") and <code>aria-valuetext</code>; the group is labelled "Time range".</td></tr>
+<tr><td>Narrow screens</td><td>Same row, full width.</td></tr>
+</tbody></table>
+<p>Not built (target of the original design): the bucket ruler over about 700 buckets, density strip per query, jump buttons, play mode, "Go to year", year strip, era bands, shaded range, View Transitions. See <a href="quality-roadmap.html#roadmap">quality and roadmap</a>.</p>
+<h2 id="map-interaction"><span class="n">5</span>Map interaction</h2>
+<p>By <code>map.js</code> on both tabs. Without scripts every marker and link is a plain link.</p>
+<table><thead><tr><th>Action</th><th>Result</th></tr></thead><tbody>
+<tr><td>Mouse wheel</td><td>Zoom toward the cursor, up to 12 times.</td></tr>
+<tr><td>Double-click</td><td>Zoom in; with Shift zoom out.</td></tr>
+<tr><td>Drag (when zoomed)</td><td>Pan; the view is kept inside the map. A drag that ends on a marker does not follow its link.</td></tr>
+<tr><td>Buttons + , - , home</td><td>Zoom in, zoom out, reset.</td></tr>
+<tr><td>Marker or result-row click (Map tab)</td><td>Select without a page load; a row also zooms to its marker (at least 4 times, centred).</td></tr>
+<tr><td>Hover</td><td>A marker highlights its row and the row highlights its marker.</td></tr>
+<tr><td>Zoom survives updates</td><td>The view stays when the query re-runs. Markers keep their screen size; borders stay thin.</td></tr>
+</tbody></table>
+<p>Markers: one glyph per category, colour from the category, size from significance. Candidates on the Agents tab are hollow and dashed. The selected marker has a ring.</p>
+<h2 id="agent-console"><span class="n">6</span>Agents tab</h2>
+<p>Today this tab is a stand-in for the Agent Console (mock agent). It already has the final structure:</p>
+<ul>
+<li><strong>Map</strong>: published cohorts solid, pending candidates dashed, each candidate marker links to its review card. Below the legend, the Years form (boxes plus the gauge above) narrows the map. The review list is not filtered by years.
+</li>
+<li><strong>Dialog with the AI agent</strong>: a chat (the 500-character cap is a mock safeguard, not a rule of the data model, D22). The user types a topic, the agent answers with a job number and queues candidates ("Job 1 finished: 5 candidate cohorts"). Unknown topics get a "found nothing" answer.
+</li>
+<li><strong>Review results (N pending)</strong>: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with Approve and Reject; decided ones show their state. "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice. Approved candidates appear on the Map tab.
+</li>
+<li>Posts redirect (303) back to the anchor of the chat or review.
+</li></ul>
+<p>Target (planned): the full console of the original design (agent switches, budgets and the kill switch are not here but in the <a href="command-center.html">command-center</a>): a job form with request types (research entity, location, decade, topic; fetch URL; paste text; fill gaps; re-check), common options, live progress through SSE with a meta-refresh fallback, pause, resume, cancel, review with edit and "pick candidate" for ambiguous matches, and "show on map" for one job's results.</p>
+<h2 id="legend"><span class="n">7</span>Legend</h2>
+<p>A collapsible block under the map listing every category with its glyph, plus the entry for a candidate (hollow, dashed). It is generated from the active category list.</p>
+<h2 id="rules"><span class="n">8</span>Rules for HTML and JavaScript</h2>
+<ul>
+<li><strong>R1.</strong> Every feature must work with JavaScript off, using links, forms, SVG and CSS. Scripts may only enhance. (Verified for the query panel with scripts disabled.)
+</li>
+<li><strong>R2.</strong> (changed by D17) A few small plain scripts from our own origin, no framework, no build step, no inline script, no third-party code. Each has a size budget:
+</li></ul>
+<table><thead><tr><th>Script</th><th>Purpose</th><th>Size</th><th>Budget</th></tr></thead><tbody>
+<tr><td><code>app.js</code></td><td>Live search in the three lists; drops the search text on submit; marks the page with the class <code>js</code>.</td><td>2.4 KB</td><td>3 KB (a test enforces it)</td></tr>
+<tr><td><code>map.js</code></td><td>Zoom and pan, live query, selection, hover link.</td><td>9.0 KB</td><td>10 KB</td></tr>
+<tr><td><code>gauge.js</code></td><td>Time gauge.</td><td>5.0 KB</td><td>6 KB</td></tr>
+</tbody></table>
+<ul>
+<li><strong>R3.</strong> No third-party scripts or CDNs. System font stack.
+</li>
+<li><strong>R4.</strong> Prefer platform features: <code>&lt;details&gt;</code>, <code>&lt;dialog&gt;</code>, <code>:has()</code>, CSS animations, SVG <code>&lt;title&gt;</code>, <code>loading="lazy"</code>.
+</li>
+<li><strong>R5.</strong> htmx stays an option, deferred until measured.
+</li>
+<li><strong>R6.</strong> A typical page under 300 KB gzip and the SVG map under 150 KB. <strong>Today</strong> the Map page is 234 KB and uncompressed, and the SVG is 148 KB, so this limit is reached (<a href="quality-roadmap.html#performance">quality</a>).
+</li>
+<li><strong>R7.</strong> The three scripts are loaded with <code>defer</code> on every page. Each script tests for the elements it needs and does nothing otherwise, so one <code>&lt;script&gt;</code> set serves both tabs.
+</li>
+<li><strong>R8.</strong> CSS that hides a control because a script replaces it must be keyed to a class that the script itself sets, so the control stays when scripts are off. On the Map tab this is the class <code>js</code> on <code>&lt;html&gt;</code>, set by <code>app.js</code>. <code>app.js</code> returns early where the query form does not exist, so the class is <strong>not</strong> set on the Agents tab; there <code>gauge.js</code> sets <code>live</code> on the Years form, and <code>.timefilter.live .btn</code> hides its Show button.
+</li></ul>
+<h2 id="assets"><span class="n">9</span>Assets</h2>
+<p>Embedded in the binary from <code>internal/web/static/</code>: <code>style.css</code> (11 KB), <code>app.js</code>, <code>map.js</code>, <code>gauge.js</code>. Served from <code>/static/</code>. The favicon is a data URI.</p>
+<h2 id="target"><span class="n">10</span>Presentation target (planned)</h2>
+<p>From the original design, still the direction: connections between cohorts (a list on the cohort card with the full description and effect on a detail page, one-way links with an arrowhead, two-way links without; <a href="data-model.html#connection-ui">connections</a>), a historical-territories layer from <code>location_control</code>, routes as arcs, clustering, entity trace, wide-bucket markers drawn dashed with a "c." label, cohort and entity pages with mini-maps, a "decade summary" side panel, glyph library with swords, arrow and book, a category editor with a contrast check, WCAG 2.1 AA, internationalisation.</p>
+<div class="pn"><span>
+&larr; <a href="web.html">Container: web</a>
+</span><span>
+<a href="command-center.html">Container: command-center</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="web-ui.txt">web-ui.txt</a></footer>
+</main>
+</body>
+</html>

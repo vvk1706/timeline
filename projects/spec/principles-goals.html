@@ -1,0 +1,208 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Principles, goals and decisions</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a class="cur" href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Principles, goals and decisions</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>Why Chronomap exists, what it must do, the rules every container obeys, and the register of all decisions taken so far (D1-D26).</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#vision">1 Vision</a></li>
+<li><a href="#goals">2 Goals</a></li>
+<li><a href="#non-goals">3 Non-goals (v1)</a></li>
+<li><a href="#principles">4 Architecture principles</a></li>
+<li><a href="#scope">5 Scope</a></li>
+<li class="l2"><a href="#scope-time">5.1 Time range</a></li>
+<li class="l2"><a href="#scope-geo">5.2 Geography</a></li>
+<li class="l2"><a href="#scope-subjects">5.3 Subjects</a></li>
+<li><a href="#decisions">6 Register of decisions</a></li>
+<li><a href="#glossary">7 Glossary</a></li>
+</ol></nav>
+<h2 id="vision"><span class="n">1</span>Vision</h2>
+<p>Show the history of humankind on one world map. The user moves a time gauge to a point in time and the map immediately shows "the picture of that period": who (or what) was doing what, and where on Earth. The user can then narrow the picture to exactly the people, countries, places, categories and periods of interest, and can ask software agents to research more, live, from the same browser window.</p>
+<h2 id="goals"><span class="n">2</span>Goals</h2>
+<ol>
+<li><strong>G1.</strong> One map of the Earth is the main and only canvas.
+</li>
+<li><strong>G2.</strong> Time is navigated through a time gauge. The target gauge steps one decade at a time from 3000 BCE to now and uses wider steps (100 / 1,000 / 10,000 years) in prehistory (see <a href="data-model.html#time-buckets">time buckets</a>).
+</li>
+<li><strong>G3.</strong> Information is collected from the internet automatically by agents.
+</li>
+<li><strong>G4.</strong> Every fact is normalised into the shape ENTITY / FIGURE, then WHAT HAPPENED, then WHERE, then WHEN, and stored in a database. This record is called a <strong>cohort</strong> (<a href="data-model.html#cohort">data model</a>).
+</li>
+<li><strong>G5.</strong> Every fact keeps its source, so the user can verify it.
+</li>
+<li><strong>G6.</strong> Separate containers: web, agents, store, kafka, db, plus helpers, the operator companions and the command-center (see <a href="building-blocks.html#catalogue">building blocks</a>).
+</li>
+<li><strong>G7.</strong> Go is the main language, pages are server-rendered HTML, JavaScript is kept small and optional (<a href="web-ui.html#rules">web UI rules</a>).
+</li>
+<li><strong>G8.</strong> Two key dictionaries, one for entities (persons, countries, organisations, ...) and one for locations (places with their historical names). All cohorts point into them, so one person or place is one row everywhere.
+</li>
+<li><strong>G9.</strong> Each cohort stores the precise year and, if known, month, day and a real date, in addition to the time bucket used by the gauge.
+</li>
+<li><strong>G10.</strong> The browser is connected to the agents: the user can run requests manually, watch progress live and approve results (the Agent Console, see <a href="web-ui.html#agent-console">web UI</a>).
+</li>
+<li><strong>G11.</strong> Interactive query: the user can narrow the view to specific sets of cohort attributes, and the gauge, map and lists all follow that selection (<a href="web-ui.html#query-panel">query panel</a>).
+</li>
+<li><strong>G12.</strong> Kafka is the only integration path. Only the store container talks to the database; web and agents never do (<a href="event-driven-design.html#why">event-driven design</a>).
+</li>
+<li><strong>G13.</strong> (0.4) The same images run on two targets, Docker Compose and Kubernetes (<a href="building-blocks.html#deployment">deployment</a>).
+</li>
+<li><strong>G14.</strong> (0.4+) Cohorts are connected to each other (cause, influence, parallel, ...) by connections with a category, a description and an effect, so the map can tell the story between events (<a href="data-model.html#connections">connections</a>).
+</li>
+<li><strong>G15.</strong> (0.4+) The operator can see inside every stateful part through read-only companions and can steer the system from one command-center (<a href="command-center.html">command-center</a>).
+</li></ol>
+<h2 id="non-goals"><span class="n">3</span>Non-goals (v1)</h2>
+<ul>
+<li>No user accounts, comments or social features. There is one local user (D11).
+</li>
+<li>No editing of history by end users; review is done by the single local user.
+</li>
+<li>No 3D globe and no native mobile app.
+</li>
+<li>No attempt to be a complete encyclopaedia; coverage grows over time.
+</li></ul>
+<h2 id="principles"><span class="n">4</span>Architecture principles</h2>
+<p>These rules apply to every container. A change that breaks one of them needs a new decision in the register below.</p>
+<table><thead><tr><th>Rule</th><th>Statement</th><th>Detail</th></tr></thead><tbody>
+<tr><td>P1</td><td>Kafka is the only integration path between containers. No container calls another directly.</td><td><a href="event-driven-design.html#rules">event-driven design</a></td></tr>
+<tr><td>P2</td><td>Only <code>store</code> holds database credentials. The database network is internal.</td><td><a href="store.html#boundary">store</a>, <a href="db.html#access">db</a></td></tr>
+<tr><td>P3</td><td>Cohorts reference dictionary rows by id and never carry free-text names.</td><td><a href="data-model.html#dictionaries">data model</a></td></tr>
+<tr><td>P4</td><td>Every fact keeps its source, licence and retrieval time.</td><td><a href="data-model.html#sources">data model</a></td></tr>
+<tr><td>P5</td><td>HTML first. Every feature works without JavaScript; scripts only enhance.</td><td><a href="web-ui.html#rules">web UI rules</a></td></tr>
+<tr><td>P6</td><td>One local user, everything on localhost, no login in v1 (D11).</td><td><a href="web.html#security">web security</a></td></tr>
+<tr><td>P7</td><td>Configuration, not code, for LLM provider, budgets and schedules (D9).</td><td><a href="agents.html#llm">agents</a></td></tr>
+<tr><td>P8</td><td>One Dockerfile per binary, one image per container, the same image on Docker and Kubernetes (D13, D15).</td><td><a href="building-blocks.html#images">building blocks</a></td></tr>
+<tr><td>P9</td><td>At-least-once delivery with idempotent consumers; state can be rebuilt from the log.</td><td><a href="event-driven-design.html#reliability">reliability</a></td></tr>
+<tr><td>P10</td><td>Build against a seam. The web container runs on an in-memory mock until the bus exists (D16).</td><td><a href="web.html#backend">web backend seam</a></td></tr>
+<tr><td>P11</td><td>Least privilege at run time: non-root user, read-only root file system, all capabilities dropped, internal networks.</td><td><a href="building-blocks.html#hardening">building blocks</a></td></tr>
+<tr><td>P12</td><td>Observe and control are separate. Companions only observe (read-only by construction); only the command-center controls (D23, D24).</td><td><a href="command-center.html">command-center</a>, <a href="db-companion.html#readonly">db-companion</a>, <a href="agents-companion.html#readonly">agents-companion</a></td></tr>
+<tr><td>P13</td><td>Description text is never cut by the system. Limits protect transport, not data (D22).</td><td><a href="data-model.html#descriptions">data model</a></td></tr>
+</tbody></table>
+<h2 id="scope"><span class="n">5</span>Scope</h2>
+<h3 id="scope-time"><span class="n">5.1</span>Time range</h3>
+<p>The v1 range is about 300,000 BCE to the current year (D10). Prehistory is part of v1 on a coarser scale. Years are signed integers: 1 BCE is -1, 44 BCE is -44, and there is no year 0. Earlier years are rejected by the validator. The rules for time buckets and dates are in the <a href="data-model.html#time">data model</a>.</p>
+<h3 id="scope-geo"><span class="n">5.2</span>Geography</h3>
+<p>The whole Earth, WGS84 positions (lon/lat). Points, lines and polygons live in the location dictionary. The base map is Natural Earth 110m countries, embedded in the web binary and drawn in the Equal Earth projection.</p>
+<h3 id="scope-subjects"><span class="n">5.3</span>Subjects</h3>
+<p>Persons, countries and empires, dynasties, organisations, peoples and cultures (entity dictionary). Cities, sites, regions, seas (location dictionary). Wars and battles, discoveries and inventions, works (books, monuments), natural events and disasters, migrations and trade routes (cohorts).</p>
+<h2 id="decisions"><span class="n">6</span>Register of decisions</h2>
+<p>Every decision has a short id. "Where" points to the document that holds the details.</p>
+<table><thead><tr><th>Id</th><th>Decision</th><th>Where</th></tr></thead><tbody>
+<tr><td>D1-D6</td><td>Dictionary rules: cohorts hold ids only, provenance and status on every row, alias lookup before creation, admin merge with redirects, names valid for the cohort date, dictionaries feed the facets.</td><td><a href="data-model.html#dictionary-rules">data model</a></td></tr>
+<tr><td>D7</td><td>Dictionaries grow only through agent runs. No bulk import and no seed data.</td><td><a href="data-model.html#dictionary-rules">data model</a>, <a href="agents.html#resolver">agents</a></td></tr>
+<tr><td>D8</td><td>Historical countries are separate entity rows linked by <code>successor_of</code> / <code>part_of</code>.</td><td><a href="data-model.html#dictionary-rules">data model</a></td></tr>
+<tr><td>D9</td><td>LLM provider, model and budget are configuration. The control UI is the command-center container (D24).</td><td><a href="agents.html#llm">agents</a>, <a href="command-center.html#settings">command-center</a></td></tr>
+<tr><td>D10</td><td>Prehistory is in v1; the gauge uses time buckets of 10 / 100 / 1,000 / 10,000 years.</td><td><a href="data-model.html#time-buckets">data model</a></td></tr>
+<tr><td>D11</td><td>One user, all containers local, no login, services on localhost only.</td><td><a href="web.html#security">web</a></td></tr>
+<tr><td>D12</td><td>Categories are an editable table. The fixed list is only the starter set.</td><td><a href="data-model.html#categories">data model</a></td></tr>
+<tr><td>D13</td><td>(0.4) One Dockerfile per binary, kept next to its code (<code>cmd/web/Dockerfile</code>, <code>kafka/Dockerfile</code>, ...). The build context is the repository root for Go binaries.</td><td><a href="building-blocks.html#images">building blocks</a></td></tr>
+<tr><td>D14</td><td>(0.4) Kafka and Kafka UI are our own thin images (<code>timeline-kafka</code>, <code>timeline-kafka-companion</code>) built on the upstream ones. Shared settings are baked in; only per-deployment values stay in compose and Kubernetes. The topics job reuses the broker image.</td><td><a href="kafka.html#image">kafka</a>, <a href="kafka-ui.html#image">kafka-ui</a></td></tr>
+<tr><td>D15</td><td>(0.4) Kubernetes is a second first-class target: kustomize manifests in <code>deployments/k8s</code>, namespace <code>timeline</code>, a NetworkPolicy that mirrors the internal bus network, NodePorts 31081 and 31086, images built locally and loaded into the cluster.</td><td><a href="building-blocks.html#k8s">building blocks</a></td></tr>
+<tr><td>D16</td><td>(0.4) The web container is built first, against a <code>Backend</code> seam implemented by an in-memory mock (<code>internal/mock</code>). Kafka request/reply replaces the mock without touching the handlers.</td><td><a href="web.html#backend">web</a></td></tr>
+<tr><td>D17</td><td>(0.4) The JavaScript rule is relaxed from "one file of at most 3 KB" to "a few small plain scripts, no framework, no build step, loaded from our own origin". Every page still works with scripts off. Budgets per script are in the web UI document.</td><td><a href="web-ui.html#rules">web UI</a></td></tr>
+<tr><td>D18</td><td>(0.4) The time gauge ships first as a two-thumb range slider that edits the from/to years. The bucket ruler of the original design stays as the target.</td><td><a href="web-ui.html#gauge">web UI</a></td></tr>
+<tr><td>D19</td><td>(0.4) The query panel ships first with a stage-1 vocabulary (categories, entities and locations by name, years, text) and live in-place updates. The full vocabulary is the target.</td><td><a href="web-ui.html#query-panel">web UI</a>, <a href="apis.html#query-params">APIs</a></td></tr>
+<tr><td>D20</td><td>(0.4) Host ports: web 8086, Kafka UI 8081, Kafka debug 9094 (loopback only), Kubernetes NodePorts 31086 and 31081. Port 8080 stays free because other tools use it.</td><td><a href="building-blocks.html#ports">building blocks</a></td></tr>
+<tr><td>D21</td><td>(0.4) The specification is a set of linked documents built from one source. Every document exists as <code>.txt</code> and <code>.html</code>.</td><td><a href="../specifications.html#how-to-read">hub</a></td></tr>
+<tr><td>D22</td><td>(0.4+) <strong>No limits on description fields.</strong> The cohort summary, dictionary and category descriptions, connection description and effect, quotes and notes are unbounded text. The earlier 200-character limit is removed. Bus size (1 MB) and request body limits remain as transport safeguards.</td><td><a href="data-model.html#descriptions">data model</a></td></tr>
+<tr><td>D23</td><td>(0.4+) <strong>Companions are read-only.</strong> Two new operator containers, <code>db-companion</code> and <code>agents-companion</code>, join the Kafka UI. Each can read and cannot change the thing it shows, enforced by role, network and rights, not by convention. Technology is decided later.</td><td><a href="db-companion.html#readonly">db-companion</a>, <a href="agents-companion.html#readonly">agents-companion</a></td></tr>
+<tr><td>D24</td><td>(0.4+) <strong>A command-center container</strong> is the control plane: agent control, settings, budgets, job oversight, dead letters, data administration, audit. It replaces the "Command Center page" idea of D9 stage 2 and is the only container that issues control commands. Packaging and technology are decided later.</td><td><a href="command-center.html">command-center</a></td></tr>
+<tr><td>D25</td><td>(0.4+) <strong>Connections</strong> link two cohorts one-way or two-way, with a category from an editable list, a free description and an effect. They are data, not part of the cohort. Shape fixed, vocabularies and technology open.</td><td><a href="data-model.html#connections">data model</a></td></tr>
+<tr><td>D26</td><td>(0.4+) <strong>A connection builder agent</strong> proposes candidate connections from stored cohorts; a person reviews them; nothing is published automatically.</td><td><a href="agents.html#connections">agents</a></td></tr>
+</tbody></table>
+<h2 id="glossary"><span class="n">7</span>Glossary</h2>
+<table><thead><tr><th>Term</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>Cohort</td><td>One atomic, source-backed statement: entity, what happened, where, when.</td></tr>
+<tr><td>Connection</td><td>A link between two cohorts, one-way or two-way, with a connection category, a description and an effect.</td></tr>
+<tr><td>Connection category</td><td>An entry of the editable list that types a connection: cause, influence, parallel, ... (examples, not decided).</td></tr>
+<tr><td>Effect</td><td>What one cohort did to another along a connection, in free text.</td></tr>
+<tr><td>Companion</td><td>A read-only operator container that shows the inside of a stateful part: Kafka UI, db-companion, agents-companion.</td></tr>
+<tr><td>Command-center</td><td>The control-plane container that commands agents, settings, jobs and dead letters.</td></tr>
+<tr><td>Connection builder</td><td>The agent type that proposes candidate connections for review.</td></tr>
+<tr><td>Candidate</td><td>A cohort proposed by an agent that waits for review. Shown dashed on the map.</td></tr>
+<tr><td>Entity</td><td>A person, state, organisation, people, work ... from the entity dictionary.</td></tr>
+<tr><td>Location</td><td>A place or area from the location dictionary.</td></tr>
+<tr><td>Time bucket ("decade")</td><td>The step of the gauge. 10 years from 3000 BCE, wider before.</td></tr>
+<tr><td>Job</td><td>A request for the agents to research something. Manual (from the console) or scheduled.</td></tr>
+<tr><td>Command</td><td>A message that asks a container to do something. Delivered at least once.</td></tr>
+<tr><td>Event</td><td>A message that states a fact that happened. Many consumers.</td></tr>
+<tr><td>Projection</td><td>A table or view that the store keeps up to date by consuming events.</td></tr>
+<tr><td>Outbox</td><td>A table in the database that holds events until the relay has published them.</td></tr>
+<tr><td>Bus</td><td>The Kafka cluster and the <code>internal/bus</code> code that wraps it.</td></tr>
+</tbody></table>
+<div class="pn"><span>
+&larr; <a href="../specifications.html">Chronomap specification (hub)</a>
+</span><span>
+<a href="data-model.html">Data model</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="principles-goals.txt">principles-goals.txt</a></footer>
+</main>
+</body>
+</html>

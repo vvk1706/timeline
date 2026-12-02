@@ -1,0 +1,168 @@
+title: APIs
+group: general
+order: 40
+summary: Every interface of the system on one page: the bus API (topics and payloads), the HTTP routes of the web container as built and as planned, the query-string vocabulary, the JSON API, the SSE stream, the health endpoints and the Kafka UI.
+---
+## Interfaces at a glance {#overview}
+
+| Interface | Between | Status | Document |
+|---|---|---|---|
+| HTTP pages and forms | Browser and web | partly built (Map, Agents) | [routes](apis#web-routes) |
+| Static assets | Browser and web | built | [web UI](web-ui#assets) |
+| Query string (the query is a URL) | Browser and web | stage 1 built | [below](apis#query-params) |
+| Server-Sent Events | web to Browser | planned | [below](apis#sse) |
+| JSON read API | Tools and web | planned | [below](apis#json-api) |
+| Bus API (Kafka topics) | All containers | topics built, no producers yet | [event-driven design](event-driven-design#topics) |
+| Health | Orchestrator and web | built for web and Kafka UI | [below](apis#health) |
+| Kafka UI | Browser and Kafka | built | [Kafka UI](kafka-ui) |
+| Companions (database, agents) | Browser and the operated container | planned, read-only | [db-companion](db-companion), [agents-companion](agents-companion) |
+| Command center | Browser and the control bus | planned | [command-center](command-center) |
+
+## HTTP routes of the web container {#web-routes}
+
+### Built {#routes-built}
+
+These routes exist in `internal/web/web.go`, run on the mock and are covered by tests. Only GET and POST are used. Pages send `Cache-Control: no-store`.
+
+| Method and path | Purpose | Parameters |
+|---|---|---|
+| `GET /` | Redirect (303) to `/map`. | none |
+| `GET /map` | Map tab: map, query panel, results, selected card. | The [query string](apis#query-params) and `sel` (cohort id). |
+| `GET /agents` | Agents tab: map with published cohorts (solid) and pending candidates (dashed), dialog with the AI agent, review list. | `from`, `to` narrow the map (years only); `sel` selects a candidate; `notice` shows a message after "Approve all". |
+| `POST /agents/chat` | Send a message to the agent. 303 to `/agents#chat-end`. | form: `text`. The mock caps it at 500 characters and the body at 8 KB as transport safeguards; the data model has no limit on descriptions (D22). |
+| `POST /agents/review` | Approve or reject. 303 to `/agents#review`. | form: `action` = `approve`, `reject` or `approve_all`; `id` for the first two; `min` (0.5 to 0.9) for `approve_all`. |
+| `GET /healthz` | Liveness: plain text `ok`. | none |
+| `GET /static/*` | Embedded assets: `style.css`, `app.js`, `map.js`, `gauge.js`. | none |
+
+Errors: a body that cannot be parsed or an unknown action gives 400; a wrong method gives 405.
+
+### Planned {#routes-planned}
+
+From the original design, still the target ([web](web#roadmap) lists the order):
+
+| Path | Purpose |
+|---|---|
+| `GET /map.svg` | Only the SVG map, same query string. |
+| `GET /cohort/{id}`, `/entity/{id}`, `/location/{id}` | Detail pages. |
+| `GET /entities`, `/locations`, `/search` | Dictionary browsers and search. |
+| `GET /views/{slug}` | Saved view. |
+| `GET /about` | Method, sources, licences, coverage. |
+| `GET /categories`, `/admin/categories` and `POST` actions | List and edit categories. |
+| `GET /connections`, `/connection/{id}`, `/admin/connection-categories` | Connection browser, detail page with the full description and effect, and the category editor (target, not fixed). |
+| `GET /agents/jobs/{id}`, `POST /agents/jobs`, `POST /agents/jobs/{id}/pause\|resume\|cancel`, `POST .../results/{rid}/approve\|reject\|edit\|pick` | The Agent Console job pages. |
+| `GET /admin/review`, `/admin/dictionary/merge` | Review queue and merge. |
+
+## Query string {#query-params}
+
+The query lives in the URL, so every view can be bookmarked and shared. Values inside one field are OR; different fields are AND.
+
+### Stage 1 (built) {#query-stage1}
+
+| Parameter | Meaning |
+|---|---|
+| `f=1` | The form was submitted. Without it every category counts as selected. With it, only the listed `cat` values are selected (none means no category). |
+| `cat=<slug>` | Repeated: selected category slugs. |
+| `ent=<name>` | Repeated: selected entity names. None selected means all entities. |
+| `loc=<name>` | Repeated: selected place names (the cohort's place). None selected means all locations. Today the value is the place name; in the target vocabulary it becomes a dictionary id (below). |
+| `from=<year>`, `to=<year>` | Year range, negative is BCE. Either may be empty (no limit). |
+| `q=<text>` | Free text over title, entity, place and summary. Case-insensitive; "e with diaeresis" equals "e"; all words must match. |
+| `cs=<text>`, `es=<text>`, `ls=<text>` | Search text of the category, entity and location lists. They narrow the lists only, never the map. |
+| `sel=<id>` | The selected cohort or candidate. Not part of the query itself. |
+
+Facet counts for each list ignore that list's own filter, so the other values keep meaningful numbers.
+
+### Target vocabulary {#query-target}
+
+| Parameter | Meaning |
+|---|---|
+| `decade=<bucket start>` | One time bucket instead of a range. |
+| `entity=<id>[+pred+succ+parts]`, `loc=<id>[+children]` | Dictionary filters with "include related". `loc` then takes ids instead of the place names of stage 1. |
+| `not.<field>=...` | Exclusion. |
+| `minsig`, `minconf` | Quality thresholds. |
+| `job=<id>` | Only the results of one agent run. |
+| `bbox`, `near` | Geography. |
+| `a.*`, `b.*` | Compare two filter sets. |
+| `dim=1`, `scale=year`, `play=1` | Presentation modes. |
+| `linked=<cohort id>[+depth]`, `conn=<category slug>` | Connections: cohorts connected to a cohort, to a depth, and the connection category (target, not fixed, Q21). |
+
+## Live updates on the Map tab {#live}
+
+With scripts on, `map.js` turns the form, marker clicks and result rows into in-place updates. It requests the same URL with the header `X-Requested-With: fetch`, parses the returned page and swaps the map column, the results list, the chips and the facet counts. The server needs no special endpoint: the page is the API. On any failure the script falls back to a normal page load. The URL is updated with `history.pushState`; the Back button reloads the page.
+
+## Server-Sent Events {#sse}
+
+Planned: `GET /agents/jobs/{id}/events` returns `text/event-stream` with HTML fragments, driven by `job.events` messages. Without scripts the job page uses `<meta http-equiv="refresh">`. A reverse proxy in front must disable response buffering (`X-Accel-Buffering: no`) and allow read timeouts above 60 s.
+
+## JSON read API {#json-api}
+
+Planned, read-only, for tooling and tests. All accept the query string above.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/cohorts?...&limit=&cursor=` and `/api/v1/cohorts/{id}` | Cohorts. |
+| `GET /api/v1/decades/{decade}/cohorts` | Cohorts of one bucket. |
+| `GET /api/v1/entities`, `/entities/{id}`, `/locations`, `/locations/{id}` | Dictionary rows. |
+| `GET /api/v1/facets` | Facet counts for the current selection. |
+| `GET /api/v1/coverage` | Cohorts per time bucket (feeds the gauge density strip). |
+| `GET /api/v1/categories` | Active categories. |
+| `GET /api/v1/connections?cohort=&category=&direction=`, `/connections/{id}`, `/connection-categories` | Connections and their categories (target). |
+
+## Bus API {#bus-api}
+
+The contract between containers is the topic catalogue and envelope in [event-driven design](event-driven-design#topics). Payload structs are Go types in `internal/bus` (not yet written). This table lists the planned message types; names follow `<noun>.<verb>.v<N>`.
+
+| Type | Topic | Payload (summary) |
+|---|---|---|
+| `job.requested.v1` | `jobs.manual`, `jobs.scheduled` | job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run). |
+| `job.control.v1` | `job.control` | action = pause, resume, cancel. |
+| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | step, message, counters, result rows. |
+| `doc.fetched.v1` | `doc.fetched` | raw_document_id, url, section number, text. |
+| `cohort.candidate.v1` | `cohort.candidates` | extractor JSON: entity name, what, category slug, place name, when, quote. |
+| `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` | `store.commands` | the data to write. |
+| `connection.upsert.v1`, `connection.category.edit.v1` (planned) | `store.commands` | a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list. |
+| `setting.set.v1`, `agent.control.v1` (planned) | `store.commands`, `agent.control` | an operator command from the [command-center](command-center#settings). |
+| `query.run.v1` | `query.requests` | query AST, paging, reply_to. |
+| `query.reply.v1` | `query.replies` | part = map, coverage, facets or list; page; items. |
+| `lookup.run.v1` / `lookup.reply.v1` | `lookup.*` | dictionary or authority lookup. |
+| `cohort.published.v1`, `dictionary.changed.v1` | events | the changed row and its version. |
+| `connection.changed.v1` (planned) | event | a connection was created, reviewed or changed (target: a variant of `cohort.published`). |
+| `agent.heartbeat.v1` | `agent.heartbeat` | agent id, type, current job, stats. |
+
+The extractor payload (what an agent publishes on `cohort.candidates`) is, per candidate:
+
+```
+{
+  "entity":   {"name": "Leonardo da Vinci", "kind": "person", "wikidata": "Q762"},
+  "what":     "the statement, no length limit (D22)",
+  "category": "art",
+  "place":    {"name": "Milan", "lat": null, "lon": null},
+  "when":     {"year_from": 1495, "year_to": 1498, "month_from": null, "day_from": null,
+               "month_to": null, "day_to": null, "calendar": "julian | gregorian | null",
+               "precision": "year", "as_written": "c. 1495-1498"},
+  "quote":    "exact supporting sentence from the source"
+}
+```
+
+The LLM produces names, never ids. Ids are added by the [Resolver](agents#resolver).
+
+## Health and metrics {#health}
+
+| Container | Endpoint | Meaning |
+|---|---|---|
+| web | `GET /healthz` returns `ok`. The binary also answers `web -healthcheck` (exit code 0 or 1) because the image has no shell or curl. | Built. |
+| kafka-companion | `GET /actuator/health` | Built. |
+| kafka | `kafka-broker-api-versions.sh --bootstrap-server localhost:9092` | Used as the Docker healthcheck and Kubernetes probes. |
+| store, agents | `/healthz` on an internal port, `/metrics` in Prometheus text format | Planned. |
+| web (planned) | `/healthz` also reports Kafka reachability and the age of the last query reply; `/metrics` | Planned. |
+
+## Security headers {#headers}
+
+Every response from web carries:
+
+| Header | Value |
+|---|---|
+| Content-Security-Policy | `default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'` |
+| X-Content-Type-Options | `nosniff` |
+| Referrer-Policy | `same-origin` |
+
+No inline script and no third-party host is allowed. The favicon is a data URI so the browser does not ask for `/favicon.ico`. POST bodies are limited to 8 KB.

@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Event-driven design</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a class="cur" href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Event-driven design</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>Why Kafka is the only integration path, the topic catalogue (as created by kafka/create-topics.sh), the message envelope, the three communication patterns, and the reliability rules.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#why">1 Why Kafka only</a></li>
+<li><a href="#topics">2 Topic catalogue</a></li>
+<li class="l2"><a href="#topics-commands">2.1 Commands</a></li>
+<li class="l2"><a href="#topics-events">2.2 Events</a></li>
+<li class="l2"><a href="#topics-reqrep">2.3 Request / reply</a></li>
+<li class="l2"><a href="#topics-failure">2.4 Failure handling</a></li>
+<li class="l2"><a href="#topics-planned">2.5 Planned topics</a></li>
+<li><a href="#envelope">3 Message envelope</a></li>
+<li><a href="#patterns">4 Communication patterns</a></li>
+<li class="l2"><a href="#browser-agents">4.1 How the browser is connected to the agents</a></li>
+<li><a href="#large-content">5 Large content and ordering</a></li>
+<li><a href="#reliability">6 Reliability</a></li>
+<li><a href="#rules">7 Rules</a></li>
+<li><a href="#pipeline-flow">8 Pipeline flow</a></li>
+</ol></nav>
+<h2 id="why"><span class="n">1</span>Why Kafka only</h2>
+<p>Decision G12 / P1: <strong>Kafka is the only integration path between containers.</strong> The web container and the agents have no database connection and never call each other. Consequences:</p>
+<ul>
+<li>Each container can stop and restart on its own. The log keeps its position (consumer offsets) and the commands it missed.
+</li>
+<li>The browser reaches the agents only through web and Kafka (a job message plus a Server-Sent Events stream).
+</li>
+<li>A bug in a page cannot reach the data except through the store's validated commands and queries.
+</li>
+<li>The price is that every read costs a Kafka round trip, so web caches rendered maps and the target latency is checked early (see <a href="quality-roadmap.html#performance">quality</a>).
+</li></ul>
+<div class="box"><p><strong>Implementation status.</strong> Kafka, the topics and the Kafka UI are built and deployed. No container produces or consumes messages yet: web still runs on an in-memory mock (<a href="web.html#backend">web</a>). The bus code <code>internal/bus</code> does not exist yet (<a href="building-blocks.html#repo">building blocks</a>).</p></div>
+<h2 id="topics"><span class="n">2</span>Topic catalogue</h2>
+<p>Names are lower-case and dot-separated. Every topic has 6 partitions and replication factor 1 (single broker). Messages are JSON with the envelope below and stay under 1 MB; large content travels by reference. The list is created by <a href="kafka.html#topics-script"><code>kafka/create-topics.sh</code></a>, which is idempotent. It creates <strong>34 topics</strong>.</p>
+<h3 id="topics-commands"><span class="n">2.1</span>Commands</h3>
+<p>A command means "do this". One logical consumer group.</p>
+<table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>jobs.manual</code></td><td>web</td><td>agents</td><td>Manual research requests from the Agent Console. High priority.</td></tr>
+<tr><td><code>jobs.scheduled</code></td><td>agents</td><td>agents</td><td>Planned and recurring research. Low priority: consumed only while <code>jobs.manual</code> has no lag.</td></tr>
+<tr><td><code>job.control</code></td><td>web</td><td>agents</td><td>Pause, resume, cancel. Key = job_id. Read between steps (cooperative).</td></tr>
+<tr><td><code>store.commands</code></td><td>web, agents</td><td>store</td><td>Writes: upsert entity, upsert location, upsert cohort, review decision (approve, reject, merge), save raw document, category edits.</td></tr>
+<tr><td><code>doc.fetched</code></td><td>agents</td><td>agents</td><td>Pipeline stage: a fetched, cleaned document section ready for extraction.</td></tr>
+<tr><td><code>cohort.candidates</code></td><td>agents</td><td>agents</td><td>Pipeline stage: extracted but unresolved candidates. Key = normalised entity name, so one person lands on one partition.</td></tr>
+</tbody></table>
+<h3 id="topics-events"><span class="n">2.2</span>Events</h3>
+<p>An event means "this happened". Produced once by the owner of the fact, consumed by any number of subscribers.</p>
+<table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>job.events</code></td><td>agents</td><td>store, web</td><td>Progress, warnings, stage changes, result summaries. Key = job_id. The store keeps them in <code>job_event</code>; web streams them to the browser.</td></tr>
+<tr><td><code>cohort.published</code></td><td>store</td><td>web, agents</td><td>A cohort was created, changed or its review status changed. Key = cohort id.</td></tr>
+<tr><td><code>dictionary.changed</code></td><td>store</td><td>web, agents</td><td>An entity or location row was created, merged or renamed. <strong>Compacted</strong>, key = dictionary id.</td></tr>
+<tr><td><code>agent.heartbeat</code></td><td>agents</td><td>store, web</td><td>Liveness of each worker. The console shows "no agent online" when it is stale.</td></tr>
+</tbody></table>
+<h3 id="topics-reqrep"><span class="n">2.3</span>Request / reply</h3>
+<p>Short-lived topics (retention 1 day).</p>
+<table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>query.requests</code></td><td>web</td><td>store</td><td>Map, facet, list and trace queries (the AST, never SQL).</td></tr>
+<tr><td><code>query.replies</code></td><td>store</td><td>web</td><td>Answers, correlated by id, paged.</td></tr>
+<tr><td><code>lookup.requests</code></td><td>agents</td><td>store</td><td>Dictionary and authority lookups for the Resolver.</td></tr>
+<tr><td><code>lookup.replies</code></td><td>store</td><td>agents</td><td>Answers to the above.</td></tr>
+</tbody></table>
+<h3 id="topics-failure"><span class="n">2.4</span>Failure handling</h3>
+<p>For each of the five consumed pipeline topics (<code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>store.commands</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>) there are three delayed-retry topics, <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code>, and a dead-letter topic <code>.dlq</code> (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + <code>dictionary.changed</code> + 4 request/reply + 20 failure topics = <strong>34</strong>. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in <a href="kafka-ui.html">Kafka UI</a>.</p>
+<h3 id="topics-planned"><span class="n">2.5</span>Planned topics</h3>
+<p>Not created by <code>create-topics.sh</code> and not in the count of 34. They arrive with the containers that need them; names are provisional (Q24).</p>
+<table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>settings.changed</code></td><td>store</td><td>agents, web</td><td>Compacted. The current value of every runtime setting, keyed by setting key (<a href="command-center.html#settings">command-center</a>).</td></tr>
+<tr><td><code>agent.control</code></td><td>command-center</td><td>agents</td><td>Enable or disable an agent type, set concurrency, kill switch. Read between steps.</td></tr>
+<tr><td><code>observe.*</code> (if chosen)</td><td>agents</td><td>agents-companion</td><td>Only if the observation channel needs more than <code>agent.heartbeat</code> and <code>job.events</code> (<a href="agents-companion.html#channel">agents-companion</a>).</td></tr>
+</tbody></table>
+<p>New message types on existing topics: <code>connection.upsert.v1</code>, <code>connection.review.v1</code> on <code>store.commands</code>; <code>connection.changed.v1</code> as a variant of <code>cohort.published</code>, planned (<a href="apis.html#bus-api">APIs</a>).</p>
+<h2 id="envelope"><span class="n">3</span>Message envelope</h2>
+<p>All topics use one envelope. The type and version make evolution explicit; consumers ignore unknown fields; changes are additive only.</p>
+<table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>message_id</td><td>uuid. Idempotency key.</td></tr>
+<tr><td>correlation_id</td><td>Ties a reply to its request.</td></tr>
+<tr><td>causation_id</td><td>The message that caused this one.</td></tr>
+<tr><td>type</td><td>For example <code>job.requested.v1</code>.</td></tr>
+<tr><td>schema_version</td><td>Integer.</td></tr>
+<tr><td>created_at</td><td>Timestamp.</td></tr>
+<tr><td>producer</td><td>Container and instance.</td></tr>
+<tr><td>job_id</td><td>If the message belongs to a job. Also the usual partition key.</td></tr>
+<tr><td>payload</td><td>The body.</td></tr>
+</tbody></table>
+<p>The schema of every message type is a Go struct in <code>internal/bus</code> with a JSON example in the repository.</p>
+<h2 id="patterns"><span class="n">4</span>Communication patterns</h2>
+<table><thead><tr><th>Pattern</th><th>How it works</th></tr></thead><tbody>
+<tr><td>Command</td><td>The producer does not wait for the effect. Delivered at least once; the consumer is idempotent.</td></tr>
+<tr><td>Event</td><td>Produced once by the owner of the fact. The producer does not know the subscribers.</td></tr>
+<tr><td>Request / reply</td><td>The caller publishes the request with a <code>correlation_id</code> and a reply topic. The store runs the work and publishes the reply with the same id. The caller keeps a map correlation_id to waiting handler and applies a timeout (5 s for pages, 10 s for agent lookups).</td></tr>
+</tbody></table>
+<h3 id="browser-agents"><span class="n">4.1</span>How the browser is connected to the agents</h3>
+<ol>
+<li>The browser submits an HTML form to web.
+</li>
+<li>web publishes <code>job.requested</code> to <code>jobs.manual</code> and answers with a redirect to the job page.
+</li>
+<li>An agent consumes the message, runs the job, and publishes progress to <code>job.events</code> and candidates onward.
+</li>
+<li>The store records each event in its job projection. web consumes the same topic (its own consumer group) and pushes the events to the browser over Server-Sent Events. Without JavaScript the job page reloads itself and reads the projection through a query request.
+</li>
+<li>Pause or cancel is a message on <code>job.control</code>, keyed by job_id.
+</li></ol>
+<h2 id="large-content"><span class="n">5</span>Large content and ordering</h2>
+<ul>
+<li>Kafka messages are limited to 1 MB (<code>KAFKA_MESSAGE_MAX_BYTES</code>). A fetched page is cleaned and, if still large, split into sections of up to 200 KB sent as separate <code>doc.fetched</code> messages. Each carries <code>raw_document_id = sha256(cleaned text)</code>, so the id is known without asking the store.
+</li>
+<li>The store saves the text on a <code>raw_document.save</code> command; later messages refer only to the id.
+</li>
+<li>Query replies are paged (default 5000 map items per page, with page number and total).
+</li>
+<li>Order is guaranteed only inside a partition. Keys: job_id for job topics, normalised name for <code>cohort.candidates</code>, dictionary id for <code>dictionary.changed</code>, cohort id for <code>cohort.published</code>, normalised query hash for <code>query.requests</code>.
+</li></ul>
+<h2 id="reliability"><span class="n">6</span>Reliability</h2>
+<ul>
+<li>Producers use idempotent mode and <code>acks=all</code>.
+</li>
+<li>Consumers commit offsets only after the work is durable.
+</li>
+<li>The store keeps <code>processed_message (message_id, consumer)</code>. Handling a command and recording its id happen in one database transaction, so a redelivered message has no second effect.
+</li>
+<li>The store publishes events through a <strong>transactional outbox</strong>: the change and the outbox row commit together; a relay publishes the rows and marks them sent. A crash can duplicate an event but never loses one.
+</li>
+<li>Delayed retries and dead letters as above.
+</li>
+<li>Graceful shutdown: an agent stops fetching, finishes or abandons the step and does not commit its offset, so the message is redelivered.
+</li>
+<li>The log can rebuild the projections if the database is rebuilt. Retention is 30 days by default (<code>KAFKA_LOG_RETENTION_HOURS=720</code>); dictionary topics are compacted. See <a href="quality-roadmap.html#questions">questions</a> (Q16).
+</li></ul>
+<h2 id="rules"><span class="n">7</span>Rules</h2>
+<ol>
+<li>No container calls another directly. All traffic goes over the topics above.
+</li>
+<li>Only <code>store</code> holds database credentials; the database network is internal (<a href="db.html#access">db</a>).
+</li>
+<li>Each container may produce and consume only the topics listed for it in its own document. When ACLs are enabled (Q14) they will enforce this table:
+</li></ol>
+<table><thead><tr><th>Container</th><th>Produces</th><th>Consumes</th></tr></thead><tbody>
+<tr><td>web</td><td><code>jobs.manual</code>, <code>job.control</code>, <code>store.commands</code>, <code>query.requests</code></td><td><code>job.events</code>, <code>query.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code>, <code>agent.heartbeat</code></td></tr>
+<tr><td>command-center (planned)</td><td><code>store.commands</code>, <code>job.control</code>, <code>jobs.manual</code>, <code>agent.control</code></td><td><code>agent.heartbeat</code>, <code>job.events</code>, <code>settings.changed</code>, <code>*.dlq</code>, <code>query.replies</code></td></tr>
+<tr><td>agents</td><td><code>jobs.scheduled</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>store.commands</code>, <code>lookup.requests</code></td><td><code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>job.control</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code></td></tr>
+<tr><td>store</td><td><code>query.replies</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code> (through the outbox)</td><td><code>store.commands</code>, <code>query.requests</code>, <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code></td></tr>
+<tr><td>topics (job)</td><td>creates all topics</td><td>none</td></tr>
+<tr><td>kafka-companion</td><td>none</td><td>reads any topic for display</td></tr>
+<tr><td>agents-companion (planned)</td><td>none</td><td><code>agent.heartbeat</code>, <code>job.events</code>, consumer-group metadata, <code>*.dlq</code></td></tr>
+<tr><td>db-companion (planned)</td><td>none</td><td>none (reads the database, read-only)</td></tr>
+</tbody></table>
+<h2 id="pipeline-flow"><span class="n">8</span>Pipeline flow</h2>
+<p>How a manual research request travels, end to end (target design):</p>
+<pre><code>browser --form--&gt; web --jobs.manual--&gt; agents (seed, discover, fetch)
+                                         |-- store.commands: raw_document.save --&gt; store
+                                         |-- doc.fetched --&gt; agents (extract, LLM)
+                                         |-- cohort.candidates --&gt; agents (resolve, geocode, validate, dedupe)
+                                         |       &#x27;-- lookup.requests / lookup.replies &lt;--&gt; store
+                                         &#x27;-- store.commands: upsert entity / location / cohort --&gt; store
+every stage ----job.events----&gt; store (projection) and web (SSE to the browser)
+store ----cohort.published / dictionary.changed (outbox)----&gt; web, agents</code></pre>
+<div class="pn"><span>
+&larr; <a href="data-model.html">Data model</a>
+</span><span>
+<a href="apis.html">APIs</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="event-driven-design.txt">event-driven-design.txt</a></footer>
+</main>
+</body>
+</html>

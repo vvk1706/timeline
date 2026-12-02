@@ -1,0 +1,130 @@
+===============================================================================
+ CHRONOMAP - JOB: MIGRATE
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+The one-shot job that creates and upgrades the database schema and inserts the
+starter categories, then exits.
+
+Status: planned Not built. Runs as `store migrate` once db exists (M0).
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+     Building blocks (containers)
+        building-blocks.txt
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+     Container: web
+        web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+     Container: agents-companion
+        agents-companion.txt
+     Container: store
+        store.txt
+     Container: kafka
+        kafka.txt
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+     Container: db
+        db.txt
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+   * Job: migrate
+        (this file)
+
+CONTENTS
+  1  Role
+  2  What it does
+  3  Image and deployment
+  4  Safety
+  5  Tests
+
+
+-------------------------------------------------------------------------------
+1. ROLE
+-------------------------------------------------------------------------------
+
+migrate brings the database to the schema version the current store expects,
+inserts the starter categories (D12) on first run, and exits. The store starts
+only after it completed successfully. It is the only container besides store
+that holds the database password, and it is the only one that runs DDL.
+
+  | Implementation status. Not built. There is no migrations/ directory and no
+  | cmd/store.
+
+
+-------------------------------------------------------------------------------
+2. WHAT IT DOES
+-------------------------------------------------------------------------------
+
+  1. Wait for the database (health check).
+  2. Take an advisory lock so two runs cannot overlap.
+  3. Apply the numbered SQL files in migrations/ that are not yet recorded in a
+     schema_migration table, each in a transaction. The first migration is the
+     schema in data model [data-model.txt, section 13].
+  4. On an empty database insert the starter categories (categories
+     [data-model.txt, section 7]). The dictionaries stay empty (D7).
+  5. Release the lock and exit with 0, or non-zero on any error.
+
+Migrations move forward only and are additive where possible. A column is
+removed only after a release in which nothing reads it.
+
+
+-------------------------------------------------------------------------------
+3. IMAGE AND DEPLOYMENT
+-------------------------------------------------------------------------------
+
+  - Same image as store: chronomap-store, command /app/store migrate (store
+    [store.txt, section 9]).
+  - Compose service migrate: depends_on: db: service_healthy, network dbnet,
+    secret db_password, environment
+    DB_URL=postgres://chronomap@db:5432/chronomap (target additions
+    [building-blocks.txt, section 6.1]).
+  - Kubernetes: a Job (or an init step) with the same pattern as topics
+    [topics.txt, section 4]; kubectl waits for completion before the store
+    Deployment rolls out.
+  - Network access: db access rules [db.txt, section 3].
+
+
+-------------------------------------------------------------------------------
+4. SAFETY
+-------------------------------------------------------------------------------
+
+  - It runs with the owner role, the store with store_rw; a bug in the running
+    store cannot change the schema.
+  - A failed migration leaves the transaction rolled back and the store does
+    not start.
+  - Before a destructive migration take a pg_dump (backup [db.txt, section 5]).
+
+
+-------------------------------------------------------------------------------
+5. TESTS
+-------------------------------------------------------------------------------
+
+Migrations are applied from scratch to a PostGIS test container on every
+integration run, and the result is compared with the schema file (strategy
+[quality-roadmap.txt, section 2.1]).
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

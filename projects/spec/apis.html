@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - APIs</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a class="cur" href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>APIs</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>Every interface of the system on one page: the bus API (topics and payloads), the HTTP routes of the web container as built and as planned, the query-string vocabulary, the JSON API, the SSE stream, the health endpoints and the Kafka UI.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#overview">1 Interfaces at a glance</a></li>
+<li><a href="#web-routes">2 HTTP routes of the web container</a></li>
+<li class="l2"><a href="#routes-built">2.1 Built</a></li>
+<li class="l2"><a href="#routes-planned">2.2 Planned</a></li>
+<li><a href="#query-params">3 Query string</a></li>
+<li class="l2"><a href="#query-stage1">3.1 Stage 1 (built)</a></li>
+<li class="l2"><a href="#query-target">3.2 Target vocabulary</a></li>
+<li><a href="#live">4 Live updates on the Map tab</a></li>
+<li><a href="#sse">5 Server-Sent Events</a></li>
+<li><a href="#json-api">6 JSON read API</a></li>
+<li><a href="#bus-api">7 Bus API</a></li>
+<li><a href="#health">8 Health and metrics</a></li>
+<li><a href="#headers">9 Security headers</a></li>
+</ol></nav>
+<h2 id="overview"><span class="n">1</span>Interfaces at a glance</h2>
+<table><thead><tr><th>Interface</th><th>Between</th><th>Status</th><th>Document</th></tr></thead><tbody>
+<tr><td>HTTP pages and forms</td><td>Browser and web</td><td>partly built (Map, Agents)</td><td><a href="apis.html#web-routes">routes</a></td></tr>
+<tr><td>Static assets</td><td>Browser and web</td><td>built</td><td><a href="web-ui.html#assets">web UI</a></td></tr>
+<tr><td>Query string (the query is a URL)</td><td>Browser and web</td><td>stage 1 built</td><td><a href="apis.html#query-params">below</a></td></tr>
+<tr><td>Server-Sent Events</td><td>web to Browser</td><td>planned</td><td><a href="apis.html#sse">below</a></td></tr>
+<tr><td>JSON read API</td><td>Tools and web</td><td>planned</td><td><a href="apis.html#json-api">below</a></td></tr>
+<tr><td>Bus API (Kafka topics)</td><td>All containers</td><td>topics built, no producers yet</td><td><a href="event-driven-design.html#topics">event-driven design</a></td></tr>
+<tr><td>Health</td><td>Orchestrator and web</td><td>built for web and Kafka UI</td><td><a href="apis.html#health">below</a></td></tr>
+<tr><td>Kafka UI</td><td>Browser and Kafka</td><td>built</td><td><a href="kafka-ui.html">Kafka UI</a></td></tr>
+<tr><td>Companions (database, agents)</td><td>Browser and the operated container</td><td>planned, read-only</td><td><a href="db-companion.html">db-companion</a>, <a href="agents-companion.html">agents-companion</a></td></tr>
+<tr><td>Command center</td><td>Browser and the control bus</td><td>planned</td><td><a href="command-center.html">command-center</a></td></tr>
+</tbody></table>
+<h2 id="web-routes"><span class="n">2</span>HTTP routes of the web container</h2>
+<h3 id="routes-built"><span class="n">2.1</span>Built</h3>
+<p>These routes exist in <code>internal/web/web.go</code>, run on the mock and are covered by tests. Only GET and POST are used. Pages send <code>Cache-Control: no-store</code>.</p>
+<table><thead><tr><th>Method and path</th><th>Purpose</th><th>Parameters</th></tr></thead><tbody>
+<tr><td><code>GET /</code></td><td>Redirect (303) to <code>/map</code>.</td><td>none</td></tr>
+<tr><td><code>GET /map</code></td><td>Map tab: map, query panel, results, selected card.</td><td>The <a href="apis.html#query-params">query string</a> and <code>sel</code> (cohort id).</td></tr>
+<tr><td><code>GET /agents</code></td><td>Agents tab: map with published cohorts (solid) and pending candidates (dashed), dialog with the AI agent, review list.</td><td><code>from</code>, <code>to</code> narrow the map (years only); <code>sel</code> selects a candidate; <code>notice</code> shows a message after "Approve all".</td></tr>
+<tr><td><code>POST /agents/chat</code></td><td>Send a message to the agent. 303 to <code>/agents#chat-end</code>.</td><td>form: <code>text</code>. The mock caps it at 500 characters and the body at 8 KB as transport safeguards; the data model has no limit on descriptions (D22).</td></tr>
+<tr><td><code>POST /agents/review</code></td><td>Approve or reject. 303 to <code>/agents#review</code>.</td><td>form: <code>action</code> = <code>approve</code>, <code>reject</code> or <code>approve_all</code>; <code>id</code> for the first two; <code>min</code> (0.5 to 0.9) for <code>approve_all</code>.</td></tr>
+<tr><td><code>GET /healthz</code></td><td>Liveness: plain text <code>ok</code>.</td><td>none</td></tr>
+<tr><td><code>GET /static/*</code></td><td>Embedded assets: <code>style.css</code>, <code>app.js</code>, <code>map.js</code>, <code>gauge.js</code>.</td><td>none</td></tr>
+</tbody></table>
+<p>Errors: a body that cannot be parsed or an unknown action gives 400; a wrong method gives 405.</p>
+<h3 id="routes-planned"><span class="n">2.2</span>Planned</h3>
+<p>From the original design, still the target (<a href="web.html#roadmap">web</a> lists the order):</p>
+<table><thead><tr><th>Path</th><th>Purpose</th></tr></thead><tbody>
+<tr><td><code>GET /map.svg</code></td><td>Only the SVG map, same query string.</td></tr>
+<tr><td><code>GET /cohort/{id}</code>, <code>/entity/{id}</code>, <code>/location/{id}</code></td><td>Detail pages.</td></tr>
+<tr><td><code>GET /entities</code>, <code>/locations</code>, <code>/search</code></td><td>Dictionary browsers and search.</td></tr>
+<tr><td><code>GET /views/{slug}</code></td><td>Saved view.</td></tr>
+<tr><td><code>GET /about</code></td><td>Method, sources, licences, coverage.</td></tr>
+<tr><td><code>GET /categories</code>, <code>/admin/categories</code> and <code>POST</code> actions</td><td>List and edit categories.</td></tr>
+<tr><td><code>GET /connections</code>, <code>/connection/{id}</code>, <code>/admin/connection-categories</code></td><td>Connection browser, detail page with the full description and effect, and the category editor (target, not fixed).</td></tr>
+<tr><td><code>GET /agents/jobs/{id}</code>, <code>POST /agents/jobs</code>, <code>POST /agents/jobs/{id}/pause|resume|cancel</code>, <code>POST .../results/{rid}/approve|reject|edit|pick</code></td><td>The Agent Console job pages.</td></tr>
+<tr><td><code>GET /admin/review</code>, <code>/admin/dictionary/merge</code></td><td>Review queue and merge.</td></tr>
+</tbody></table>
+<h2 id="query-params"><span class="n">3</span>Query string</h2>
+<p>The query lives in the URL, so every view can be bookmarked and shared. Values inside one field are OR; different fields are AND.</p>
+<h3 id="query-stage1"><span class="n">3.1</span>Stage 1 (built)</h3>
+<table><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>f=1</code></td><td>The form was submitted. Without it every category counts as selected. With it, only the listed <code>cat</code> values are selected (none means no category).</td></tr>
+<tr><td><code>cat=&lt;slug&gt;</code></td><td>Repeated: selected category slugs.</td></tr>
+<tr><td><code>ent=&lt;name&gt;</code></td><td>Repeated: selected entity names. None selected means all entities.</td></tr>
+<tr><td><code>loc=&lt;name&gt;</code></td><td>Repeated: selected place names (the cohort's place). None selected means all locations. Today the value is the place name; in the target vocabulary it becomes a dictionary id (below).</td></tr>
+<tr><td><code>from=&lt;year&gt;</code>, <code>to=&lt;year&gt;</code></td><td>Year range, negative is BCE. Either may be empty (no limit).</td></tr>
+<tr><td><code>q=&lt;text&gt;</code></td><td>Free text over title, entity, place and summary. Case-insensitive; "e with diaeresis" equals "e"; all words must match.</td></tr>
+<tr><td><code>cs=&lt;text&gt;</code>, <code>es=&lt;text&gt;</code>, <code>ls=&lt;text&gt;</code></td><td>Search text of the category, entity and location lists. They narrow the lists only, never the map.</td></tr>
+<tr><td><code>sel=&lt;id&gt;</code></td><td>The selected cohort or candidate. Not part of the query itself.</td></tr>
+</tbody></table>
+<p>Facet counts for each list ignore that list's own filter, so the other values keep meaningful numbers.</p>
+<h3 id="query-target"><span class="n">3.2</span>Target vocabulary</h3>
+<table><thead><tr><th>Parameter</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>decade=&lt;bucket start&gt;</code></td><td>One time bucket instead of a range.</td></tr>
+<tr><td><code>entity=&lt;id&gt;[+pred+succ+parts]</code>, <code>loc=&lt;id&gt;[+children]</code></td><td>Dictionary filters with "include related". <code>loc</code> then takes ids instead of the place names of stage 1.</td></tr>
+<tr><td><code>not.&lt;field&gt;=...</code></td><td>Exclusion.</td></tr>
+<tr><td><code>minsig</code>, <code>minconf</code></td><td>Quality thresholds.</td></tr>
+<tr><td><code>job=&lt;id&gt;</code></td><td>Only the results of one agent run.</td></tr>
+<tr><td><code>bbox</code>, <code>near</code></td><td>Geography.</td></tr>
+<tr><td><code>a.*</code>, <code>b.*</code></td><td>Compare two filter sets.</td></tr>
+<tr><td><code>dim=1</code>, <code>scale=year</code>, <code>play=1</code></td><td>Presentation modes.</td></tr>
+<tr><td><code>linked=&lt;cohort id&gt;[+depth]</code>, <code>conn=&lt;category slug&gt;</code></td><td>Connections: cohorts connected to a cohort, to a depth, and the connection category (target, not fixed, Q21).</td></tr>
+</tbody></table>
+<h2 id="live"><span class="n">4</span>Live updates on the Map tab</h2>
+<p>With scripts on, <code>map.js</code> turns the form, marker clicks and result rows into in-place updates. It requests the same URL with the header <code>X-Requested-With: fetch</code>, parses the returned page and swaps the map column, the results list, the chips and the facet counts. The server needs no special endpoint: the page is the API. On any failure the script falls back to a normal page load. The URL is updated with <code>history.pushState</code>; the Back button reloads the page.</p>
+<h2 id="sse"><span class="n">5</span>Server-Sent Events</h2>
+<p>Planned: <code>GET /agents/jobs/{id}/events</code> returns <code>text/event-stream</code> with HTML fragments, driven by <code>job.events</code> messages. Without scripts the job page uses <code>&lt;meta http-equiv="refresh"&gt;</code>. A reverse proxy in front must disable response buffering (<code>X-Accel-Buffering: no</code>) and allow read timeouts above 60 s.</p>
+<h2 id="json-api"><span class="n">6</span>JSON read API</h2>
+<p>Planned, read-only, for tooling and tests. All accept the query string above.</p>
+<table><thead><tr><th>Endpoint</th><th>Returns</th></tr></thead><tbody>
+<tr><td><code>GET /api/v1/cohorts?...&amp;limit=&amp;cursor=</code> and <code>/api/v1/cohorts/{id}</code></td><td>Cohorts.</td></tr>
+<tr><td><code>GET /api/v1/decades/{decade}/cohorts</code></td><td>Cohorts of one bucket.</td></tr>
+<tr><td><code>GET /api/v1/entities</code>, <code>/entities/{id}</code>, <code>/locations</code>, <code>/locations/{id}</code></td><td>Dictionary rows.</td></tr>
+<tr><td><code>GET /api/v1/facets</code></td><td>Facet counts for the current selection.</td></tr>
+<tr><td><code>GET /api/v1/coverage</code></td><td>Cohorts per time bucket (feeds the gauge density strip).</td></tr>
+<tr><td><code>GET /api/v1/categories</code></td><td>Active categories.</td></tr>
+<tr><td><code>GET /api/v1/connections?cohort=&amp;category=&amp;direction=</code>, <code>/connections/{id}</code>, <code>/connection-categories</code></td><td>Connections and their categories (target).</td></tr>
+</tbody></table>
+<h2 id="bus-api"><span class="n">7</span>Bus API</h2>
+<p>The contract between containers is the topic catalogue and envelope in <a href="event-driven-design.html#topics">event-driven design</a>. Payload structs are Go types in <code>internal/bus</code> (not yet written). This table lists the planned message types; names follow <code>&lt;noun&gt;.&lt;verb&gt;.v&lt;N&gt;</code>.</p>
+<table><thead><tr><th>Type</th><th>Topic</th><th>Payload (summary)</th></tr></thead><tbody>
+<tr><td><code>job.requested.v1</code></td><td><code>jobs.manual</code>, <code>jobs.scheduled</code></td><td>job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run).</td></tr>
+<tr><td><code>job.control.v1</code></td><td><code>job.control</code></td><td>action = pause, resume, cancel.</td></tr>
+<tr><td><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code></td><td><code>job.events</code></td><td>step, message, counters, result rows.</td></tr>
+<tr><td><code>doc.fetched.v1</code></td><td><code>doc.fetched</code></td><td>raw_document_id, url, section number, text.</td></tr>
+<tr><td><code>cohort.candidate.v1</code></td><td><code>cohort.candidates</code></td><td>extractor JSON: entity name, what, category slug, place name, when, quote.</td></tr>
+<tr><td><code>raw_document.save.v1</code>, <code>entity.upsert.v1</code>, <code>location.upsert.v1</code>, <code>cohort.upsert.v1</code>, <code>review.decide.v1</code>, <code>category.edit.v1</code></td><td><code>store.commands</code></td><td>the data to write.</td></tr>
+<tr><td><code>connection.upsert.v1</code>, <code>connection.category.edit.v1</code> (planned)</td><td><code>store.commands</code></td><td>a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list.</td></tr>
+<tr><td><code>setting.set.v1</code>, <code>agent.control.v1</code> (planned)</td><td><code>store.commands</code>, <code>agent.control</code></td><td>an operator command from the <a href="command-center.html#settings">command-center</a>.</td></tr>
+<tr><td><code>query.run.v1</code></td><td><code>query.requests</code></td><td>query AST, paging, reply_to.</td></tr>
+<tr><td><code>query.reply.v1</code></td><td><code>query.replies</code></td><td>part = map, coverage, facets or list; page; items.</td></tr>
+<tr><td><code>lookup.run.v1</code> / <code>lookup.reply.v1</code></td><td><code>lookup.*</code></td><td>dictionary or authority lookup.</td></tr>
+<tr><td><code>cohort.published.v1</code>, <code>dictionary.changed.v1</code></td><td>events</td><td>the changed row and its version.</td></tr>
+<tr><td><code>connection.changed.v1</code> (planned)</td><td>event</td><td>a connection was created, reviewed or changed (target: a variant of <code>cohort.published</code>).</td></tr>
+<tr><td><code>agent.heartbeat.v1</code></td><td><code>agent.heartbeat</code></td><td>agent id, type, current job, stats.</td></tr>
+</tbody></table>
+<p>The extractor payload (what an agent publishes on <code>cohort.candidates</code>) is, per candidate:</p>
+<pre><code>{
+  &quot;entity&quot;:   {&quot;name&quot;: &quot;Leonardo da Vinci&quot;, &quot;kind&quot;: &quot;person&quot;, &quot;wikidata&quot;: &quot;Q762&quot;},
+  &quot;what&quot;:     &quot;the statement, no length limit (D22)&quot;,
+  &quot;category&quot;: &quot;art&quot;,
+  &quot;place&quot;:    {&quot;name&quot;: &quot;Milan&quot;, &quot;lat&quot;: null, &quot;lon&quot;: null},
+  &quot;when&quot;:     {&quot;year_from&quot;: 1495, &quot;year_to&quot;: 1498, &quot;month_from&quot;: null, &quot;day_from&quot;: null,
+               &quot;month_to&quot;: null, &quot;day_to&quot;: null, &quot;calendar&quot;: &quot;julian | gregorian | null&quot;,
+               &quot;precision&quot;: &quot;year&quot;, &quot;as_written&quot;: &quot;c. 1495-1498&quot;},
+  &quot;quote&quot;:    &quot;exact supporting sentence from the source&quot;
+}</code></pre>
+<p>The LLM produces names, never ids. Ids are added by the <a href="agents.html#resolver">Resolver</a>.</p>
+<h2 id="health"><span class="n">8</span>Health and metrics</h2>
+<table><thead><tr><th>Container</th><th>Endpoint</th><th>Meaning</th></tr></thead><tbody>
+<tr><td>web</td><td><code>GET /healthz</code> returns <code>ok</code>. The binary also answers <code>web -healthcheck</code> (exit code 0 or 1) because the image has no shell or curl.</td><td>Built.</td></tr>
+<tr><td>kafka-companion</td><td><code>GET /actuator/health</code></td><td>Built.</td></tr>
+<tr><td>kafka</td><td><code>kafka-broker-api-versions.sh --bootstrap-server localhost:9092</code></td><td>Used as the Docker healthcheck and Kubernetes probes.</td></tr>
+<tr><td>store, agents</td><td><code>/healthz</code> on an internal port, <code>/metrics</code> in Prometheus text format</td><td>Planned.</td></tr>
+<tr><td>web (planned)</td><td><code>/healthz</code> also reports Kafka reachability and the age of the last query reply; <code>/metrics</code></td><td>Planned.</td></tr>
+</tbody></table>
+<h2 id="headers"><span class="n">9</span>Security headers</h2>
+<p>Every response from web carries:</p>
+<table><thead><tr><th>Header</th><th>Value</th></tr></thead><tbody>
+<tr><td>Content-Security-Policy</td><td><code>default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'</code></td></tr>
+<tr><td>X-Content-Type-Options</td><td><code>nosniff</code></td></tr>
+<tr><td>Referrer-Policy</td><td><code>same-origin</code></td></tr>
+</tbody></table>
+<p>No inline script and no third-party host is allowed. The favicon is a data URI so the browser does not ask for <code>/favicon.ico</code>. POST bodies are limited to 8 KB.</p>
+<div class="pn"><span>
+&larr; <a href="event-driven-design.html">Event-driven design</a>
+</span><span>
+<a href="building-blocks.html">Building blocks (containers)</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="apis.txt">apis.txt</a></footer>
+</main>
+</body>
+</html>

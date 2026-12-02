@@ -1,13 +1,19 @@
 DAY 03 REPORT - 2026-12-02
 Project: timeline
-Release: uncommitted work on top of 6abf94d (v0.3.03)
+Release: day-03 work is in 7dfa440 (v0.3.04); the evening work (items 9-12) is
+         uncommitted on top of it
 
 SUMMARY
 Pulled origin/main (day-02 work), then reorganised the repository (deployments/,
 kafka/ images, Dockerfile placement), deployed the whole application to Docker
 Compose and Kubernetes, and made the map interactive with JavaScript: zoom and
 pan, in-place query updates, marker/row hover link, and a two-thumb time gauge
-that is synchronised with the Years boxes.
+that is synchronised with the Years boxes. In the evening: gauge and Agents-tab
+layout changes, a Locations query list on the Map tab, and a rewrite of the
+specification into a set of 19 linked documents with five new decisions
+(D22-D26: no description limits, read-only companions, command-center,
+connections, connection builder agent). Specification only for the last part:
+no architecture or technology choices were made.
 
 ACTIVITIES
 
@@ -104,27 +110,87 @@ ACTIVITIES
      horizontal scroll. No page errors. The scripts were ad hoc in /tmp and
      were deleted; they are not in the repository.
 
+9. Header gauge and Agents tab (gauge.js, style.css, agents.html)
+   - The gauge is now the first, full-width row of the header (above the title
+     and tabs). The Years box is the first fieldset of the Map side panel.
+   - The Agents tab got its own Years form (from / to) under the map, so the
+     gauge is built there too. Releasing a thumb or committing a box reloads
+     /agents with the new years (no in-place query on that tab); the Show
+     button is hidden when scripts run (.timefilter.live).
+   - With scripts running, the Map tab's "Show me" button is hidden as well
+     (.js .actions); the query already updates in place.
+
+10. Locations list (model.go, web.go, map.html)
+    - New query list "Locations" on the Map tab, like Categories and Entities:
+      checkbox per place name (57 names in the mock), counts that ignore their
+      own list, a search box, bulk select links, and a chip "locations: ...".
+      Query params: loc (repeated) and ls (list search).
+    - Model: Query.Locs, Query.LocSearch, SkipLocs, LocSelected; Match, Encode
+      and Active know about them. Web: a shared nameList helper builds the
+      Entities and Locations lists. map.js / app.js needed no change (they
+      handle every fieldset.qlist generically).
+    - New tests in model_test.go and web_test.go (filtering, counts, search,
+      chips, round trip of the URL).
+
+11. Specification v0.4 (draft): projects/src, projects/build.py
+    - The single specification became a constellation: a hub (specifications)
+      and 18 linked documents (6 general, 12 containers), generated as .txt
+      and .html from the sources in projects/src/*.md by
+      "python3 projects/build.py" (Python 3 only; fails on a broken link or
+      anchor). Never edit projects/specifications.* or projects/spec/*.
+    - Changes for this request (specification only, nothing built):
+      D22 no limits on description fields (cohort summary, dictionary and
+      category descriptions, connection text, quotes, notes; the 1 MB bus limit
+      and the mock's chat/body limits stay as transport safeguards).
+      D23 db-companion and agents-companion: read-only like the Kafka UI,
+      enforced by role, network and rights.
+      D24 command-center container: the control plane; replaces the "Command
+      Center page" of D9.
+      D25 connections: link two cohorts one-way (forward) or two-way (both,
+      stored once); category from an editable connection_category list;
+      description and effect are free text, optional effect_reverse.
+      D26 connection builder agent proposes candidates, a person reviews them,
+      nothing is published automatically.
+    - New documents: command-center, db-companion, agents-companion. Edited:
+      schema.sql (connection tables), data-model, agents, apis, event-driven-
+      design (planned topics settings.changed and agent.control), building-
+      blocks (proposed ports 8087 / 8082 / 8083), principles-goals (G14, G15,
+      P12, P13), quality-roadmap (M7-M9, Q19-Q24, three risks), db, kafka-ui,
+      store, web, web-ui and the hub.
+    - Build result: 19 documents, 747 KB, links OK. Every href and anchor of
+      the generated HTML exists on disk.
+
+12. Tests and deployment (evening)
+    - go vet and go test -race -count=1 pass (mapsvg, model, web: 32 web and 13
+      model test functions).
+    - Docker (timeline-web) and Kubernetes (kind cluster mk, context kind-mk,
+      namespace timeline) were both rebuilt and restarted with the latest web
+      image; web healthy in both.
+
 CURRENT STATE
    - Docker: timeline-web healthy (http://127.0.0.1:8086), kafka healthy,
      Kafka UI http://127.0.0.1:8081.
-   - k8s (orbstack, namespace timeline): kafka-0, kafka-companion, web
-     (web-6cffb7869c-7lrdp) 1/1 Running; "make web" / "make ui" in
-     deployments/k8s forward to 8086 / 8081 (stop the Docker stack first, the
-     ports are shared).
-   - Nothing committed. Renamed (staged): docker/ and k8s/ -> deployments/,
-     Dockerfile.web -> cmd/web/Dockerfile. Modified: internal/mapsvg,
-     internal/web (web.go, web_test.go, style.css, layout.html). New:
-     internal/web/static/map.js, internal/web/static/gauge.js, kafka/Dockerfile,
-     kafka/Makefile, kafka/companion/, reports/day-03-report.txt.
+   - k8s (kind-mk, namespace timeline): kafka-0, kafka-companion, web 1/1
+     Running; "make web" / "make ui" in deployments/k8s forward to 8086 /
+     8081 (stop the Docker stack first, the ports are shared). The Makefile
+     defaults to context orbstack, which does not exist on this machine: pass
+     CONTEXT=kind-mk.
+   - Git: branch main, HEAD 7dfa440 (v0.3.04). Uncommitted: internal/model,
+     internal/web (web.go, web_test.go, map.html, agents.html, gauge.js,
+     style.css), projects/ (build.py, src/, spec/, specifications.*) and this
+     report. Nothing has been pushed.
 
 OPEN POINTS
-   - Script budget: spec 13 R2 d sets 3 KB for app.js (2.4 KB, test enforces
-     it). map.js is 8.8 KB and gauge.js is 4.5 KB, so the spec needs an update
+   - Script budget: the old spec set 3 KB for app.js (2.4 KB, test enforces
+     it). map.js is 8.8 KB and gauge.js is 4.9 KB, so the spec needs an update
      or the scripts need trimming/minifying.
-   - Spec 10 asks for a timeline gauge; this one only drives the from/to
-     filter. No histogram of cohorts per period, no play/animation.
-   - Gauge sits in the header on the Map tab only; on the Agents tab there are no
-     Years boxes, so no gauge.
+   - The gauge only drives the from/to filter. No histogram of cohorts per
+     period, no play/animation.
+   - Specification: the technology and architecture of command-center, the
+     companions and connections are deliberately open (Q19-Q24). Ports 8087,
+     8082 and 8083 are proposed, not reserved. Nothing of D22-D26 is built.
+   - The Locations list uses place names from the mock (57); it is a free-text
+     filter on the place, not a gazetteer.
    - Browser back button: popstate handler reloads the page; the URL change was
      seen, the reload itself was not asserted in the Chrome run.
    - Touch and trackpad pinch on the map and touch dragging of the gauge thumbs
@@ -132,8 +198,9 @@ OPEN POINTS
    - The Chrome check scripts are not in the repository (no browser test in CI).
    - The kafka and kafka-companion images are built locally and tagged 0.1; no
      registry, so a remote cluster would need them pushed first.
-   - Kubernetes was deployed once with "make up" on orbstack; the day-02 notes
-     about the kind-mk context no longer apply.
+   - Kubernetes: the morning deploy used orbstack; this machine has the kind
+     cluster mk (context kind-mk), so images must be loaded with "kind load
+     docker-image ... --name mk" and the Makefile run with CONTEXT=kind-mk.
    - Carried over from day 02: entities are free-text names, agent chat topics
      are English only, state is in memory, 1366x768 side panel scrolls ~95 px.
    - After code changes: "make image" and "kubectl --context orbstack -n

@@ -1,0 +1,215 @@
+===============================================================================
+ CHRONOMAP - CONTAINER: AGENTS-COMPANION
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+The operator's read-only view of the agents, the counterpart of the Kafka
+companion. What each agent is doing, how much it costs, where it fails. It
+observes only and cannot change an agent.
+
+Status: planned Not built. A read-only window on the agents for the operator
+(D23). Observation channel and technology are decided later (Q23).
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+     Building blocks (containers)
+        building-blocks.txt
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+     Container: web
+        web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+   * Container: agents-companion
+        (this file)
+     Container: store
+        store.txt
+     Container: kafka
+        kafka.txt
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+     Container: db
+        db.txt
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+     Job: migrate
+        migrate.txt
+
+CONTENTS
+  1  Role
+  2  What it shows
+  3  Read-only guarantee
+  4  Observation channel
+  5  Deployment (proposed)
+  6  Open decisions
+
+
+-------------------------------------------------------------------------------
+1. ROLE
+-------------------------------------------------------------------------------
+
+agents [agents.txt] run unattended, have no inbound port and no database. The
+agents-companion shows what they are doing, so the operator does not have to
+read container logs. It is an operator tool, not part of the product, like the
+Kafka UI [kafka-ui.txt] and the db-companion [db-companion.txt]. Acting on what
+it shows is the job of the command-center [command-center.txt].
+
+  | Implementation status. Not built; neither are the agents [agents.txt].
+
+
+-------------------------------------------------------------------------------
+2. WHAT IT SHOWS
+-------------------------------------------------------------------------------
+
+  +---------------------+------------------------+----------------------------+
+  | View                | Content                | Natural source             |
+  +=====================+========================+============================+
+  | Instances           | Each agent instance:   | agent.heartbeat            |
+  |                     | type, version, start   |                            |
+  |                     | time, last heartbeat,  |                            |
+  |                     | current job,           |                            |
+  |                     | concurrency, settings  |                            |
+  |                     | version. "No agent     |                            |
+  |                     | online" when stale.    |                            |
+  +---------------------+------------------------+----------------------------+
+  | Pipeline            | Stages (flow           | consumer-group lag,        |
+  |                     | [agents.txt, section   | *.retry.*, *.dlq           |
+  |                     | 2]) with throughput,   |                            |
+  |                     | consumer lag and       |                            |
+  |                     | failures per stage;    |                            |
+  |                     | retry and dead-letter  |                            |
+  |                     | counts.                |                            |
+  +---------------------+------------------------+----------------------------+
+  | Jobs in flight      | What each agent works  | job.events                 |
+  |                     | on, step, elapsed      |                            |
+  |                     | time, progress.        |                            |
+  +---------------------+------------------------+----------------------------+
+  | Cost                | LLM tokens and         | heartbeat statistics,      |
+  |                     | requests per day, per  | extraction_run             |
+  |                     | job, per model; budget |                            |
+  |                     | left; requests per     |                            |
+  |                     | host.                  |                            |
+  +---------------------+------------------------+----------------------------+
+  | Quality             | Per run: items found,  | job.events result          |
+  |                     | discarded by the quote | summaries                  |
+  |                     | and year guards,       |                            |
+  |                     | resolver ambiguities,  |                            |
+  |                     | candidates per         |                            |
+  |                     | outcome.               |                            |
+  +---------------------+------------------------+----------------------------+
+  | Connection builder  | Pairs considered,      | job.events                 |
+  |                     | candidates produced,   |                            |
+  |                     | accepted and rejected  |                            |
+  |                     | in review, evidence    |                            |
+  |                     | kinds used (connection |                            |
+  |                     | builder [agents.txt,   |                            |
+  |                     | section 3.9]).         |                            |
+  +---------------------+------------------------+----------------------------+
+  | Errors              | Recent warnings and    | job.events, heartbeat      |
+  |                     | errors with the job    |                            |
+  |                     | and message id; the    |                            |
+  |                     | last prompt version    |                            |
+  |                     | and model.             |                            |
+  +---------------------+------------------------+----------------------------+
+  | Log tail (optional) | Recent structured log  | log stream (open)          |
+  |                     | lines per instance.    |                            |
+  +---------------------+------------------------+----------------------------+
+
+
+-------------------------------------------------------------------------------
+3. READ-ONLY GUARANTEE
+-------------------------------------------------------------------------------
+
+D23. The companion must be unable to influence an agent:
+
+  - It consumes the topics above and produces nothing. When Kafka ACLs exist
+    (Q14) its principal has read rights only.
+  - It has no route to the database, no route to the internet and no access to
+    the LLM key.
+  - If an introspection endpoint on the agents is chosen, that endpoint is
+    read-only by construction (GET, no side effects) and answers only on the
+    internal network.
+  - It cannot pause, cancel, reconfigure or kill anything. Those actions exist
+    only in the command-center [command-center.txt, section 3].
+
+
+-------------------------------------------------------------------------------
+4. OBSERVATION CHANNEL
+-------------------------------------------------------------------------------
+
+Open (Q23). The options, none chosen:
+
+  +------------------+----------------------+---------------+-----------------+
+  | Option           | How                  | Advantage     | Cost            |
+  +==================+======================+===============+=================+
+  | A. Bus only      | Derive every view    | No new        | Detail is       |
+  |                  | from topics          | interface on  | limited to what |
+  |                  | (agent.heartbeat,    | the agents;   | agents publish; |
+  |                  | job.events,          | fits P1.      | needs heartbeat |
+  |                  | consumer-group       |               | to carry        |
+  |                  | metadata, dead       |               | statistics.     |
+  |                  | letters).            |               |                 |
+  +------------------+----------------------+---------------+-----------------+
+  | B. Introspection | Each agent serves a  | Rich,         | A second        |
+  | endpoint         | read-only status and | immediate     | integration     |
+  |                  | metrics interface on | state,        | path beside     |
+  |                  | the internal         | including     | Kafka, which P1 |
+  |                  | network.             | in-memory     | only allows for |
+  |                  |                      | counters.     | health and      |
+  |                  |                      |               | metrics (APIs   |
+  |                  |                      |               | [apis.txt,      |
+  |                  |                      |               | section 8]).    |
+  +------------------+----------------------+---------------+-----------------+
+  | C. Both          | Bus for history and  | Best view.    | Both costs.     |
+  |                  | lag, endpoint for    |               |                 |
+  |                  | live detail.         |               |                 |
+  +------------------+----------------------+---------------+-----------------+
+
+The recommendation to test first is A with an enriched heartbeat, because it
+needs no change to P1. Logs are a separate, optional channel.
+
+
+-------------------------------------------------------------------------------
+5. DEPLOYMENT (PROPOSED)
+-------------------------------------------------------------------------------
+
+  - Image: decided with the technology.
+  - Networks: busnet and uinet. Not on dbnet, not on internet.
+  - Host port 8083, loopback only; Kubernetes NodePort 31083; label
+    timeline/bus-client=true for the NetworkPolicy. Proposed, not reserved.
+  - Environment: KAFKA_BROKERS, HTTP_ADDR; no secrets.
+  - Same hardening as the other containers (building blocks
+    [building-blocks.txt, section 5]).
+
+
+-------------------------------------------------------------------------------
+6. OPEN DECISIONS
+-------------------------------------------------------------------------------
+
+Q23 in quality and roadmap [quality-roadmap.txt, section 5]: the observation
+channel (A, B or C), what the heartbeat must carry, whether logs are shown,
+whether history is kept (a small store of its own, or only what Kafka still
+retains), and whether it is merged with the Kafka UI as one operator page.
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

@@ -1,0 +1,75 @@
+# TARGET services not built yet (db, migrate, store, agents). Add them to deployments/docker/docker-compose.yml
+# when the containers exist. web, kafka, topics and kafka-companion are already in that file.
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_DB: chronomap
+      POSTGRES_USER: chronomap
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U chronomap"]
+      interval: 5s
+      retries: 10
+    networks: [dbnet]                      # reachable only from store and migrate
+    secrets: [db_password]
+    restart: unless-stopped
+
+  migrate:                                 # one-shot: migrations + starter categories
+    build: { context: ., dockerfile: cmd/store/Dockerfile }
+    command: ["/app/store", "migrate"]
+    environment:
+      DB_URL: postgres://chronomap@db:5432/chronomap
+    depends_on:
+      db: { condition: service_healthy }
+    networks: [dbnet]
+    secrets: [db_password]
+
+  store:                                   # the ONLY container with a database connection
+    build: { context: ., dockerfile: cmd/store/Dockerfile }
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      DB_URL: postgres://store_rw@db:5432/chronomap
+      OUTBOX_POLL_INTERVAL: 200ms
+      PROCESSED_RETENTION: 168h
+    depends_on:
+      topics:  { condition: service_completed_successfully }
+      migrate: { condition: service_completed_successfully }
+    networks: [busnet, dbnet]
+    secrets: [db_password]
+    restart: unless-stopped
+
+  agents:
+    build: { context: ., dockerfile: cmd/agents/Dockerfile }
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      AGENT_CONCURRENCY: "4"
+      SCHEDULER: "off"                     # data grows only from manual jobs until switched on
+      LLM_PROVIDER: openai-compatible      # D9: configuration, not code
+      LLM_BASE_URL: ${LLM_BASE_URL}
+      LLM_MODEL: ${LLM_MODEL}
+      LLM_API_KEY_FILE: /run/secrets/llm_key
+      MAX_TOKENS_PER_DAY: "2000000"
+      ALLOWED_DOMAINS: "wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org"
+      CONTACT_EMAIL: you@example.org
+    depends_on:
+      store: { condition: service_started }
+    networks: [busnet, internet]           # outbound internet for crawling and the LLM API
+    secrets: [llm_key]
+    restart: unless-stopped
+
+networks:
+  busnet:   { internal: true }             # web, agents, store, kafka
+  dbnet:    { internal: true }             # store, db, migrate only
+  internet: {}                             # agents only
+
+volumes:
+  pgdata:
+  kafkadata:
+
+secrets:
+  db_password: { file: ./secrets/db_password }
+  llm_key:     { file: ./secrets/llm_key }
+

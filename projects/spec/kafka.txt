@@ -1,0 +1,284 @@
+===============================================================================
+ CHRONOMAP - CONTAINER: KAFKA
+ Project specification, version 0.4 (draft), 2026-12-02
+===============================================================================
+
+The message broker: one Apache Kafka node in KRaft mode, the durable log of all
+commands and events. Image, listeners, limits, retention, the differences
+between Compose and Kubernetes, the topic script and the build Makefile.
+
+Status: built Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker
+Compose and Kubernetes. No container uses it yet.
+
+THE SPECIFICATION SET (* = this file)
+  Hub:
+     Chronomap specification (hub)
+        ../specifications.txt
+  General part:
+     Principles, goals and decisions
+        principles-goals.txt
+     Data model
+        data-model.txt
+     Event-driven design
+        event-driven-design.txt
+     APIs
+        apis.txt
+     Building blocks (containers)
+        building-blocks.txt
+     Quality, roadmap and risks
+        quality-roadmap.txt
+  Containers:
+     Container: web
+        web.txt
+     Web UI (pages, map, query panel, gauge, scripts)
+        web-ui.txt
+     Container: command-center
+        command-center.txt
+     Container: agents
+        agents.txt
+     Container: agents-companion
+        agents-companion.txt
+     Container: store
+        store.txt
+   * Container: kafka
+        (this file)
+     Container: kafka-companion (Kafka UI)
+        kafka-ui.txt
+     Container: db
+        db.txt
+     Container: db-companion
+        db-companion.txt
+     Job: topics
+        topics.txt
+     Job: migrate
+        migrate.txt
+
+CONTENTS
+  1  Role
+  2  Image
+  3  Listeners
+  4  Configuration per deployment
+  5  Data and reset
+  6  Topic script
+  7  Build
+  8  Debug access
+  9  Risks and open points
+
+
+-------------------------------------------------------------------------------
+1. ROLE
+-------------------------------------------------------------------------------
+
+kafka is the only integration path between containers (G12, event-driven design
+[event-driven-design.txt, section 1]). One container acts as broker and
+controller (KRaft, no ZooKeeper). It keeps the log of all commands and events;
+the log can rebuild projections if the database is rebuilt (reliability
+[event-driven-design.txt, section 6]).
+
+Q13 (open): Apache Kafka as built, or Redpanda (lighter, same API). Default:
+Apache Kafka.
+
+
+-------------------------------------------------------------------------------
+2. IMAGE
+-------------------------------------------------------------------------------
+
+D14. kafka/Dockerfile builds timeline-kafka:0.1 from
+apache/kafka:${KAFKA_VERSION} (default 3.8.0). It adds only an ENV block with
+the settings that are the same in every deployment. Size 382 MB. The topics job
+reuses this image (topics [topics.txt]).
+
+  +---------------------------+---------------------------+-------------------+
+  | Variable                  | Value                     | Meaning           |
+  +===========================+===========================+===================+
+  | KAFKA_NODE_ID             | 1                         | Node id.          |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_PROCESS_ROLES       | broker,controller         | One node does     |
+  |                           |                           | both.             |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_LISTENERS           | INTERNAL://:9092,CONTROLL | Three listeners.  |
+  |                           | ER://:9093,EXTERNAL://:90 |                   |
+  |                           | 94                        |                   |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_LISTENER_SECURITY_P | all PLAINTEXT             | No TLS or SASL    |
+  | ROTOCOL_MAP               |                           | yet (Q14).        |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_INTER_BROKER_LISTEN | INTERNAL                  |                   |
+  | ER_NAME                   |                           |                   |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_CONTROLLER_LISTENER | CONTROLLER                |                   |
+  | _NAMES                    |                           |                   |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_LOG_DIRS            | /var/lib/kafka/data       | The volume mount. |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_OFFSETS_TOPIC_REPLI | 1                         | Single broker.    |
+  | CATION_FACTOR, KAFKA_TRAN |                           |                   |
+  | SACTION_STATE_LOG_REPLICA |                           |                   |
+  | TION_FACTOR, KAFKA_TRANSA |                           |                   |
+  | CTION_STATE_LOG_MIN_ISR   |                           |                   |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_GROUP_INITIAL_REBAL | 0                         | Fast start of     |
+  | ANCE_DELAY_MS             |                           | consumer groups.  |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_MESSAGE_MAX_BYTES,  | 1048576                   | 1 MB messages.    |
+  | KAFKA_REPLICA_FETCH_MAX_B |                           |                   |
+  | YTES                      |                           |                   |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_LOG_RETENTION_HOURS | 720                       | 30 days (Q16).    |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_AUTO_CREATE_TOPICS_ | false                     | Topics exist only |
+  | ENABLE                    |                           | through the       |
+  |                           |                           | script.           |
+  +---------------------------+---------------------------+-------------------+
+  | KAFKA_NUM_PARTITIONS      | 6                         | Default           |
+  |                           |                           | partitions.       |
+  +---------------------------+---------------------------+-------------------+
+
+
+-------------------------------------------------------------------------------
+3. LISTENERS
+-------------------------------------------------------------------------------
+
+  +------------+------+--------------------------+----------------------------+
+  | Listener   | Port | Used by                  | Published                  |
+  +============+======+==========================+============================+
+  | INTERNAL   | 9092 | every container, as      | no (Compose: only on       |
+  |            |      | kafka:9092               | busnet; Kubernetes:        |
+  |            |      |                          | headless Service)          |
+  +------------+------+--------------------------+----------------------------+
+  | CONTROLLER | 9093 | the node itself          | no                         |
+  +------------+------+--------------------------+----------------------------+
+  | EXTERNAL   | 9094 | a developer's tools on   | only with the debug        |
+  |            |      | the host                 | override (Compose) or make |
+  |            |      |                          | debug (Kubernetes), always |
+  |            |      |                          | on 127.0.0.1               |
+  +------------+------+--------------------------+----------------------------+
+
+
+-------------------------------------------------------------------------------
+4. CONFIGURATION PER DEPLOYMENT
+-------------------------------------------------------------------------------
+
+Only two variables differ and are set by the descriptors, not by the image:
+
+  +-------------------------+--------------------------+----------------------+
+  | Variable                | Docker Compose           | Kubernetes           |
+  +=========================+==========================+======================+
+  | KAFKA_ADVERTISED_LISTEN | INTERNAL://kafka:9092,EX | the same value       |
+  | ERS                     | TERNAL://localhost:9094  |                      |
+  +-------------------------+--------------------------+----------------------+
+  | KAFKA_CONTROLLER_QUORUM | 1@kafka:9093             | 1@localhost:9093     |
+  | _VOTERS                 |                          | (the pod name must   |
+  |                         |                          | not be needed while  |
+  |                         |                          | starting)            |
+  +-------------------------+--------------------------+----------------------+
+
+  +------------+------------------------------+-------------------------------+
+  | Aspect     | Docker Compose               | Kubernetes                    |
+  +============+==============================+===============================+
+  | Descriptor | service kafka in deployments | deployments/k8s/kafka.yaml    |
+  |            | /docker/docker-compose.yml   |                               |
+  +------------+------------------------------+-------------------------------+
+  | Workload   | one container, restart:      | StatefulSet, 1 replica        |
+  |            | unless-stopped               |                               |
+  +------------+------------------------------+-------------------------------+
+  | Network    | busnet (internal)            | headless Service kafka,       |
+  |            |                              | publishNotReadyAddresses:     |
+  |            |                              | true; NetworkPolicy allows    |
+  |            |                              | only pods labelled            |
+  |            |                              | timeline/bus-client=true      |
+  +------------+------------------------------+-------------------------------+
+  | Storage    | volume kafkadata             | volumeClaimTemplate           |
+  |            |                              | kafkadata, 5 Gi               |
+  +------------+------------------------------+-------------------------------+
+  | Health     | kafka-broker-api-versions.sh | the same command as startup   |
+  |            | every 10 s, start period 20  | probe (12 x 10 s) and         |
+  |            | s, 12 retries                | readiness probe               |
+  +------------+------------------------------+-------------------------------+
+  | Resources  | none set                     | request 250m CPU and 768 Mi,  |
+  |            |                              | limit 1536 Mi                 |
+  +------------+------------------------------+-------------------------------+
+  | User       | image default                | 1000, fsGroup 1000,           |
+  |            |                              | enableServiceLinks: false (a  |
+  |            |                              | Service named kafka would     |
+  |            |                              | inject a bogus KAFKA_PORT),   |
+  |            |                              | capabilities dropped,         |
+  |            |                              | RuntimeDefault seccomp        |
+  +------------+------------------------------+-------------------------------+
+
+
+-------------------------------------------------------------------------------
+5. DATA AND RESET
+-------------------------------------------------------------------------------
+
+The log lives in kafkadata. make down keeps it; make reset deletes it (Compose:
+the volume; Kubernetes: the namespace including the claim). After a reset run
+the topics job again.
+
+
+-------------------------------------------------------------------------------
+6. TOPIC SCRIPT
+-------------------------------------------------------------------------------
+
+kafka/create-topics.sh creates the 34 topics, is idempotent (--if-not-exists)
+and is safe to run on every start. Defaults: 6 partitions, replication factor
+1. Special cases: dictionary.changed has cleanup.policy=compact; the four
+request/reply topics have retention.ms=86400000 (1 day); the five pipeline
+topics each get .retry.1m, .retry.10m, .retry.1h and .dlq. KAFKA_BROKERS
+(default kafka:9092) selects the broker. The catalogue is in event-driven
+design [event-driven-design.txt, section 2]; the runner is the topics
+[topics.txt] job. Later the script moves into the store image (store topics).
+
+
+-------------------------------------------------------------------------------
+7. BUILD
+-------------------------------------------------------------------------------
+
+kafka/Makefile, run from kafka/:
+
+  +----------------+----------------------------------------------------------+
+  | Target         | Effect                                                   |
+  +================+==========================================================+
+  | make build     | Build both images (broker and companion).                |
+  +----------------+----------------------------------------------------------+
+  | make broker    | docker build of timeline-kafka:$(TAG) with               |
+  |                | KAFKA_VERSION.                                           |
+  +----------------+----------------------------------------------------------+
+  | make companion | The Kafka UI image (kafka-ui [kafka-ui.txt, section 2]). |
+  +----------------+----------------------------------------------------------+
+  | make load      | build, then kind load docker-image into the cluster      |
+  |                | KIND_CLUSTER (default orbstack; this machine uses mk).   |
+  +----------------+----------------------------------------------------------+
+  | make images    | Print the two tags.                                      |
+  +----------------+----------------------------------------------------------+
+
+Variables: TAG (0.1), KAFKA_VERSION (3.8.0), KAFKA_UI_VERSION (v0.7.2).
+
+
+-------------------------------------------------------------------------------
+8. DEBUG ACCESS
+-------------------------------------------------------------------------------
+
+  - Compose: make debug in deployments/docker adds docker-compose.debug.yml,
+    which publishes 127.0.0.1:9094.
+  - Kubernetes: make debug CONTEXT=<ctx> port-forwards pod/kafka-0 to
+    127.0.0.1:9094.
+  - Operator view: Kafka UI [kafka-ui.txt].
+
+
+-------------------------------------------------------------------------------
+9. RISKS AND OPEN POINTS
+-------------------------------------------------------------------------------
+
+  - 382 MB image, 768 Mi to 1.5 Gi memory on Kubernetes; Redpanda is the
+    lighter alternative (Q13).
+  - No TLS, SASL or ACLs; acceptable only for a single local user (D11, Q14).
+    The table in event-driven design [event-driven-design.txt, section 7] is
+    what ACLs will enforce.
+  - A single broker means no replication: the volume backup is the safety net
+    (deployment rules [building-blocks.txt, section 11]).
+
+
+===============================================================================
+END OF DOCUMENT
+===============================================================================

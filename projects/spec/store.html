@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: store</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a class="cur" href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: store</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
+<p><span class="st planned">planned</span>Not built. M0 builds the skeleton (command consumer, processed_message, outbox relay); M1 and M2 add handlers and queries.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#boundary">2 The boundary</a></li>
+<li><a href="#responsibilities">3 Responsibilities</a></li>
+<li><a href="#commands">4 Command handlers</a></li>
+<li><a href="#projections">5 Projections</a></li>
+<li><a href="#queries">6 Query executor</a></li>
+<li><a href="#outbox">7 Outbox relay</a></li>
+<li><a href="#bus">8 Bus use</a></li>
+<li><a href="#image">9 Process and image</a></li>
+<li><a href="#testing">10 Testing</a></li>
+<li><a href="#roadmap">11 Roadmap</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>store is the <strong>only</strong> component with database credentials and the only one on the database network (<a href="db.html#access">db</a>). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
+<div class="box"><p><strong>Implementation status.</strong> Not built. The repository has no <code>cmd/store</code>, no <code>internal/bus</code>, no <code>migrations/</code>. Today web reads an in-memory mock (<a href="web.html#backend">web</a>).</p></div>
+<h2 id="boundary"><span class="n">2</span>The boundary</h2>
+<p>P2 / G12. The boundary of the store is its set of topics and nothing else:</p>
+<ul>
+<li>In: commands that change data, requests that read data, events that feed projections.
+</li>
+<li>Out: replies, and change events through the outbox.
+</li>
+<li>Never: a direct call from another container, or a SQL statement written by another container. A query travels as an AST and is compiled to parameterised SQL inside the store (<a href="store.html#queries">query executor</a>).
+</li></ul>
+<h2 id="responsibilities"><span class="n">3</span>Responsibilities</h2>
+<table><thead><tr><th>Part</th><th>What it does</th></tr></thead><tbody>
+<tr><td>Command handlers</td><td>Consume <code>store.commands</code> and write dictionaries, cohorts, raw documents, review decisions and category edits. Each command is validated, deduplicated and applied in one transaction.</td></tr>
+<tr><td>Projections</td><td>Consume <code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>job.events</code> and <code>agent.heartbeat</code> and keep <code>job</code>, <code>job_event</code>, <code>job_result</code>, <code>agent_status</code> up to date (<a href="data-model.html#jobs">data model</a>).</td></tr>
+<tr><td>Query executor</td><td>Consume <code>query.requests</code>, compile the AST to SQL, run it, publish a paged reply on <code>query.replies</code>.</td></tr>
+<tr><td>Lookup service</td><td>Answer <code>lookup.requests</code> from the Resolver on <code>lookup.replies</code>.</td></tr>
+<tr><td>Outbox relay</td><td>Publish rows of the <code>outbox</code> table as <code>cohort.published</code> and <code>dictionary.changed</code>, then mark them sent.</td></tr>
+<tr><td>Migrations and topics</td><td>The same image later runs the one-shot commands <code>store migrate</code> and <code>store topics</code> (<a href="migrate.html">migrate</a>, <a href="topics.html">topics</a>).</td></tr>
+</tbody></table>
+<h2 id="commands"><span class="n">4</span>Command handlers</h2>
+<p>Commands on <code>store.commands</code> (type names follow the envelope convention <code>name.vN</code>, see <a href="event-driven-design.html#envelope">event-driven design</a>):</p>
+<table><thead><tr><th>Command</th><th>Effect</th></tr></thead><tbody>
+<tr><td><code>raw_document.save</code></td><td>Insert a cleaned document keyed by its sha256 id; no effect if it exists.</td></tr>
+<tr><td><code>entity.upsert</code>, <code>location.upsert</code></td><td>Create or update a dictionary row with names, life span, external ids, status and <code>created_by_job</code>. Emits <code>dictionary.changed</code>.</td></tr>
+<tr><td><code>cohort.upsert</code></td><td>Create or merge a cohort with its sources; applies the publish policy of the sender's status (<a href="agents.html#publishing">agents</a>). Emits <code>cohort.published</code>.</td></tr>
+<tr><td><code>review.decide</code></td><td>Approve, reject, merge or pick a candidate. Approved cohorts become <code>published</code>.</td></tr>
+<tr><td><code>category.edit</code></td><td>Create, rename, recolour, merge or archive a category.</td></tr>
+<tr><td><code>connection.upsert</code>, <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
+<tr><td><code>setting.set</code> (planned)</td><td>Validate and write a runtime setting and an audit row from the <a href="command-center.html#settings">command-center</a>; emits <code>settings.changed</code>.</td></tr>
+<tr><td><code>entity.merge</code> and relation edits</td><td>Admin merge with redirects; state relations (D8).</td></tr>
+</tbody></table>
+<p>The store stores descriptions as they arrive and applies no length limit (D22); it rejects only an empty required description. Handling rule: for every command, in <strong>one transaction</strong>: check <code>processed_message (message_id, consumer)</code>, apply the change, insert the outbox rows, record the message id. A redelivered command has no second effect. Offsets are committed after the transaction.</p>
+<h2 id="projections"><span class="n">5</span>Projections</h2>
+<p>The job queue is Kafka, not the database. The store builds read-only tables from event topics so the console can list, filter and review jobs through query requests. <code>job_event.message_id</code> is unique, which makes the projection idempotent. Details of the tables: <a href="data-model.html#jobs">data model</a>.</p>
+<h2 id="queries"><span class="n">6</span>Query executor</h2>
+<ul>
+<li>Input: the query AST sent by web (never SQL), plus paging. Output: a reply with <code>correlation_id</code>, page number, total and items.
+</li>
+<li>Kinds: map (markers for a time bucket and filter), facet counts, list, cohort detail, entity or location trace, dictionary pick, categories, job pages, connections of a cohort (planned).
+</li>
+<li>The compiler turns the AST into SQL with bound parameters only; limits per filter and a guard on result size apply (<a href="quality-roadmap.html#performance">quality</a>, <a href="apis.html#query-params">APIs</a>).
+</li>
+<li>Reads use a read-only role where possible; the database keeps the indexes of <a href="data-model.html#indexes">data model</a>.
+</li>
+<li>Replies live on short-retention topics (1 day).
+</li></ul>
+<h2 id="outbox"><span class="n">7</span>Outbox relay</h2>
+<p>The change and its outbox row commit together. A relay polls <code>outbox</code> where <code>sent_at IS NULL</code> every <code>OUTBOX_POLL_INTERVAL</code> (200 ms), publishes with an idempotent producer and <code>acks=all</code>, then sets <code>sent_at</code>. A crash can duplicate an event but never lose one. Old <code>processed_message</code> rows are pruned after <code>PROCESSED_RETENTION</code> (168 h).</p>
+<h2 id="bus"><span class="n">8</span>Bus use</h2>
+<table><thead><tr><th>Produces</th><th><code>query.replies</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code>, <code>settings.changed</code> (planned) (outbox)</th></tr></thead><tbody>
+<tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code>, <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code></td></tr>
+</tbody></table>
+<p>Failed commands go through <code>store.commands.retry.1m|10m|1h</code> and finally <code>store.commands.dlq</code> (<a href="event-driven-design.html#topics-failure">failure handling</a>).</p>
+<h2 id="image"><span class="n">9</span>Process and image</h2>
+<ul>
+<li>Binary <code>cmd/store</code> (planned) with subcommands <code>run</code> (default), <code>migrate</code>, <code>topics</code>. One Dockerfile <code>cmd/store/Dockerfile</code>, same pattern as web (<a href="building-blocks.html#images">images</a>).
+</li>
+<li>Networks: <code>busnet</code> and <code>dbnet</code>. No published port.
+</li>
+<li>Environment: <code>KAFKA_BROKERS</code>, <code>DB_URL</code>, <code>OUTBOX_POLL_INTERVAL</code>, <code>PROCESSED_RETENTION</code>. The database password is a mounted secret; only store (and migrate) see it.
+</li>
+<li>Health: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
+</li>
+<li>Compose service: <a href="building-blocks.html#compose-target">target additions</a>.
+</li></ul>
+<h2 id="testing"><span class="n">10</span>Testing</h2>
+<p>Integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same <code>message_id</code> twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
+<h2 id="roadmap"><span class="n">11</span>Roadmap</h2>
+<ol>
+<li>M0: skeleton, command consumer, <code>processed_message</code>, outbox relay, hello round trip with web.
+</li>
+<li>M1: job projections, lookup service, command handlers for dictionaries and cohorts, review.
+</li>
+<li>M2: query executor for map, coverage and list; web drops the mock.
+</li>
+<li>M3: full query compiler (AST), facets, categories admin, saved views.
+</li></ol>
+<div class="pn"><span>
+&larr; <a href="agents-companion.html">Container: agents-companion</a>
+</span><span>
+<a href="kafka.html">Container: kafka</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="store.txt">store.txt</a></footer>
+</main>
+</body>
+</html>

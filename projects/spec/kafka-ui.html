@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Container: kafka-companion (Kafka UI)</title>
+<style>
+  :root { --bg:#fff; --surface:#f7f8fa; --border:#e5e7eb; --text:#1f2328; --muted:#57606a; --accent:#3b82d4; --second:#7c5cd8; --ok:#2e8b4f; --warn:#b7791f; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif; }
+  main { max-width: 920px; margin: 0 auto; padding: 24px 20px 64px; }
+  h1 { font-size: 28px; margin: 8px 0 4px; }
+  h2 { font-size: 21px; margin: 40px 0 10px; padding-top: 12px; border-top: 1px solid var(--border); }
+  h3 { font-size: 17px; margin: 26px 0 6px; }
+  h4 { font-size: 15px; margin: 18px 0 4px; }
+  h2 .n, h3 .n, h4 .n { color: var(--muted); font-weight: 400; margin-right: 8px; }
+  p, li { margin: 6px 0; }
+  ul, ol { padding-left: 22px; }
+  .muted { color: var(--muted); }
+  a { color: var(--accent); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  code { background: var(--surface); border: 1px solid var(--border); border-radius: 3px; padding: 0 4px; font-size: 13px; }
+  pre { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 12px 14px; overflow-x: auto; font-size: 12.5px; line-height: 1.45; }
+  pre code { background: none; border: 0; padding: 0; }
+  table { border-collapse: collapse; width: 100%; margin: 10px 0; font-size: 14px; }
+  th, td { border: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--surface); }
+  .box { background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 4px 14px; margin: 12px 0; border-radius: 4px; }
+  .set { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 14px; margin: 10px 0 18px; font-size: 14px; }
+  .set b { color: var(--muted); font-weight: 600; margin-right: 6px; }
+  .set a { margin-right: 12px; white-space: nowrap; }
+  .set a.cur { color: var(--text); font-weight: 600; }
+  .tag { display:inline-block; font-size:11px; color:#fff; background:var(--second); border-radius:3px; padding:0 6px; margin-left:6px; vertical-align:2px; }
+  .st { display:inline-block; font-size:12px; color:#fff; border-radius:3px; padding:0 8px; margin-right:8px; }
+  .st.built { background: var(--ok); } .st.partial { background: var(--warn); } .st.planned { background: var(--muted); }
+  nav.toc { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 10px 18px; margin: 16px 0; }
+  nav.toc ol { margin: 4px 0; columns: 2; list-style: none; padding-left: 0; }
+  nav.toc .l2 { padding-left: 16px; font-size: 13px; }
+  .pn { display:flex; justify-content: space-between; margin-top: 40px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 14px; }
+  footer { margin-top: 24px; font-size: 12px; color: var(--muted); text-align: center; }
+</style>
+</head>
+<body>
+<main>
+<div class="set">
+<div><b>Hub</b>
+<a href="../specifications.html">Chronomap specification (hub)</a>
+</div>
+<div><b>General part</b>
+<a href="principles-goals.html">Principles, goals and decisions</a>
+<a href="data-model.html">Data model</a>
+<a href="event-driven-design.html">Event-driven design</a>
+<a href="apis.html">APIs</a>
+<a href="building-blocks.html">Building blocks (containers)</a>
+<a href="quality-roadmap.html">Quality, roadmap and risks</a>
+</div>
+<div><b>Containers</b>
+<a href="web.html">Container: web</a>
+<a href="web-ui.html">Web UI (pages, map, query panel, gauge, scripts)</a>
+<a href="command-center.html">Container: command-center</a>
+<a href="agents.html">Container: agents</a>
+<a href="agents-companion.html">Container: agents-companion</a>
+<a href="store.html">Container: store</a>
+<a href="kafka.html">Container: kafka</a>
+<a class="cur" href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
+<a href="db.html">Container: db</a>
+<a href="db-companion.html">Container: db-companion</a>
+<a href="topics.html">Job: topics</a>
+<a href="migrate.html">Job: migrate</a>
+</div>
+</div>
+<h1>Container: kafka-companion (Kafka UI)</h1>
+<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p>The operator's window on the bus: Provectus Kafka UI in a thin image of our own. Browse topics, messages, consumer groups and dead letters. Fixed configuration, loopback only.</p>
+<p><span class="st built">built</span>Image timeline-kafka-companion:0.1 (291 MB) on Docker Compose and Kubernetes, http://127.0.0.1:8081.</p>
+<nav class="toc"><strong>Contents</strong><ol>
+<li><a href="#role">1 Role</a></li>
+<li><a href="#image">2 Image</a></li>
+<li><a href="#deployment">3 Deployment</a></li>
+<li><a href="#family">4 Companion family</a></li>
+<li><a href="#security">5 Security</a></li>
+<li><a href="#use">6 Typical use</a></li>
+</ol></nav>
+<h2 id="role"><span class="n">1</span>Role</h2>
+<p>kafka-companion lets a developer or operator look inside Kafka: the 34 topics, the messages on them, consumer groups and lag, and the dead-letter topics (<a href="event-driven-design.html#topics-failure">failure handling</a>). It is not part of the product and no other container depends on it. It consumes any topic for display and produces nothing.</p>
+<h2 id="image"><span class="n">2</span>Image</h2>
+<p>D14. <code>kafka/companion/Dockerfile</code> builds <code>timeline-kafka-companion:0.1</code> from <code>provectuslabs/kafka-ui:${KAFKA_UI_VERSION}</code> (default v0.7.2). 291 MB. Baked in:</p>
+<table><thead><tr><th>Variable</th><th>Value</th><th>Why</th></tr></thead><tbody>
+<tr><td><code>KAFKA_CLUSTERS_0_NAME</code></td><td><code>timeline</code></td><td>The cluster name shown in the UI.</td></tr>
+<tr><td><code>DYNAMIC_CONFIG_ENABLED</code></td><td><code>false</code></td><td>The UI cannot add clusters or change its own configuration at run time.</td></tr>
+</tbody></table>
+<p>Set per deployment: <code>KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS=kafka:9092</code>. Build with <code>make -C kafka companion</code> (<a href="kafka.html#build">kafka</a>).</p>
+<h2 id="deployment"><span class="n">3</span>Deployment</h2>
+<table><thead><tr><th>Aspect</th><th>Docker Compose</th><th>Kubernetes</th></tr></thead><tbody>
+<tr><td>Descriptor</td><td>service <code>kafka-companion</code>, container <code>timeline-kafka-companion</code></td><td><code>deployments/k8s/kafka-companion.yaml</code></td></tr>
+<tr><td>Access</td><td><code>127.0.0.1:8081</code> (container port 8080)</td><td>NodePort 31081; <code>make ui</code> forwards to 127.0.0.1:8081</td></tr>
+<tr><td>Networks</td><td><code>busnet</code> (reaches <code>kafka:9092</code>) and <code>uinet</code> (carries the published port, because <code>busnet</code> is internal)</td><td>pod label <code>timeline/bus-client=true</code> so the NetworkPolicy allows it</td></tr>
+<tr><td>Start</td><td>after kafka is healthy</td><td>Deployment, 1 replica</td></tr>
+<tr><td>Health</td><td>none in Compose</td><td>readiness probe <code>/actuator/health</code></td></tr>
+<tr><td>Resources</td><td>none set</td><td>request 100m CPU and 384 Mi, limit 768 Mi</td></tr>
+</tbody></table>
+<p>On Kubernetes the pod runs as user 1000 with no privilege escalation, all capabilities dropped and the <code>RuntimeDefault</code> seccomp profile.</p>
+<h2 id="family"><span class="n">4</span>Companion family</h2>
+<p>The Kafka UI is the first of three read-only operator tools (D23): <a href="db-companion.html">db-companion</a> for the database and <a href="agents-companion.html">agents-companion</a> for the agents. They observe; acting on what they show is the job of the <a href="command-center.html">command-center</a>. The Kafka UI has the broadest reach of the three, because every message passes the bus.</p>
+<h2 id="security"><span class="n">5</span>Security</h2>
+<ul>
+<li>Published on loopback only (D11). There is no login: anyone who can reach the port can read every message, so do not publish it beyond the local machine.
+</li>
+<li>Its own configuration is fixed, but the broker has no ACLs yet (Q14), so the UI can do whatever the broker allows. Treat it as an admin tool.
+</li>
+<li>On the network it is only a bus client plus the <code>uinet</code> port (<a href="building-blocks.html#networks">networks</a>).
+</li></ul>
+<h2 id="use"><span class="n">6</span>Typical use</h2>
+<ul>
+<li>Check that the topics job ran: the topic list shows 34 topics.
+</li>
+<li>Watch a job: <code>job.events</code> messages, keyed by <code>job_id</code>.
+</li>
+<li>Find failures: open <code>&lt;topic&gt;.dlq</code> and read the error attached to the message.
+</li>
+<li>Check lag of the <code>store</code> and <code>agents</code> consumer groups when those containers exist.
+</li></ul>
+<div class="pn"><span>
+&larr; <a href="kafka.html">Container: kafka</a>
+</span><span>
+<a href="db.html">Container: db</a> &rarr;
+</span></div>
+<footer>Plain-text version of this document: <a href="kafka-ui.txt">kafka-ui.txt</a></footer>
+</main>
+</body>
+</html>
