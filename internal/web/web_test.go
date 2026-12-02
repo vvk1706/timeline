@@ -57,8 +57,10 @@ func TestMapTabTwoTabsMapAndQueryPanel(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if strings.Count(body, "<script") != 1 || !strings.Contains(body, `<script src="/static/app.js" defer></script>`) {
-		t.Error("only the external enhancement script may be present (no inline script)")
+	if strings.Count(body, "<script") != 3 || !strings.Contains(body, `<script src="/static/app.js" defer></script>`) ||
+		!strings.Contains(body, `<script src="/static/map.js" defer></script>`) ||
+		!strings.Contains(body, `<script src="/static/gauge.js" defer></script>`) {
+		t.Error("only the external enhancement scripts may be present (no inline script)")
 	}
 	if csp := rec.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "script-src 'self'") || strings.Contains(csp, "unsafe-inline") {
 		t.Errorf("CSP = %q", csp)
@@ -327,6 +329,30 @@ func TestAppJSDoesNotSendSearchText(t *testing.T) {
 	_, body := do(h, "GET", "/static/app.js", nil)
 	if !strings.Contains(body, "addEventListener('submit'") || !strings.Contains(body, ".disabled = true") {
 		t.Error("search boxes must be disabled on submit when the script runs")
+	}
+}
+
+func TestMapZoomEnhancement(t *testing.T) {
+	_, h := newTestServer(t)
+	for _, path := range []string{"/map", "/agents"} {
+		_, body := do(h, "GET", path, nil)
+		if !strings.Contains(body, `<g class="view">`) || !strings.Contains(body, `class="pt"`) {
+			t.Errorf("%s: map must have a view layer and positioned markers", path)
+		}
+	}
+	rec, js := do(h, "GET", "/static/map.js", nil)
+	if rec.Code != 200 || !strings.Contains(js, "'wheel'") || !strings.Contains(js, "g.view") ||
+		!strings.Contains(js, "fetch(") || !strings.Contains(js, "location.href = url") {
+		t.Errorf("map.js: %d", rec.Code)
+	}
+}
+
+func TestTimeGaugeScript(t *testing.T) {
+	_, h := newTestServer(t)
+	rec, js := do(h, "GET", "/static/gauge.js", nil)
+	if rec.Code != 200 || !strings.Contains(js, "getElementById('from')") || !strings.Contains(js, "getElementById('to')") ||
+		!strings.Contains(js, "type = 'range'") {
+		t.Errorf("gauge.js: %d", rec.Code)
 	}
 }
 

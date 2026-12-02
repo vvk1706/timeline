@@ -1,0 +1,143 @@
+DAY 03 REPORT - 2026-12-02
+Project: timeline
+Release: uncommitted work on top of 6abf94d (v0.3.03)
+
+SUMMARY
+Pulled origin/main (day-02 work), then reorganised the repository (deployments/,
+kafka/ images, Dockerfile placement), deployed the whole application to Docker
+Compose and Kubernetes, and made the map interactive with JavaScript: zoom and
+pan, in-place query updates, marker/row hover link, and a two-thumb time gauge
+that is synchronised with the Years boxes.
+
+ACTIVITIES
+
+1. Repository sync
+   - git pull origin main: fast-forward 82c00a7 -> 6abf94d, 28 files, +2831/-8
+     (web container, mock backend, model, map SVG, k8s web, day-01/day-02
+     reports).
+
+2. Repository layout
+   - docker/ and k8s/ moved into deployments/ (git mv, history kept).
+   - Paths that point back to the repo root got one more "../":
+     docker-compose.yml (create-topics.sh mount, web build context),
+     k8s/Makefile (docker build), k8s/kustomization.yaml (create-topics.sh).
+     Comments that named the old paths were updated.
+   - Dockerfile.web moved out of the root to cmd/web/Dockerfile, next to the
+     code it builds (one Dockerfile per binary). Build context is still the
+     repo root (needs go.mod, internal/, data/).
+   - Reports day-01/day-02 and projects/specifications.* still mention the old
+     paths; left as they are (they describe past work).
+
+3. Kafka and Kafka UI images (kafka/)
+   - kafka/Dockerfile -> timeline-kafka:0.1. Based on apache/kafka (version is a
+     build arg, 3.8.0). The settings that are the same everywhere are baked in:
+     KRaft roles, listeners, 1 MB message limit, 30 day retention, topic
+     auto-create off, 6 partitions, replication 1. The topics job reuses this
+     image; create-topics.sh is still mounted (bind mount / ConfigMap).
+   - kafka/companion/Dockerfile -> timeline-kafka-companion:0.1. Based on
+     Kafka UI (version is a build arg, v0.7.2); cluster name and
+     DYNAMIC_CONFIG_ENABLED=false baked in.
+   - kafka/Makefile: build | broker | companion | load | images.
+   - docker-compose.yml: kafka and kafka-companion now build from these
+     Dockerfiles; only the per-deployment values stay in the file (advertised
+     listeners, quorum voters, bootstrap server).
+   - k8s: kafka.yaml, topics-job.yaml, kafka-companion.yaml use the new images
+     (imagePullPolicy IfNotPresent) and lost the env vars that are now in the
+     images.
+   - k8s/Makefile "image" builds web + both Kafka images. "kind load" now runs
+     only for kind-* contexts (kind is not installed here and the OrbStack
+     cluster uses the local image store).
+
+4. Deployment (Docker and Kubernetes)
+   - Docker Compose: kafka healthy, topics job done, Kafka UI /actuator/health
+     UP, web healthy; / redirects to /map (200).
+   - Kubernetes (context orbstack, namespace timeline): kafka-0, topics Job
+     (Complete 1/1), kafka-companion, web all running; web checked through a
+     port-forward (/ -> /map 200).
+
+5. Map zoom and pan (internal/mapsvg, static/map.js, style.css)
+   - mapsvg.Render puts the land and markers in <g class="view">. Every marker
+     sits in its own group (class "pt", data-x / data-y), drawn at the origin so
+     the script can keep it a constant size on screen.
+   - Mouse wheel zoom toward the cursor, double-click zoom in (Shift: out),
+     drag to pan, +/-/reset buttons. Max zoom 12x, view clamped to the map.
+     A drag that ends on a marker does not follow its link. Borders stay thin
+     (non-scaling stroke). Works on the Map and Agents tabs.
+
+6. Live map page (static/map.js)
+   - The query form (checkboxes, years, text, bulk links) re-runs the query
+     after 250 ms and replaces the map, results list, chips and facet counts in
+     place via fetch; the URL is updated with pushState; zoom and pan survive
+     the update. "Show me" still works as a normal submit.
+   - Clicking a marker or a result row selects it without a reload; a row also
+     zooms to the marker (at least 4x, centred).
+   - Hovering a marker lights its row and the other way round.
+   - Any failure falls back to a normal page load. Without JavaScript every
+     link and button still works as before.
+   - The package comment of internal/web no longer says "no JavaScript".
+
+7. Time gauge (static/gauge.js, layout.html, style.css)
+   - Two-thumb slider in the header, right of the Map / Agents tabs (Map tab
+     only; it is built only when the Years boxes exist). Wraps under the title
+     at narrow widths.
+   - Synchronised both ways with the Years boxes: moving a thumb writes the
+     box and re-runs the query; typing in a box (or a year in the URL) moves the
+     thumb. A thumb cannot pass the other one. An empty box = no limit = end
+     stop; the label shows "earliest" / "latest".
+   - Piecewise scale, because the data runs from 17000 BCE to 2012 and most of
+     it is recent: breakpoints 20000 BCE, 3000 BCE, year 1, 1500, 2025.
+     Rounding is coarse in old ranges (100 years before 3000 BCE) and exact
+     after 1500. There is no year 0.
+
+8. Tests
+   - go vet and go test -race pass (mapsvg, model, web). New/updated tests: map
+     zoom layer and markers, map.js and gauge.js served, three external scripts
+     and no inline script, CSP unchanged.
+   - Headless Chrome (DevTools protocol) against the live page: wheel zoom and
+     buttons; row click selects without reload and zooms to 4x; category filter
+     75 -> 60 cohorts with a chip; text search in place; hover highlight; zoom
+     controls on the Agents tab; gauge slider -> boxes (from 1500: 39 cohorts,
+     to 1786: 11), boxes -> slider (-500..100: 9 cohorts, BCE label), clearing
+     the boxes resets the thumbs, ?from=1800&to=1900 positions the thumbs,
+     thumbs cannot cross, slider position -> year -> position round trip stable
+     over the whole range, header layout at 1400 px and 600 px without a
+     horizontal scroll. No page errors. The scripts were ad hoc in /tmp and
+     were deleted; they are not in the repository.
+
+CURRENT STATE
+   - Docker: timeline-web healthy (http://127.0.0.1:8086), kafka healthy,
+     Kafka UI http://127.0.0.1:8081.
+   - k8s (orbstack, namespace timeline): kafka-0, kafka-companion, web
+     (web-6cffb7869c-7lrdp) 1/1 Running; "make web" / "make ui" in
+     deployments/k8s forward to 8086 / 8081 (stop the Docker stack first, the
+     ports are shared).
+   - Nothing committed. Renamed (staged): docker/ and k8s/ -> deployments/,
+     Dockerfile.web -> cmd/web/Dockerfile. Modified: internal/mapsvg,
+     internal/web (web.go, web_test.go, style.css, layout.html). New:
+     internal/web/static/map.js, internal/web/static/gauge.js, kafka/Dockerfile,
+     kafka/Makefile, kafka/companion/, reports/day-03-report.txt.
+
+OPEN POINTS
+   - Script budget: spec 13 R2 d sets 3 KB for app.js (2.4 KB, test enforces
+     it). map.js is 8.8 KB and gauge.js is 4.5 KB, so the spec needs an update
+     or the scripts need trimming/minifying.
+   - Spec 10 asks for a timeline gauge; this one only drives the from/to
+     filter. No histogram of cohorts per period, no play/animation.
+   - Gauge sits in the header on the Map tab only; on the Agents tab there are no
+     Years boxes, so no gauge.
+   - Browser back button: popstate handler reloads the page; the URL change was
+     seen, the reload itself was not asserted in the Chrome run.
+   - Touch and trackpad pinch on the map and touch dragging of the gauge thumbs
+     were not tested.
+   - The Chrome check scripts are not in the repository (no browser test in CI).
+   - The kafka and kafka-companion images are built locally and tagged 0.1; no
+     registry, so a remote cluster would need them pushed first.
+   - Kubernetes was deployed once with "make up" on orbstack; the day-02 notes
+     about the kind-mk context no longer apply.
+   - Carried over from day 02: entities are free-text names, agent chat topics
+     are English only, state is in memory, 1366x768 side panel scrolls ~95 px.
+   - After code changes: "make image" and "kubectl --context orbstack -n
+     timeline rollout restart deployment/web" in deployments/k8s, and
+     "docker compose up -d --build web" in deployments/docker.
+   - Unrelated to this project: a "gospace" container on this machine is
+     restarting in a loop (exit 1).

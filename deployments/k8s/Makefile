@@ -1,4 +1,4 @@
-# Kubernetes counterpart of docker/Makefile. Run from this directory:
+# Kubernetes counterpart of deployments/docker/Makefile. Run from this directory:
 #   make image | up | topics | debug | ui | web | down | logs | ps | reset
 # Your kubeconfig may contain remote clusters, so the context is explicit.
 # Default is the local OrbStack cluster; override with CONTEXT=<name>.
@@ -15,11 +15,12 @@ WEB_IMAGE    ?= chronomap-web:0.1
 render:        ## print the manifests that would be applied
 	@$(RENDER)
 
-image:         ## build the web image and load it into the kind cluster
-	docker build -f ../Dockerfile.web -t $(WEB_IMAGE) ..
-	kind load docker-image $(WEB_IMAGE) --name $(KIND_CLUSTER)
+image:         ## build the web and Kafka images (loaded into the cluster only for kind-* contexts)
+	docker build -f ../../cmd/web/Dockerfile -t $(WEB_IMAGE) ../..
+	$(MAKE) -C ../../kafka build
+	@case "$(CONTEXT)" in kind-*) kind load docker-image $(WEB_IMAGE) timeline-kafka:0.1 timeline-kafka-companion:0.1 --name $(KIND_CLUSTER);; *) echo "context $(CONTEXT) shares the local image store, no load needed";; esac
 
-up:            ## start Kafka, create topics, start Kafka UI and web (run "make image" first)
+up:            ## start Kafka, create topics, start Kafka UI and web (run "make image" first: builds and loads web + Kafka images)
 	-$(KUBECTL) -n $(NS) delete job topics --ignore-not-found
 	$(RENDER) | $(KUBECTL) apply -f -
 	$(KUBECTL) -n $(NS) rollout status statefulset/kafka --timeout=240s

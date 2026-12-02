@@ -60,6 +60,9 @@ func TestRenderEscapesAndLinks(t *testing.T) {
 	if !strings.Contains(svg, `href="/map?a=1&amp;b=2"`) {
 		t.Error("href not escaped")
 	}
+	if !strings.Contains(svg, `<g class="view">`) || !strings.Contains(svg, `data-x="`) || strings.Count(svg, `class="pt"`) != 2 {
+		t.Error("zoom layer / marker positions missing")
+	}
 	if !strings.Contains(svg, "stroke-dasharray") || !strings.Contains(svg, `class="ring"`) {
 		t.Error("pending/selected styling missing")
 	}

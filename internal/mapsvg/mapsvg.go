@@ -158,11 +158,15 @@ func Swatch(glyph, colour string) string {
 }
 
 // Render draws the base map and the markers as one inline SVG document.
+// Zooming and panning are progressive enhancement (static/map.js).
 func Render(basePath string, markers []Marker, label string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="map" viewBox="0 0 %.0f %.0f" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
 		Width, Height, html.EscapeString(label))
 	b.WriteString(`<rect class="ocean" width="1000" height="487"/>`)
+	// "view" is the layer static/map.js pans and zooms. Each marker is drawn at
+	// the origin of its own group so the script can keep it a constant size.
+	b.WriteString(`<g class="view">`)
 	fmt.Fprintf(&b, `<path class="land" d="%s"/>`, basePath)
 	for _, m := range markers {
 		x, y := Project(m.Lon, m.Lat)
@@ -173,21 +177,23 @@ func Render(basePath string, markers []Marker, label string) string {
 		var el string
 		switch {
 		case m.Pending:
-			el = Shape(m.Glyph, x, y, r, "#ffffff", m.Colour, `stroke-width="2" stroke-dasharray="2.5 1.5" class="pending"`)
+			el = Shape(m.Glyph, 0, 0, r, "#ffffff", m.Colour, `stroke-width="2" stroke-dasharray="2.5 1.5" class="pending"`)
 		default:
-			el = Shape(m.Glyph, x, y, r, m.Colour, "#ffffff", `stroke-width="1.2" class="marker"`)
+			el = Shape(m.Glyph, 0, 0, r, m.Colour, "#ffffff", `stroke-width="1.2" class="marker"`)
 		}
 		if m.Selected {
-			el = fmt.Sprintf(`<circle class="ring" cx="%.1f" cy="%.1f" r="%.1f" fill="none"/>`, x, y, r+5) + el
+			el = fmt.Sprintf(`<circle class="ring" cx="0" cy="0" r="%.1f" fill="none"/>`, r+5) + el
 		}
 		el = "<title>" + html.EscapeString(m.Title) + "</title>" + el
+		pos := fmt.Sprintf(`class="pt" data-x="%.1f" data-y="%.1f" transform="translate(%.1f %.1f)"`, x, y, x, y)
 		if m.Href != "" {
-			el = fmt.Sprintf(`<a href="%s">%s</a>`, html.EscapeString(m.Href), el)
+			el = fmt.Sprintf(`<a %s href="%s">%s</a>`, pos, html.EscapeString(m.Href), el)
 		} else {
-			el = "<g>" + el + "</g>"
+			el = fmt.Sprintf(`<g %s>%s</g>`, pos, el)
 		}
 		b.WriteString(el)
 	}
+	b.WriteString(`</g>`)
 	b.WriteString(`</svg>`)
 	return b.String()
 }

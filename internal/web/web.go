@@ -1,5 +1,6 @@
 // Package web is the presentation layer: server-rendered HTML pages with two
-// tabs (Map and Agents). No JavaScript (spec section 13, rule R1).
+// tabs (Map and Agents). Every page works without JavaScript (spec section 13,
+// rule R1); static/app.js and static/map.js only enhance it.
 package web
 
 import (

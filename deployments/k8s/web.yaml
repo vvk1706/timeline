@@ -1,7 +1,7 @@
 # web container (spec section 14). Equivalent of the "web" service in
-# docker/docker-compose.yml. Exposed on every node via NodePort 31086
+# deployments/docker/docker-compose.yml. Exposed on every node via NodePort 31086
 # (http://<node-ip>:31086); "make web" port-forwards to http://127.0.0.1:8086.
-# The image is built locally (Dockerfile.web) and loaded into the cluster
+# The image is built locally (cmd/web/Dockerfile) and loaded into the cluster
 # with "make image" (kind load), hence imagePullPolicy: IfNotPresent.
 apiVersion: v1
 kind: Service

@@ -1,5 +1,5 @@
 # One-shot: create the Kafka topics (spec 4.2). Equivalent of the "topics"
-# service in docker/docker-compose.yml. The script is the same file
+# service in deployments/docker/docker-compose.yml. The script is the same file
 # (kafka/create-topics.sh), injected as ConfigMap "create-topics" by kustomize.
 # Jobs are immutable: "make topics" deletes the old Job before applying.
 apiVersion: batch/v1
@@ -25,7 +25,8 @@ spec:
         runAsGroup: 1000
       containers:
         - name: topics
-          image: apache/kafka:3.8.0
+          image: timeline-kafka:0.1
+          imagePullPolicy: IfNotPresent
           command: ["/bin/bash", "/scripts/create-topics.sh"]
           env:
             - { name: KAFKA_BROKERS, value: "kafka:9092" }

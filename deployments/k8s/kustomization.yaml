@@ -13,4 +13,4 @@ resources:
 configMapGenerator:
   - name: create-topics
     files:
-      - create-topics.sh=../kafka/create-topics.sh
+      - create-topics.sh=../../kafka/create-topics.sh
