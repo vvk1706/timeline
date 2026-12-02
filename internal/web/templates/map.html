@@ -21,6 +21,16 @@
       </div>
       <input type="hidden" name="f" value="1">
 
+      <fieldset>
+        <legend>Years (BCE &lt; 0)</legend>
+        <div class="row">
+          <label class="sr" for="from">from year</label>
+          <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
+          <label class="sr" for="to">to year</label>
+          <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
+        </div>
+      </fieldset>
+
       {{if .Chips}}
       <ul class="chips" aria-label="Active filters">
         {{range .Chips}}<li>{{.Label}} <a href="{{.Href}}" aria-label="Remove filter {{.Label}}">&times;</a></li>{{end}}
@@ -82,22 +92,39 @@
         </ul>
       </fieldset>
 
-      <div class="pair">
-        <fieldset>
-          <legend>Years (BCE &lt; 0)</legend>
-          <div class="row">
-            <label class="sr" for="from">from year</label>
-            <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
-            <label class="sr" for="to">to year</label>
-            <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
-          </div>
-        </fieldset>
-        <fieldset>
-          <legend>Text</legend>
-          <label class="sr" for="q">Free text</label>
-          <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="title, place...">
-        </fieldset>
-      </div>
+      <fieldset class="qlist" aria-labelledby="loc-h">
+        <legend id="loc-h">Locations <span class="count"><span data-selected>{{.LocList.Selected}}</span> of {{.LocList.Total}} selected</span></legend>
+        <div class="find">
+          <label class="sr" for="ls">Search locations</label>
+          <input id="ls" type="search" name="ls" value="{{.LocList.Search}}" placeholder="search locations..." autocomplete="off">
+          <button type="submit" class="btn">Find</button>
+        </div>
+        <p class="bulk">
+          <a href="{{.LocList.AllHref}}" data-bulk="all">Select all shown</a> &middot;
+          <a href="{{.LocList.NoneHref}}" data-bulk="none">Clear shown</a>
+          <span data-showing>{{if .LocList.Search}}&middot; showing {{.LocList.Shown}}{{end}}</span>
+          <span data-hint{{if .LocList.Selected}} hidden{{end}}>&middot; none selected = all locations</span>
+        </p>
+        {{range .HidLocs}}<input type="hidden" name="loc" value="{{.}}">{{end}}
+        <ul class="facets scroll">
+          {{range .Locs}}
+          <li data-item>
+            <label>
+              <input type="checkbox" name="loc" value="{{.Name}}"{{if .Checked}} checked{{end}}>
+              <span class="ico"><i class="dot"></i></span> <span class="name">{{.Name}}</span>
+              <span class="count">{{.Count}}</span>
+            </label>
+          </li>
+          {{end}}
+          <li class="empty noresult"{{if .Locs}} hidden{{end}}>No location matches "{{.LocList.Search}}".</li>
+        </ul>
+      </fieldset>
+
+      <fieldset>
+        <legend>Text</legend>
+        <label class="sr" for="q">Free text</label>
+        <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="title, place...">
+      </fieldset>
 
       <div class="actions"><button type="submit" class="btn primary">Show me</button></div>
     </form>

@@ -3,6 +3,18 @@
   <section class="mapcol" aria-label="Map">
     <div class="mapbox">{{.Map}}</div>
     {{template "legend" .}}
+    <form method="get" action="/agents" class="timefilter">
+      <fieldset>
+        <legend>Years (BCE &lt; 0)</legend>
+        <div class="row">
+          <label class="sr" for="from">from year</label>
+          <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
+          <label class="sr" for="to">to year</label>
+          <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
+          <button type="submit" class="btn">Show</button>
+        </div>
+      </fieldset>
+    </form>
   </section>
 
   <aside class="side agents" aria-label="Agents">

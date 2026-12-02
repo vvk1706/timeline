@@ -122,6 +122,29 @@ func TestQueryListSearchRoundTripAndClone(t *testing.T) {
 	}
 }
 
+func TestQueryLocationsFilterAndRoundTrip(t *testing.T) {
+	q := ParseQuery(url.Values{"loc": {"Milan", " "}, "ls": {"mi"}})
+	if q.Submitted || !q.Active() || len(q.Locs) != 1 {
+		t.Fatalf("loc filter alone must be active: %+v", q)
+	}
+	a, b := Cohort{ID: 1, Place: "Milan"}, Cohort{ID: 2, Place: "Rome"}
+	if !q.Match(a, 0) || q.Match(b, 0) || !q.Match(b, SkipLocs) {
+		t.Error("place filter or SkipLocs wrong")
+	}
+	if !ParseQuery(url.Values{}).LocSelected("anywhere") {
+		t.Error("no place selected must mean every place")
+	}
+	q2 := ParseQuery(q.Values())
+	if q2.LocSearch != "mi" || !q2.Locs["Milan"] {
+		t.Fatalf("round trip: %+v", q2)
+	}
+	c := q.Clone()
+	c.Locs["Rome"] = true
+	if q.Locs["Rome"] {
+		t.Error("Clone shares the place map")
+	}
+}
+
 func TestNameMatch(t *testing.T) {
 	for _, tc := range []struct {
 		name, search string

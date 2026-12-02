@@ -1,6 +1,6 @@
-// Time gauge: a two-thumb slider in the header that mirrors the "from" / "to"
+// Time gauge: a two-thumb slider at the top of the header that mirrors the "from" / "to"
 // year boxes of the query form, in both directions. Built only when the boxes
-// exist (Map tab) and scripts run; the boxes work on their own without it.
+// exist (Map and Agents tabs) and scripts run; the boxes work on their own without it.
 // An empty box means "no limit", which is the slider end stop.
 (function () {
   'use strict';
@@ -118,6 +118,13 @@
 
   lo.addEventListener('input', function () { fromSliders(lo); });
   hi.addEventListener('input', function () { fromSliders(hi); });
+  // Agents tab: no in-place query there (map.js), so reload with the new years once a
+  // thumb is released or a box is committed; the Show button is then redundant
+  var plain = document.querySelector('form.timefilter');
+  if (plain) {
+    plain.classList.add('live');
+    [lo, hi, from, to].forEach(function (r) { r.addEventListener('change', function () { plain.requestSubmit(); }); });
+  }
   [from, to].forEach(function (f) {
     f.addEventListener('input', function () { if (!busy) fromBoxes(); });
   });

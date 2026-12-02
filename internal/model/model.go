@@ -71,8 +71,10 @@ type Query struct {
 	Submitted bool            // false = panel untouched = every category selected
 	Cats      map[string]bool // selected category slugs (when Submitted)
 	Ents      map[string]bool // selected entity names; empty = no entity filter
+	Locs      map[string]bool // selected place names; empty = no place filter
 	CatSearch string          // text typed into the category list search
 	EntSearch string          // text typed into the entity list search
+	LocSearch string          // text typed into the location list search
 	From, To  int
 	HasFrom   bool
 	HasTo     bool
@@ -87,14 +89,16 @@ type Skip int
 const (
 	SkipCats Skip = 1 << iota
 	SkipEnts
+	SkipLocs
 )
 
 // ParseQuery reads the query panel parameters.
 func ParseQuery(v url.Values) Query {
-	q := Query{Cats: map[string]bool{}, Ents: map[string]bool{},
+	q := Query{Cats: map[string]bool{}, Ents: map[string]bool{}, Locs: map[string]bool{},
 		Text:      strings.TrimSpace(v.Get("q")),
 		CatSearch: strings.TrimSpace(v.Get("cs")),
-		EntSearch: strings.TrimSpace(v.Get("es"))}
+		EntSearch: strings.TrimSpace(v.Get("es")),
+		LocSearch: strings.TrimSpace(v.Get("ls"))}
 	q.Submitted = v.Get("f") == "1"
 	for _, c := range v["cat"] {
 		q.Cats[c] = true
@@ -102,6 +106,11 @@ func ParseQuery(v url.Values) Query {
 	for _, e := range v["ent"] {
 		if e = strings.TrimSpace(e); e != "" {
 			q.Ents[e] = true
+		}
+	}
+	for _, l := range v["loc"] {
+		if l = strings.TrimSpace(l); l != "" {
+			q.Locs[l] = true
 		}
 	}
 	if n, err := strconv.Atoi(strings.TrimSpace(v.Get("from"))); err == nil {
@@ -122,6 +131,12 @@ func (q Query) CatSelected(slug string) bool {
 // entity selected every entity passes.
 func (q Query) EntSelected(name string) bool {
 	return len(q.Ents) == 0 || q.Ents[name]
+}
+
+// LocSelected reports whether a place passes the location filter: with no
+// place selected every place passes.
+func (q Query) LocSelected(name string) bool {
+	return len(q.Locs) == 0 || q.Locs[name]
 }
 
 // Fold lower-cases text for searching and treats "ё" as "е", because people
@@ -153,6 +168,10 @@ func (q Query) Clone() Query {
 	for k, v := range q.Ents {
 		c.Ents[k] = v
 	}
+	c.Locs = make(map[string]bool, len(q.Locs))
+	for k, v := range q.Locs {
+		c.Locs[k] = v
+	}
 	return c
 }
 
@@ -164,6 +183,9 @@ func (q Query) Match(c Cohort, skip Skip) bool {
 		return false
 	}
 	if skip&SkipEnts == 0 && !q.EntSelected(c.Entity) {
+		return false
+	}
+	if skip&SkipLocs == 0 && !q.LocSelected(c.Place) {
 		return false
 	}
 	if q.HasFrom && c.Year < q.From {
@@ -224,11 +246,24 @@ func (q Query) Values() url.Values {
 			v.Add("ent", e)
 		}
 	}
+	if len(q.Locs) > 0 {
+		names := make([]string, 0, len(q.Locs))
+		for l := range q.Locs {
+			names = append(names, l)
+		}
+		sort.Strings(names)
+		for _, l := range names {
+			v.Add("loc", l)
+		}
+	}
 	if q.CatSearch != "" {
 		v.Set("cs", q.CatSearch)
 	}
 	if q.EntSearch != "" {
 		v.Set("es", q.EntSearch)
+	}
+	if q.LocSearch != "" {
+		v.Set("ls", q.LocSearch)
 	}
 	if q.HasFrom {
 		v.Set("from", strconv.Itoa(q.From))
@@ -256,5 +291,5 @@ func (q Query) Link(sel int) string {
 
 // Active reports whether any filter narrows the full set.
 func (q Query) Active() bool {
-	return q.Submitted || len(q.Ents) > 0 || q.HasFrom || q.HasTo || q.Text != ""
+	return q.Submitted || len(q.Ents) > 0 || len(q.Locs) > 0 || q.HasFrom || q.HasTo || q.Text != ""
 }

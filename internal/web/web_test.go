@@ -86,7 +86,7 @@ func TestMapQueryNarrowsMap(t *testing.T) {
 	}
 }
 
-func TestMapHasTwoQueryLists(t *testing.T) {
+func TestMapHasThreeQueryLists(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map", nil)
 	for _, want := range []string{`name="cs"`, `name="es"`, "Categories", "Entities", "<span data-selected>15</span> of 15 selected",
@@ -95,8 +95,8 @@ func TestMapHasTwoQueryLists(t *testing.T) {
 			t.Errorf("missing %q", want)
 		}
 	}
-	if !strings.Contains(body, "<span data-selected>0</span> of 73 selected") || strings.Count(body, `class="facets scroll"`) != 2 {
-		t.Error("both lists must be scrollable lists")
+	if !strings.Contains(body, "<span data-selected>0</span> of 73 selected") || strings.Count(body, `class="facets scroll"`) != 3 {
+		t.Error("all three lists must be scrollable lists")
 	}
 }
 
@@ -184,6 +184,55 @@ func TestEntityCountsIgnoreOwnFilter(t *testing.T) {
 	_, body := do(h, "GET", "/map?ent=Isaac+Newton", nil)
 	if !strings.Contains(body, `value="Leonardo da Vinci"`) || !strings.Contains(body, "Matching cohorts (1)") {
 		t.Error("other entities must stay selectable")
+	}
+}
+
+func TestLocationListFiltersAndAnds(t *testing.T) {
+	_, h := newTestServer(t)
+	for _, want := range []string{`name="ls"`, "Locations", `name="loc" value="Rome"`, "none selected = all locations", "<span data-selected>0</span> of 57 selected"} {
+		if _, body := do(h, "GET", "/map", nil); !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	_, body := do(h, "GET", "/map?loc=Rome&loc=Athens", nil)
+	if !strings.Contains(body, "Matching cohorts (4)") { // Rome 3 + Athens 1
+		t.Error("two places must give their cohorts")
+	}
+	if !strings.Contains(body, `value="Rome" checked`) || !strings.Contains(body, "locations: Athens, Rome") || !strings.Contains(body, "<span data-selected>2</span> of 57 selected") {
+		t.Error("checked state, chip or selected count missing")
+	}
+	// AND with another field
+	_, body = do(h, "GET", "/map?loc=Rome&ent=Isaac+Newton", nil)
+	if !strings.Contains(body, "Matching cohorts (0)") {
+		t.Error("place and entity must be AND")
+	}
+	// the other places keep their own counts while one is selected
+	_, body = do(h, "GET", "/map?loc=Rome", nil)
+	if !strings.Contains(body, `value="Athens"`) || !strings.Contains(body, "Matching cohorts (3)") {
+		t.Error("other places must stay selectable")
+	}
+}
+
+func TestLocationListSearchKeepsHiddenSelection(t *testing.T) {
+	_, h := newTestServer(t)
+	_, body := do(h, "GET", "/map?loc=Rome&ls=lon", nil)
+	if !strings.Contains(body, `value="London"`) || strings.Contains(body, `<input type="checkbox" name="loc" value="Rome"`) {
+		t.Error("search must list London and hide Rome")
+	}
+	if !strings.Contains(body, `<input type="hidden" name="loc" value="Rome">`) {
+		t.Error("selection hidden by the search must survive as hidden input")
+	}
+	_, body = do(h, "GET", "/map?ls=zzzz", nil)
+	if !strings.Contains(body, "No location matches") {
+		t.Error("empty search state missing")
+	}
+	_, body = do(h, "GET", "/map?ls="+url.QueryEscape("санкт"), nil)
+	if !strings.Contains(body, `<input type="checkbox" name="loc" value="Санкт-Петербург"`) {
+		t.Error("Cyrillic place search failed")
+	}
+	_, body = do(h, "GET", "/map?ls=lon", nil)
+	if !strings.Contains(body, `href="/map?loc=Babylon&amp;loc=London&amp;ls=lon"`) {
+		t.Error("select-all-shown link wrong")
 	}
 }
 
@@ -308,18 +357,18 @@ func TestBadRequests(t *testing.T) {
 func TestListsHaveSameLookAndDynamicSearchHooks(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map", nil)
-	if strings.Count(body, `class="qlist"`) != 2 || strings.Count(body, `data-bulk="all"`) != 2 || strings.Count(body, `class="ico"`) < 2 {
-		t.Error("both lists must share one structure")
+	if strings.Count(body, `class="qlist"`) != 3 || strings.Count(body, `data-bulk="all"`) != 3 || strings.Count(body, `class="ico"`) < 3 {
+		t.Error("all lists must share one structure")
 	}
-	// each row of both lists: checkbox + icon + name + count inside li[data-item]
-	if strings.Count(body, `<li data-item>`) != 15+73 {
+	// each row of the lists: checkbox + icon + name + count inside li[data-item]
+	if strings.Count(body, `<li data-item>`) != 15+73+57 {
 		t.Errorf("rows with data-item: %d", strings.Count(body, `<li data-item>`))
 	}
-	if strings.Count(body, `class="empty noresult" hidden`) != 2 {
+	if strings.Count(body, `class="empty noresult" hidden`) != 3 {
 		t.Error("client-side no-result rows missing")
 	}
 	// without the script the Find button still searches on the server
-	if strings.Count(body, ">Find</button>") != 2 {
+	if strings.Count(body, ">Find</button>") != 3 {
 		t.Error("Find fallback missing")
 	}
 }
@@ -344,6 +393,47 @@ func TestMapZoomEnhancement(t *testing.T) {
 	if rec.Code != 200 || !strings.Contains(js, "'wheel'") || !strings.Contains(js, "g.view") ||
 		!strings.Contains(js, "fetch(") || !strings.Contains(js, "location.href = url") {
 		t.Errorf("map.js: %d", rec.Code)
+	}
+}
+
+func TestShowMeHiddenOnlyWhenScriptsRun(t *testing.T) {
+	_, h := newTestServer(t)
+	_, css := do(h, "GET", "/static/style.css", nil)
+	if !strings.Contains(css, ".js .actions { display: none; }") {
+		t.Error("Show me must be hidden only under the .js class")
+	}
+	_, body := do(h, "GET", "/map", nil)
+	if !strings.Contains(body, `class="actions"`) || strings.Contains(body, `class="js`) {
+		t.Error("without scripts the button must stay in the page")
+	}
+}
+
+func TestAgentsTabTimeFilterFeedsGauge(t *testing.T) {
+	_, h := newTestServer(t)
+	_, all := do(h, "GET", "/agents", nil)
+	_, narrow := do(h, "GET", "/agents?from=1900&to=2000", nil)
+	for _, body := range []string{all, narrow} {
+		if !strings.Contains(body, `id="from"`) || !strings.Contains(body, `id="to"`) || !strings.Contains(body, `class="timefilter"`) {
+			t.Fatal("agents tab needs the from/to boxes the gauge mirrors")
+		}
+	}
+	if !strings.Contains(narrow, `value="1900"`) || !strings.Contains(narrow, `value="2000"`) {
+		t.Error("from/to not echoed into the boxes")
+	}
+	if strings.Count(narrow, `class="pt"`) >= strings.Count(all, `class="pt"`) {
+		t.Error("years must narrow the markers on the agents map")
+	}
+}
+
+func TestTimeGaugeSitsAtTopOfHeaderFullWidth(t *testing.T) {
+	_, h := newTestServer(t)
+	_, css := do(h, "GET", "/static/style.css", nil)
+	if !strings.Contains(css, ".gauge { order: -1; flex: 1 1 100%;") || strings.Contains(css, "max-width: 640px") {
+		t.Error("gauge must be a full-width first row of the header")
+	}
+	_, body := do(h, "GET", "/map", nil)
+	if strings.Index(body, `id="from"`) > strings.Index(body, `class="qlist"`) {
+		t.Error("Years must be the first block of the query panel")
 	}
 }
 

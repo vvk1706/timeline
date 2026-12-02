@@ -89,7 +89,7 @@ type facet struct {
 	Swatch   template.HTML
 }
 
-// entFacet is one row of the entity list.
+// entFacet is one row of a name list (entities or locations).
 type entFacet struct {
 	Name    string
 	Count   int
@@ -140,10 +140,13 @@ type pageData struct {
 	Q        model.Query
 	Facets   []facet
 	Ents     []entFacet
+	Locs     []entFacet
 	CatList  listView
 	EntList  listView
+	LocList  listView
 	HidCats  []string // selected categories hidden by the list search
 	HidEnts  []string // selected entities hidden by the list search
+	HidLocs  []string // selected locations hidden by the list search
 	Chips    []chip
 	Rows     []cohortRow
 	Total    int
@@ -247,11 +250,12 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "map", d)
 }
 
-// buildLists fills the two query lists. Each list's counts ignore that list's
+// buildLists fills the three query lists. Each list's counts ignore that list's
 // own filter, so the other values keep meaningful numbers (faceted search).
 func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 	catCount := map[string]int{}
 	entCount := map[string]int{}
+	locCount := map[string]int{}
 	for _, c := range all {
 		if q.Match(c, model.SkipCats) {
 			catCount[c.Category]++
@@ -261,6 +265,12 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 		}
 		if _, ok := entCount[c.Entity]; !ok {
 			entCount[c.Entity] = 0 // entity exists but is filtered out by other fields
+		}
+		if q.Match(c, model.SkipLocs) {
+			locCount[c.Place]++
+		}
+		if _, ok := locCount[c.Place]; !ok {
+			locCount[c.Place] = 0
 		}
 	}
 
@@ -297,39 +307,67 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 	}
 	d.CatList.AllHref, d.CatList.NoneHref = all1.Link(0), none1.Link(0)
 
-	// entities: most cohorts first, then by name
-	names := make([]string, 0, len(entCount))
-	for n := range entCount {
+	d.Ents, d.EntList, d.HidEnts = nameList(entCount, q.Ents, q.EntSearch, func(on bool, names []string) string {
+		c := q.Clone()
+		for _, n := range names {
+			if on {
+				c.Ents[n] = true
+			} else {
+				delete(c.Ents, n)
+			}
+		}
+		return c.Link(0)
+	})
+	d.Locs, d.LocList, d.HidLocs = nameList(locCount, q.Locs, q.LocSearch, func(on bool, names []string) string {
+		c := q.Clone()
+		for _, n := range names {
+			if on {
+				c.Locs[n] = true
+			} else {
+				delete(c.Locs, n)
+			}
+		}
+		return c.Link(0)
+	})
+}
+
+// nameList builds a list of free names (entities, places): most cohorts first,
+// then by name. Only names that pass the list search are returned as rows; the
+// selected ones the search hides are returned separately. link gives the URL
+// that selects (on) or deselects every shown name.
+func nameList(counts map[string]int, sel map[string]bool, search string, link func(on bool, names []string) string) ([]entFacet, listView, []string) {
+	names := make([]string, 0, len(counts))
+	for n := range counts {
 		names = append(names, n)
 	}
 	sort.Slice(names, func(i, j int) bool {
-		if entCount[names[i]] != entCount[names[j]] {
-			return entCount[names[i]] > entCount[names[j]]
+		if counts[names[i]] != counts[names[j]] {
+			return counts[names[i]] > counts[names[j]]
 		}
 		return names[i] < names[j]
 	})
-	d.EntList = listView{Search: q.EntSearch, Total: len(names), Selected: len(q.Ents)}
-	allE, noneE := q.Clone(), q.Clone()
+	lv := listView{Search: search, Total: len(names), Selected: len(sel)}
+	var rows []entFacet
+	var shownNames []string
 	shown := map[string]bool{}
 	for _, n := range names {
-		if !model.NameMatch(n, q.EntSearch) {
+		if !model.NameMatch(n, search) {
 			continue
 		}
 		shown[n] = true
-		d.Ents = append(d.Ents, entFacet{n, entCount[n], q.Ents[n]})
-		allE.Ents[n] = true
-		delete(noneE.Ents, n)
+		shownNames = append(shownNames, n)
+		rows = append(rows, entFacet{n, counts[n], sel[n]})
 	}
-	d.EntList.Shown = len(d.Ents)
-	d.EntList.AllHref, d.EntList.NoneHref = allE.Link(0), noneE.Link(0)
+	lv.Shown = len(rows)
+	lv.AllHref, lv.NoneHref = link(true, shownNames), link(false, shownNames)
 	hid := make([]string, 0)
-	for n := range q.Ents {
+	for n := range sel {
 		if !shown[n] {
 			hid = append(hid, n)
 		}
 	}
 	sort.Strings(hid)
-	d.HidEnts = hid
+	return rows, lv, hid
 }
 
 // chips builds the active-filter chips; each removes one filter (spec 11.3 a).
@@ -378,6 +416,14 @@ func (s *Server) chips(v url.Values, q model.Query) []chip {
 		sort.Strings(names)
 		out = append(out, chip{"entities: " + strings.Join(names, ", "), without("ent")})
 	}
+	if len(q.Locs) > 0 {
+		names := make([]string, 0, len(q.Locs))
+		for l := range q.Locs {
+			names = append(names, l)
+		}
+		sort.Strings(names)
+		out = append(out, chip{"locations: " + strings.Join(names, ", "), without("loc")})
+	}
 	if q.HasFrom || q.HasTo {
 		from, to := "...", "..."
 		if q.HasFrom {
@@ -398,22 +444,38 @@ func (s *Server) chips(v url.Values, q model.Query) []chip {
 
 func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	sel := selID(r)
-	d := pageData{Tab: "agents", Legend: s.legend(), Chat: s.be.Chat()}
+	// from/to come from the time gauge and only narrow the map; only the year part of the query is used
+	q := model.ParseQuery(r.URL.Query())
+	d := pageData{Tab: "agents", Q: q, Legend: s.legend(), Chat: s.be.Chat()}
+	candHref := func(id int) string {
+		v := url.Values{"sel": {strconv.Itoa(id)}}
+		if q.HasFrom {
+			v.Set("from", strconv.Itoa(q.From))
+		}
+		if q.HasTo {
+			v.Set("to", strconv.Itoa(q.To))
+		}
+		return "/agents?" + v.Encode() + "#review"
+	}
 
 	var markers []mapsvg.Marker
 	for _, c := range s.be.Cohorts() {
-		markers = append(markers, s.marker(c, "", false, false))
+		if q.Match(c, 0) {
+			markers = append(markers, s.marker(c, "", false, false))
+		}
 	}
 	for _, c := range s.be.Candidates() {
 		if c.Status != "pending" {
 			continue
 		}
 		d.Pending++
-		markers = append(markers, s.marker(c.Cohort, "/agents?sel="+strconv.Itoa(c.ID)+"#review", true, c.ID == sel))
+		if q.Match(c.Cohort, 0) {
+			markers = append(markers, s.marker(c.Cohort, candHref(c.ID), true, c.ID == sel))
+		}
 	}
 	for _, c := range s.be.Candidates() {
 		d.Cands = append(d.Cands, candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
-			Href: "/agents?sel=" + strconv.Itoa(c.ID) + "#review", Sel: c.ID == sel})
+			Href: candHref(c.ID), Sel: c.ID == sel})
 	}
 	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with published cohorts and %d pending candidates", d.Pending)))
 	d.Notice = r.URL.Query().Get("notice")
