@@ -1,0 +1,15 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "timeline (read-only)",
+      "Group": "Servers",
+      "Host": "db",
+      "Port": 5432,
+      "MaintenanceDB": "chronomap",
+      "Username": "companion_ro",
+      "SSLMode": "prefer",
+      "PassFile": "/.pgpass",
+      "Comment": "Role companion_ro: SELECT only, read-only sessions, 30 s statement timeout (D23)."
+    }
+  }
+}

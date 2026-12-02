@@ -1,0 +1,20 @@
+# Database and its companion. Applied by "make db", separate from the Kafka stack
+# (as "make db" is separate from "make up" in deployments/docker). The namespace is
+# created by ../namespace.yaml. The SQL lives outside this directory, so build with
+# --load-restrictor LoadRestrictionsNone (the Makefile does this).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: timeline
+resources:
+  - db.yaml
+  - db-companion.yaml
+  - networkpolicy.yaml
+# Same files, same order as the init mounts of the compose service "db".
+configMapGenerator:
+  - name: db-initdb
+    files:
+      - 00-roles.sh=../../docker/db/00-roles.sh
+      - 10-schema.sql=../../../migrations/0001_init.sql
+      - 20-grants.sql=../../docker/db/20-grants.sql
+      - 30-mock-data.sql=../../docker/db/30-mock-data.sql
+      - 31-mock-cohorts.sql=../../docker/db/31-mock-cohorts.sql

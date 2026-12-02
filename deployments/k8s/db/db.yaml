@@ -1,0 +1,97 @@
+# PostgreSQL + PostGIS (spec db). Equivalent of the "db" service in
+# deployments/docker/docker-compose.yml. Headless Service "db": db:5432 resolves
+# straight to the pod, reachable only inside the cluster and, via the
+# NetworkPolicy in networkpolicy.yaml, only from pods labelled timeline/db-client=true.
+# Never exposed by a NodePort; for a shell use "make db-psql".
+#
+# The init scripts (roles, schema, grants, mock data) run ONLY on the first start of an
+# empty volume. Secrets come from Secret "db-secrets" ("make db-secrets"), never from env.
+apiVersion: v1
+kind: Service
+metadata:
+  name: db
+  labels:
+    app.kubernetes.io/name: db
+spec:
+  clusterIP: None
+  selector:
+    app.kubernetes.io/name: db
+  ports:
+    - { name: postgres, port: 5432, targetPort: postgres }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: db
+  labels:
+    app.kubernetes.io/name: db
+spec:
+  serviceName: db
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false   # not needed, and its mount would collide with /run/secrets
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999        # "postgres" in the postgis image
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: db
+          image: postgis/postgis:16-3.4
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          env:
+            - { name: POSTGRES_DB, value: chronomap }
+            - { name: POSTGRES_USER, value: chronomap }
+            - { name: POSTGRES_PASSWORD_FILE, value: /run/secrets/db_password }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }   # subdirectory: the volume root is not empty
+          volumeMounts:
+            - { name: pgdata, mountPath: /var/lib/postgresql/data }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+            - { name: initdb, mountPath: /docker-entrypoint-initdb.d, readOnly: true }
+          startupProbe:
+            exec:
+              command: ["pg_isready", "-U", "chronomap", "-d", "chronomap"]
+            periodSeconds: 5
+            failureThreshold: 24
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "chronomap", "-d", "chronomap"]
+            periodSeconds: 5
+            failureThreshold: 6
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: secrets
+          secret:
+            secretName: db-secrets
+            items:
+              - { key: db_password, path: db_password }
+              - { key: db_store_password, path: db_store_password }
+              - { key: db_companion_password, path: db_companion_password }
+        - name: initdb
+          configMap:
+            name: db-initdb
+            defaultMode: 0755          # 00-roles.sh must be executable
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests:
+            storage: 5Gi

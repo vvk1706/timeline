@@ -1,7 +1,7 @@
 DAY 03 REPORT - 2026-12-02
 Project: timeline
-Release: day-03 work is in 7dfa440 (v0.3.04); the evening work (items 9-12) is
-         uncommitted on top of it
+Release: day-03 work is in 7dfa440 (v0.3.04), 7475dcd (v0.3.04.1) and 3b618e1
+         (v0.3.04.2); the database work (items 13-17) is uncommitted on top
 
 SUMMARY
 Pulled origin/main (day-02 work), then reorganised the repository (deployments/,
@@ -12,8 +12,11 @@ that is synchronised with the Years boxes. In the evening: gauge and Agents-tab
 layout changes, a Locations query list on the Map tab, and a rewrite of the
 specification into a set of 19 linked documents with five new decisions
 (D22-D26: no description limits, read-only companions, command-center,
-connections, connection builder agent). Specification only for the last part:
-no architecture or technology choices were made.
+connections, connection builder agent). Specification only for that part: no
+architecture or technology choices were made. Late evening: built the database
+and its companion from that specification, in Docker Compose and Kubernetes:
+PostgreSQL/PostGIS with the full target schema, two restricted roles, mock data,
+and pgAdmin as the read-only db-companion.
 
 ACTIVITIES
 
@@ -167,18 +170,89 @@ ACTIVITIES
       namespace timeline) were both rebuilt and restarted with the latest web
       image; web healthy in both.
 
+13. Database container (db), Docker Compose
+    - New service db: postgis/postgis:16-3.4, volume pgdata, database and owner
+      chronomap, password from a secret file (POSTGRES_PASSWORD_FILE). New
+      internal network dbnet; no published port. Healthcheck pg_isready.
+    - migrations/0001_init.sql: the target schema of projects/src/include/
+      schema.sql (DDL only, example queries removed): 28 tables, postgis and
+      pg_trgm, time_bucket(), the 12 starter categories. migrate does not exist
+      yet, so the file is mounted as an init script (first start of an empty
+      volume only).
+    - Roles (db/00-roles.sh, db/20-grants.sql): store_rw = DML, no DDL;
+      companion_ro = SELECT only, default_transaction_read_only, statement
+      timeout 30 s, 5 connections (D23). Passwords come from secret files.
+    - Mock data (db/30-mock-data.sql, db/31-mock-cohorts.sql): 19 locations,
+      25 entities with historical names and state lineages, 18 cohorts
+      (published, needs_review, rejected; day/month/year precision; Julian and
+      Gregorian; a prehistoric one; one route geometry), 18 sources, 6
+      connections (one-way and two-way), jobs, events, results, agent status,
+      outbox, settings.
+      This breaks D7 (empty dictionaries) on purpose; it is development data.
+
+14. db-companion (pgAdmin 4), Docker Compose
+    - db/companion/Dockerfile: dpage/pgadmin4:9.15 (build arg), servers.json
+      pre-registers "timeline (read-only)" as companion_ro. Login and database
+      password are not in the image: secret files
+      (PGADMIN_DEFAULT_PASSWORD_FILE, PGPASS_FILE). Host port 127.0.0.1:8082
+      (loopback), networks dbnet + uinet, not on busnet.
+    - Issue: with cap_drop ALL the container crashed ("bad interpreter:
+      Operation not permitted"); the image's python3 has the file capability
+      cap_net_bind_service. Fixed with cap_add NET_BIND_SERVICE. Added a
+      healthcheck on /misc/ping.
+    - Makefile: secrets (random passwords into deployments/docker/secrets,
+      git-ignored), db, db-psql, db-reset.
+
+15. Verification, Docker
+    - Schema and data loaded without errors: 28 tables, 18 cohorts, 25 entities,
+      19 locations, 6 connections; time_bucket gives -44 -> -50 and the
+      17000 BCE cohort spans buckets -17000..-15000.
+    - companion_ro: SELECT works; DELETE and CREATE TABLE fail ("read-only
+      transaction"). store_rw: UPDATE works, CREATE TABLE denied. db has no
+      published port; dbnet is internal; the companion is not on busnet.
+    - pgAdmin /login 200; the stored .pgpass logs in as companion_ro.
+
+16. Database and companion on Kubernetes (deployments/k8s/db/)
+    - db.yaml: headless Service db and StatefulSet db (postgis 16-3.4, 5 Gi
+      volumeClaimTemplate pgdata, PGDATA in a subdirectory, non-root 999).
+      db-companion.yaml: Deployment (Recreate), 1 Gi PVC pgadmindata, NodePort
+      Service 31082. networkpolicy.yaml db-clients-only: only pods labelled
+      timeline/db-client=true reach 5432.
+    - kustomization.yaml builds the ConfigMap db-initdb from the same files as
+      Docker (roles script, migrations/0001_init.sql, grants, mock data), so the
+      two deployments cannot drift. Separate from the Kafka kustomization.
+    - k8s/Makefile: db-image, db-secrets (Secrets db-secrets and
+      db-companion-secrets from deployments/docker/secrets, same passwords as
+      Docker), db, db-ui, db-psql, db-down, db-reset.
+    - Issue: db-0 failed to start; Kubernetes mounts the service account token
+      under /run/secrets/kubernetes.io, which collides with our /run/secrets
+      Secret mount (read-only file system). Fixed with
+      automountServiceAccountToken: false on both pods.
+    - Verified on kind-mk: db-0 and db-companion 1/1 Running; same row counts
+      and role checks as Docker; /login 200 through NodePort 31082
+      (http://172.22.0.6:31082) and through a port-forward. Kafka and web pods
+      were not touched.
+
+17. Logins
+    - pgAdmin (Docker and k8s, same value): admin@example.org and the content
+      of deployments/docker/secrets/pgadmin_password. The server entry
+      "timeline (read-only)" is preloaded and needs no database password.
+
 CURRENT STATE
-   - Docker: timeline-web healthy (http://127.0.0.1:8086), kafka healthy,
-     Kafka UI http://127.0.0.1:8081.
-   - k8s (kind-mk, namespace timeline): kafka-0, kafka-companion, web 1/1
-     Running; "make web" / "make ui" in deployments/k8s forward to 8086 /
-     8081 (stop the Docker stack first, the ports are shared). The Makefile
-     defaults to context orbstack, which does not exist on this machine: pass
-     CONTEXT=kind-mk.
-   - Git: branch main, HEAD 7dfa440 (v0.3.04). Uncommitted: internal/model,
-     internal/web (web.go, web_test.go, map.html, agents.html, gauge.js,
-     style.css), projects/ (build.py, src/, spec/, specifications.*) and this
-     report. Nothing has been pushed.
+   - Docker: timeline-web healthy (http://127.0.0.1:8086), kafka healthy, Kafka
+     UI http://127.0.0.1:8081, timeline-db healthy, timeline-db-companion
+     (pgAdmin) healthy at http://127.0.0.1:8082.
+   - k8s (kind-mk, namespace timeline): kafka-0, kafka-companion, web, db-0 and
+     db-companion 1/1 Running. pgAdmin at http://172.22.0.6:31082 (NodePort
+     31082, any node IP) or "make db-ui" (8082). "make web" / "make ui" forward
+     to 8086 / 8081 (stop the Docker stack first, the ports are shared). The
+     Makefile defaults to context orbstack, which does not exist on this
+     machine: pass CONTEXT=kind-mk.
+   - Git: branch main, HEAD 3b618e1 (v0.3.04.2). Uncommitted: .gitignore,
+     deployments/docker (Makefile, docker-compose.yml, db/), deployments/k8s
+     (Makefile, db/), db/companion/, migrations/ and this report. Nothing has
+     been pushed. The generated secrets are in deployments/docker/secrets
+     (git-ignored).
 
 OPEN POINTS
    - Script budget: the old spec set 3 KB for app.js (2.4 KB, test enforces
@@ -208,3 +282,20 @@ OPEN POINTS
      "docker compose up -d --build web" in deployments/docker.
    - Unrelated to this project: a "gospace" container on this machine is
      restarting in a loop (exit 1).
+   - Database: the specification still calls db and db-companion "planned" and
+     says there is no migrations/ directory; projects/src needs updating (and
+     "python3 projects/build.py") once the work is accepted.
+   - The mock data is loaded by the init scripts and breaks D7 on purpose. The
+     init scripts run only on an empty volume; a real migrate job (store
+     migrate) will replace the schema mount. Q22 (tool, roles, replica) is
+     answered only provisionally: pgAdmin, one read-only role, direct reads.
+   - The Docker and the Kubernetes database are separate; data changed in one
+     does not appear in the other. Both pgAdmin instances want host port 8082,
+     so "make db-ui" fails while the Docker one runs.
+   - store_rw cannot create objects, so later migrations must run as the owner
+     chronomap. Default privileges were set for tables that chronomap creates.
+   - The pgAdmin image is pinned to 9.15 and runs with NET_BIND_SERVICE added
+     back; the NetworkPolicy db-clients-only is enforced only if the CNI
+     supports it (not checked on kind).
+   - Not tested: the k8s db targets on the orbstack context; backup (pg_dump,
+     spec db#backup) and the db StatefulSet restart with existing data.

@@ -1,0 +1,92 @@
+# db-companion: pgAdmin 4 with the read-only role companion_ro (spec db-companion, D23).
+# Equivalent of the "db-companion" service in deployments/docker/docker-compose.yml.
+# Exposed on every node via NodePort 31082 (http://<node-ip>:31082); "make db-ui"
+# port-forwards to http://127.0.0.1:8082. Login and database password come from
+# Secret "db-companion-secrets" ("make db-secrets").
+apiVersion: v1
+kind: Service
+metadata:
+  name: db-companion
+  labels:
+    app.kubernetes.io/name: db-companion
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: db-companion
+  ports:
+    - { name: http, port: 8080, targetPort: http, nodePort: 31082 }
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pgadmindata
+  labels:
+    app.kubernetes.io/name: db-companion
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: db-companion
+  labels:
+    app.kubernetes.io/name: db-companion
+spec:
+  replicas: 1
+  strategy: { type: Recreate }          # one pod owns the ReadWriteOnce volume
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: db-companion
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: db-companion
+        timeline/db-client: "true"      # allowed to reach db:5432 (see networkpolicy.yaml)
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false   # not needed, and its mount would collide with /run/secrets
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 5050
+        runAsGroup: 0
+        fsGroup: 0
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: timeline-db-companion
+          image: timeline-db-companion:0.1
+          imagePullPolicy: IfNotPresent   # built locally (db/companion/Dockerfile) and loaded with "make db-image"
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: PGADMIN_DEFAULT_EMAIL, value: admin@example.org }
+            - { name: PGADMIN_DEFAULT_PASSWORD_FILE, value: /run/secrets/pgadmin_password }
+            - { name: PGPASS_FILE, value: /run/secrets/db_companion_pgpass }
+          volumeMounts:
+            - { name: pgadmindata, mountPath: /var/lib/pgadmin }
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+          startupProbe:
+            httpGet: { path: /misc/ping, port: http }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /misc/ping, port: http }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 768Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+              add: ["NET_BIND_SERVICE"]   # the image's python3 carries this file capability; exec fails without it
+      volumes:
+        - name: pgadmindata
+          persistentVolumeClaim:
+            claimName: pgadmindata
+        - name: secrets
+          secret:
+            secretName: db-companion-secrets

@@ -1,6 +1,6 @@
 COMPOSE = docker compose
 
-.PHONY: up down topics debug logs ui-logs ps reset
+.PHONY: up down topics debug logs ui-logs ps reset secrets db db-psql db-reset
 
 up:            ## start Kafka, create topics, start Kafka UI (http://127.0.0.1:8081)
 	$(COMPOSE) up -d --wait kafka
@@ -29,3 +29,20 @@ ps:
 
 reset:         ## stop and DELETE the kafkadata volume
 	$(COMPOSE) down -v
+
+secrets:       ## generate local passwords once (deployments/docker/secrets, git-ignored)
+	@mkdir -p secrets && cd secrets && \
+	for f in db_password db_store_password db_companion_password pgadmin_password; do \
+	  [ -s $$f ] || { head -c 18 /dev/urandom | base64 | tr -d '/+=\n' > $$f; }; done && \
+	printf 'db:5432:chronomap:companion_ro:%s\n' "$$(cat db_companion_password)" > db_companion_pgpass && \
+	chmod 644 * && echo "secrets ready (pgAdmin login: admin@example.org / secrets/pgadmin_password)"
+
+db: secrets    ## start the database and the pgAdmin companion (http://127.0.0.1:8082)
+	$(COMPOSE) up -d --build --wait db db-companion
+
+db-psql:       ## psql as the owner inside the db container
+	$(COMPOSE) exec db psql -U chronomap chronomap
+
+db-reset:      ## stop db + companion and DELETE pgdata/pgadmindata (schema and mock data are re-applied on next `make db`)
+	$(COMPOSE) rm -sf db-companion db
+	docker volume rm -f timeline_pgdata timeline_pgadmindata

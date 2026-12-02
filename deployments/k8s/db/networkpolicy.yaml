@@ -1,0 +1,20 @@
+# Equivalent of the internal "dbnet" network (spec db#access): only pods that carry
+# the label timeline/db-client=true (db-companion now; store and migrate later) may
+# reach PostgreSQL on 5432. web, agents, kafka and the other companions are excluded.
+# Enforced only if the cluster's CNI supports NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: db-clients-only
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: db
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              timeline/db-client: "true"
+      ports:
+        - { protocol: TCP, port: 5432 }
