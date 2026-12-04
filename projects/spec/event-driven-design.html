@@ -99,7 +99,7 @@
 </li>
 <li>The price is that every read costs a Kafka round trip, so web caches rendered maps and the target latency is checked early (see <a href="quality-roadmap.html#performance">quality</a>).
 </li></ul>
-<div class="box"><p><strong>Implementation status.</strong> Kafka, the topics and the Kafka UI are built and deployed. No container produces or consumes messages yet: web still runs on an in-memory mock (<a href="web.html#backend">web</a>). The bus code <code>internal/bus</code> does not exist yet (<a href="building-blocks.html#repo">building blocks</a>).</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Kafka, the topics and the Kafka UI are built and deployed. The bus code is <code>internal/bus</code> (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes <code>store.commands</code> and <code>query.requests</code> and publishes through the outbox (<a href="store.html">store</a>). web uses the bus when <code>KAFKA_BROKERS</code> is set: it sends queries and commands, and listens to <code>cohort.published</code> to clear its caches (<code>dictionary.changed</code> is not used yet; categories expire after 60 s) (<a href="web.html#backend">web</a>). Not built: agents, job projections, lookup requests. web publishes <code>jobs.manual</code> but nothing consumes it yet.</p></div>
 <h2 id="topics"><span class="n">2</span>Topic catalogue</h2>
 <p>Names are lower-case and dot-separated. Every topic has 6 partitions and replication factor 1 (single broker). Messages are JSON with the envelope below and stay under 1 MB; large content travels by reference. The list is created by <a href="kafka.html#topics-script"><code>kafka/create-topics.sh</code></a>, which is idempotent. It creates <strong>34 topics</strong>.</p>
 <h3 id="topics-commands"><span class="n">2.1</span>Commands</h3>
@@ -124,12 +124,13 @@
 <p>Short-lived topics (retention 1 day).</p>
 <table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
 <tr><td><code>query.requests</code></td><td>web</td><td>store</td><td>Map, facet, list and trace queries (the AST, never SQL).</td></tr>
-<tr><td><code>query.replies</code></td><td>store</td><td>web</td><td>Answers, correlated by id, paged.</td></tr>
+<tr><td><code>query.replies</code></td><td>store</td><td>web</td><td>Answers, correlated by id, paged. Also carries <code>command.result.v1</code>, the answer to a command that set <code>reply_to</code>.</td></tr>
 <tr><td><code>lookup.requests</code></td><td>agents</td><td>store</td><td>Dictionary and authority lookups for the Resolver.</td></tr>
 <tr><td><code>lookup.replies</code></td><td>store</td><td>agents</td><td>Answers to the above.</td></tr>
 </tbody></table>
 <h3 id="topics-failure"><span class="n">2.4</span>Failure handling</h3>
-<p>For each of the five consumed pipeline topics (<code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>store.commands</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>) there are three delayed-retry topics, <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code>, and a dead-letter topic <code>.dlq</code> (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + <code>dictionary.changed</code> + 4 request/reply + 20 failure topics = <strong>34</strong>. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in <a href="kafka-ui.html">Kafka UI</a>.</p>
+<p>For each of the five consumed pipeline topics (<code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>store.commands</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>) there are three delayed-retry topics, <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code>, and a dead-letter topic <code>.dlq</code> (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + <code>dictionary.changed</code> + 4 request/reply + 20 failure topics = <strong>34</strong>. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in <a href="kafka-ui.html">Kafka UI</a>. Built in <code>internal/bus</code>: the consumer sends a failed message to the next retry topic with an <code>error</code> header and after the last tier to the dead-letter topic; a message that is not a valid envelope goes straight to the dead-letter topic.</p>
+<p>Reply flow (built): web sends a command with <code>reply_to = query.replies</code> and a fresh <code>correlation_id</code>; store applies it in one transaction and answers <code>command.result.v1</code> with the same <code>correlation_id</code>. A duplicate delivery is answered with <code>duplicate=true</code>. web waits at most 5 s (<a href="web.html#backend">web</a>).</p>
 <h3 id="topics-planned"><span class="n">2.5</span>Planned topics</h3>
 <p>Not created by <code>create-topics.sh</code> and not in the count of 34. They arrive with the containers that need them; names are provisional (Q24).</p>
 <table><thead><tr><th>Topic</th><th>From</th><th>To</th><th>Purpose</th></tr></thead><tbody>
@@ -137,7 +138,7 @@
 <tr><td><code>agent.control</code></td><td>command-center</td><td>agents</td><td>Enable or disable an agent type, set concurrency, kill switch. Read between steps.</td></tr>
 <tr><td><code>observe.*</code> (if chosen)</td><td>agents</td><td>agents-companion</td><td>Only if the observation channel needs more than <code>agent.heartbeat</code> and <code>job.events</code> (<a href="agents-companion.html#channel">agents-companion</a>).</td></tr>
 </tbody></table>
-<p>New message types on existing topics: <code>connection.upsert.v1</code>, <code>connection.review.v1</code> on <code>store.commands</code>; <code>connection.changed.v1</code> as a variant of <code>cohort.published</code>, planned (<a href="apis.html#bus-api">APIs</a>).</p>
+<p>New message types on existing topics: <code>connection.upsert.v1</code> on <code>store.commands</code> and <code>connection.changed.v1</code> as a variant of <code>cohort.published</code> are built; connection review goes through <code>review.decide.v1</code> with target <code>connection</code> (<a href="apis.html#bus-api">APIs</a>).</p>
 <h2 id="envelope"><span class="n">3</span>Message envelope</h2>
 <p>All topics use one envelope. The type and version make evolution explicit; consumers ignore unknown fields; changes are additive only.</p>
 <table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>

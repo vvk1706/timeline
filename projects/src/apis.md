@@ -12,7 +12,7 @@ summary: Every interface of the system on one page: the bus API (topics and payl
 | Query string (the query is a URL) | Browser and web | stage 1 built | [below](apis#query-params) |
 | Server-Sent Events | web to Browser | planned | [below](apis#sse) |
 | JSON read API | Tools and web | planned | [below](apis#json-api) |
-| Bus API (Kafka topics) | All containers | topics built, no producers yet | [event-driven design](event-driven-design#topics) |
+| Bus API (Kafka topics) | All containers | built for store and web (commands, queries, events); agents planned | [event-driven design](event-driven-design#topics) |
 | Health | Orchestrator and web | built for web and Kafka UI | [below](apis#health) |
 | Kafka UI | Browser and Kafka | built | [Kafka UI](kafka-ui) |
 | Companions (database, agents) | Browser and the operated container | planned, read-only | [db-companion](db-companion), [agents-companion](agents-companion) |
@@ -109,23 +109,24 @@ Planned, read-only, for tooling and tests. All accept the query string above.
 
 ## Bus API {#bus-api}
 
-The contract between containers is the topic catalogue and envelope in [event-driven design](event-driven-design#topics). Payload structs are Go types in `internal/bus` (not yet written). This table lists the planned message types; names follow `<noun>.<verb>.v<N>`.
+The contract between containers is the topic catalogue and envelope in [event-driven design](event-driven-design#topics). Payload structs are Go types in `internal/bus` (`messages.go`, `topics.go`). Types marked built are implemented by store and web; names follow `<noun>.<verb>.v<N>`. A command sets `reply_to` (normally `query.replies`) to get a `command.result.v1` back with the same `correlation_id`; without it the command is fire and forget.
 
 | Type | Topic | Payload (summary) |
 |---|---|---|
-| `job.requested.v1` | `jobs.manual`, `jobs.scheduled` | job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run). |
+| `job.requested.v1` (web publishes it, nobody consumes it yet) | `jobs.manual`, `jobs.scheduled` | job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run). |
 | `job.control.v1` | `job.control` | action = pause, resume, cancel. |
 | `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | step, message, counters, result rows. |
 | `doc.fetched.v1` | `doc.fetched` | raw_document_id, url, section number, text. |
 | `cohort.candidate.v1` | `cohort.candidates` | extractor JSON: entity name, what, category slug, place name, when, quote. |
-| `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` | `store.commands` | the data to write. |
-| `connection.upsert.v1`, `connection.category.edit.v1` (planned) | `store.commands` | a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list. |
+| `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` (built) | `store.commands` | the data to write. Details: `category.edit` has an action (create, update, archive, restore, merge); `entity.upsert` and `location.upsert` match an existing row by id, authority id or name; `cohort.upsert` applies the publish policy when no status is given; `review.decide` targets `cohort`, `connection` or `cohorts_above` with approve or reject; `raw_document.save` checks that the id is the sha256 of the body. |
+| `command.result.v1` (built) | `query.replies` | the store's answer to a command: ok, code (`invalid`, `not_found`, `conflict`, `duplicate`, `internal`), created id, ids or count. |
+| `connection.upsert.v1` (built), `connection.category.edit.v1` (planned) | `store.commands` | a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list. |
 | `setting.set.v1`, `agent.control.v1` (planned) | `store.commands`, `agent.control` | an operator command from the [command-center](command-center#settings). |
-| `query.run.v1` | `query.requests` | query AST, paging, reply_to. |
-| `query.reply.v1` | `query.replies` | part = map, coverage, facets or list; page; items. |
+| `query.run.v1` (built, fixed kinds) | `query.requests` | kind `ping`, `categories`, `cohorts`, `candidates`, `cohort` or `connections`, typed params, offset and limit. The AST form is planned. |
+| `query.reply.v1` (built) | `query.replies` | kind, ok, offset, next (0 on the last page), total, items. Coverage and facets are planned. |
 | `lookup.run.v1` / `lookup.reply.v1` | `lookup.*` | dictionary or authority lookup. |
-| `cohort.published.v1`, `dictionary.changed.v1` | events | the changed row and its version. |
-| `connection.changed.v1` (planned) | event | a connection was created, reviewed or changed (target: a variant of `cohort.published`). |
+| `cohort.published.v1`, `dictionary.changed.v1` (built) | events | the changed row id and the kind of change; sent from the outbox. |
+| `connection.changed.v1` (built) | `cohort.published` | a connection was created, reviewed or changed; a variant of `cohort.published`. |
 | `agent.heartbeat.v1` | `agent.heartbeat` | agent id, type, current job, stats. |
 
 The extractor payload (what an agent publishes on `cohort.candidates`) is, per candidate:

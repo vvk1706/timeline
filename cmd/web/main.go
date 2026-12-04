@@ -1,5 +1,6 @@
 // Command web serves the Chronomap presentation layer (spec section 9).
-// Until the store and agents containers exist it runs on an in-memory mock.
+// With KAFKA_BROKERS set it reads and writes through the store over Kafka;
+// without it, it runs on an in-memory mock.
 package main
 
 import (
@@ -16,6 +17,7 @@ import (
 
 	"chronomap/data/naturalearth"
 	"chronomap/internal/mock"
+	"chronomap/internal/remote"
 	"chronomap/internal/web"
 )
 
@@ -47,7 +49,23 @@ func main() {
 	if *hc {
 		os.Exit(healthcheck(addr))
 	}
-	srv, err := web.New(mock.New(), naturalearth.Countries)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var be web.Backend
+	if brokers := os.Getenv("KAFKA_BROKERS"); brokers != "" {
+		rb, closeBus, err := remote.Start(ctx, brokers, slog.Default())
+		if err != nil {
+			slog.Error("kafka", "err", err)
+			os.Exit(1)
+		}
+		defer closeBus()
+		be = rb
+		slog.Info("backend: store over kafka", "brokers", brokers)
+	} else {
+		be = mock.New()
+		slog.Info("backend: in-memory mock (KAFKA_BROKERS not set)")
+	}
+	srv, err := web.New(be, naturalearth.Countries)
 	if err != nil {
 		slog.Error("init", "err", err)
 		os.Exit(1)
@@ -70,7 +88,8 @@ func main() {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGINT, syscall.SIGTERM)
 	<-stop
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	_ = hs.Shutdown(ctx)
+	cancel()
+	shutdown, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	_ = hs.Shutdown(shutdown)
 }

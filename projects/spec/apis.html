@@ -94,7 +94,7 @@
 <tr><td>Query string (the query is a URL)</td><td>Browser and web</td><td>stage 1 built</td><td><a href="apis.html#query-params">below</a></td></tr>
 <tr><td>Server-Sent Events</td><td>web to Browser</td><td>planned</td><td><a href="apis.html#sse">below</a></td></tr>
 <tr><td>JSON read API</td><td>Tools and web</td><td>planned</td><td><a href="apis.html#json-api">below</a></td></tr>
-<tr><td>Bus API (Kafka topics)</td><td>All containers</td><td>topics built, no producers yet</td><td><a href="event-driven-design.html#topics">event-driven design</a></td></tr>
+<tr><td>Bus API (Kafka topics)</td><td>All containers</td><td>built for store and web (commands, queries, events); agents planned</td><td><a href="event-driven-design.html#topics">event-driven design</a></td></tr>
 <tr><td>Health</td><td>Orchestrator and web</td><td>built for web and Kafka UI</td><td><a href="apis.html#health">below</a></td></tr>
 <tr><td>Kafka UI</td><td>Browser and Kafka</td><td>built</td><td><a href="kafka-ui.html">Kafka UI</a></td></tr>
 <tr><td>Companions (database, agents)</td><td>Browser and the operated container</td><td>planned, read-only</td><td><a href="db-companion.html">db-companion</a>, <a href="agents-companion.html">agents-companion</a></td></tr>
@@ -168,21 +168,22 @@
 <tr><td><code>GET /api/v1/connections?cohort=&amp;category=&amp;direction=</code>, <code>/connections/{id}</code>, <code>/connection-categories</code></td><td>Connections and their categories (target).</td></tr>
 </tbody></table>
 <h2 id="bus-api"><span class="n">7</span>Bus API</h2>
-<p>The contract between containers is the topic catalogue and envelope in <a href="event-driven-design.html#topics">event-driven design</a>. Payload structs are Go types in <code>internal/bus</code> (not yet written). This table lists the planned message types; names follow <code>&lt;noun&gt;.&lt;verb&gt;.v&lt;N&gt;</code>.</p>
+<p>The contract between containers is the topic catalogue and envelope in <a href="event-driven-design.html#topics">event-driven design</a>. Payload structs are Go types in <code>internal/bus</code> (<code>messages.go</code>, <code>topics.go</code>). Types marked built are implemented by store and web; names follow <code>&lt;noun&gt;.&lt;verb&gt;.v&lt;N&gt;</code>. A command sets <code>reply_to</code> (normally <code>query.replies</code>) to get a <code>command.result.v1</code> back with the same <code>correlation_id</code>; without it the command is fire and forget.</p>
 <table><thead><tr><th>Type</th><th>Topic</th><th>Payload (summary)</th></tr></thead><tbody>
-<tr><td><code>job.requested.v1</code></td><td><code>jobs.manual</code>, <code>jobs.scheduled</code></td><td>job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run).</td></tr>
+<tr><td><code>job.requested.v1</code> (web publishes it, nobody consumes it yet)</td><td><code>jobs.manual</code>, <code>jobs.scheduled</code></td><td>job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run).</td></tr>
 <tr><td><code>job.control.v1</code></td><td><code>job.control</code></td><td>action = pause, resume, cancel.</td></tr>
 <tr><td><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code></td><td><code>job.events</code></td><td>step, message, counters, result rows.</td></tr>
 <tr><td><code>doc.fetched.v1</code></td><td><code>doc.fetched</code></td><td>raw_document_id, url, section number, text.</td></tr>
 <tr><td><code>cohort.candidate.v1</code></td><td><code>cohort.candidates</code></td><td>extractor JSON: entity name, what, category slug, place name, when, quote.</td></tr>
-<tr><td><code>raw_document.save.v1</code>, <code>entity.upsert.v1</code>, <code>location.upsert.v1</code>, <code>cohort.upsert.v1</code>, <code>review.decide.v1</code>, <code>category.edit.v1</code></td><td><code>store.commands</code></td><td>the data to write.</td></tr>
-<tr><td><code>connection.upsert.v1</code>, <code>connection.category.edit.v1</code> (planned)</td><td><code>store.commands</code></td><td>a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list.</td></tr>
+<tr><td><code>raw_document.save.v1</code>, <code>entity.upsert.v1</code>, <code>location.upsert.v1</code>, <code>cohort.upsert.v1</code>, <code>review.decide.v1</code>, <code>category.edit.v1</code> (built)</td><td><code>store.commands</code></td><td>the data to write. Details: <code>category.edit</code> has an action (create, update, archive, restore, merge); <code>entity.upsert</code> and <code>location.upsert</code> match an existing row by id, authority id or name; <code>cohort.upsert</code> applies the publish policy when no status is given; <code>review.decide</code> targets <code>cohort</code>, <code>connection</code> or <code>cohorts_above</code> with approve or reject; <code>raw_document.save</code> checks that the id is the sha256 of the body.</td></tr>
+<tr><td><code>command.result.v1</code> (built)</td><td><code>query.replies</code></td><td>the store's answer to a command: ok, code (<code>invalid</code>, <code>not_found</code>, <code>conflict</code>, <code>duplicate</code>, <code>internal</code>), created id, ids or count.</td></tr>
+<tr><td><code>connection.upsert.v1</code> (built), <code>connection.category.edit.v1</code> (planned)</td><td><code>store.commands</code></td><td>a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list.</td></tr>
 <tr><td><code>setting.set.v1</code>, <code>agent.control.v1</code> (planned)</td><td><code>store.commands</code>, <code>agent.control</code></td><td>an operator command from the <a href="command-center.html#settings">command-center</a>.</td></tr>
-<tr><td><code>query.run.v1</code></td><td><code>query.requests</code></td><td>query AST, paging, reply_to.</td></tr>
-<tr><td><code>query.reply.v1</code></td><td><code>query.replies</code></td><td>part = map, coverage, facets or list; page; items.</td></tr>
+<tr><td><code>query.run.v1</code> (built, fixed kinds)</td><td><code>query.requests</code></td><td>kind <code>ping</code>, <code>categories</code>, <code>cohorts</code>, <code>candidates</code>, <code>cohort</code> or <code>connections</code>, typed params, offset and limit. The AST form is planned.</td></tr>
+<tr><td><code>query.reply.v1</code> (built)</td><td><code>query.replies</code></td><td>kind, ok, offset, next (0 on the last page), total, items. Coverage and facets are planned.</td></tr>
 <tr><td><code>lookup.run.v1</code> / <code>lookup.reply.v1</code></td><td><code>lookup.*</code></td><td>dictionary or authority lookup.</td></tr>
-<tr><td><code>cohort.published.v1</code>, <code>dictionary.changed.v1</code></td><td>events</td><td>the changed row and its version.</td></tr>
-<tr><td><code>connection.changed.v1</code> (planned)</td><td>event</td><td>a connection was created, reviewed or changed (target: a variant of <code>cohort.published</code>).</td></tr>
+<tr><td><code>cohort.published.v1</code>, <code>dictionary.changed.v1</code> (built)</td><td>events</td><td>the changed row id and the kind of change; sent from the outbox.</td></tr>
+<tr><td><code>connection.changed.v1</code> (built)</td><td><code>cohort.published</code></td><td>a connection was created, reviewed or changed; a variant of <code>cohort.published</code>.</td></tr>
 <tr><td><code>agent.heartbeat.v1</code></td><td><code>agent.heartbeat</code></td><td>agent id, type, current job, stats.</td></tr>
 </tbody></table>
 <p>The extractor payload (what an agent publishes on <code>cohort.candidates</code>) is, per candidate:</p>

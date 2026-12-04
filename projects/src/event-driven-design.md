@@ -12,7 +12,7 @@ Decision G12 / P1: **Kafka is the only integration path between containers.** Th
 - A bug in a page cannot reach the data except through the store's validated commands and queries.
 - The price is that every read costs a Kafka round trip, so web caches rendered maps and the target latency is checked early (see [quality](quality-roadmap#performance)).
 
-> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. No container produces or consumes messages yet: web still runs on an in-memory mock ([web](web#backend)). The bus code `internal/bus` does not exist yet ([building blocks](building-blocks#repo)).
+> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. The bus code is `internal/bus` (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes `store.commands` and `query.requests` and publishes through the outbox ([store](store)). web uses the bus when `KAFKA_BROKERS` is set: it sends queries and commands, and listens to `cohort.published` to clear its caches (`dictionary.changed` is not used yet; categories expire after 60 s) ([web](web#backend)). Not built: agents, job projections, lookup requests. web publishes `jobs.manual` but nothing consumes it yet.
 
 ## Topic catalogue {#topics}
 
@@ -49,13 +49,15 @@ Short-lived topics (retention 1 day).
 | Topic | From | To | Purpose |
 |---|---|---|---|
 | `query.requests` | web | store | Map, facet, list and trace queries (the AST, never SQL). |
-| `query.replies` | store | web | Answers, correlated by id, paged. |
+| `query.replies` | store | web | Answers, correlated by id, paged. Also carries `command.result.v1`, the answer to a command that set `reply_to`. |
 | `lookup.requests` | agents | store | Dictionary and authority lookups for the Resolver. |
 | `lookup.replies` | store | agents | Answers to the above. |
 
 ### Failure handling {#topics-failure}
 
-For each of the five consumed pipeline topics (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`, `cohort.candidates`) there are three delayed-retry topics, `.retry.1m`, `.retry.10m`, `.retry.1h`, and a dead-letter topic `.dlq` (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + `dictionary.changed` + 4 request/reply + 20 failure topics = **34**. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in [Kafka UI](kafka-ui).
+For each of the five consumed pipeline topics (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`, `cohort.candidates`) there are three delayed-retry topics, `.retry.1m`, `.retry.10m`, `.retry.1h`, and a dead-letter topic `.dlq` (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + `dictionary.changed` + 4 request/reply + 20 failure topics = **34**. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in [Kafka UI](kafka-ui). Built in `internal/bus`: the consumer sends a failed message to the next retry topic with an `error` header and after the last tier to the dead-letter topic; a message that is not a valid envelope goes straight to the dead-letter topic.
+
+Reply flow (built): web sends a command with `reply_to = query.replies` and a fresh `correlation_id`; store applies it in one transaction and answers `command.result.v1` with the same `correlation_id`. A duplicate delivery is answered with `duplicate=true`. web waits at most 5 s ([web](web#backend)).
 
 ### Planned topics {#topics-planned}
 
@@ -67,7 +69,7 @@ Not created by `create-topics.sh` and not in the count of 34. They arrive with t
 | `agent.control` | command-center | agents | Enable or disable an agent type, set concurrency, kill switch. Read between steps. |
 | `observe.*` (if chosen) | agents | agents-companion | Only if the observation channel needs more than `agent.heartbeat` and `job.events` ([agents-companion](agents-companion#channel)). |
 
-New message types on existing topics: `connection.upsert.v1`, `connection.review.v1` on `store.commands`; `connection.changed.v1` as a variant of `cohort.published`, planned ([APIs](apis#bus-api)).
+New message types on existing topics: `connection.upsert.v1` on `store.commands` and `connection.changed.v1` as a variant of `cohort.published` are built; connection review goes through `review.decide.v1` with target `connection` ([APIs](apis#bus-api)).
 
 ## Message envelope {#envelope}
 

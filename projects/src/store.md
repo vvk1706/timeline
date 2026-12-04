@@ -1,14 +1,14 @@
 title: Container: store
 group: container
 order: 30
-status: planned Not built. M0 builds the skeleton (command consumer, processed_message, outbox relay); M1 and M2 add handlers and queries.
+status: partial Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.
 summary: The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.
 ---
 ## Role {#role}
 
 store is the **only** component with database credentials and the only one on the database network ([db](db#access)). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages ([APIs](apis#bus-api)).
 
-> **Implementation status.** Not built. The repository has no `cmd/store`, no `internal/bus`, no `migrations/`. Today web reads an in-memory mock ([web](web#backend)).
+> **Implementation status.** Built in `cmd/store` and `internal/store` on top of `internal/bus`; it runs as the `store` compose service. Web uses it when `KAFKA_BROKERS` is set and falls back to the mock otherwise ([web](web#backend)). Not yet built: job projections, `lookup.requests`, the AST compiler (queries are fixed kinds for now), `setting.set`, `entity.merge`, and the `migrate` and `topics` subcommands. Migrations and topics are still applied by the db image and `kafka/create-topics.sh`.
 
 ## The boundary {#boundary}
 
@@ -35,16 +35,18 @@ Commands on `store.commands` (type names follow the envelope convention `name.vN
 
 | Command | Effect |
 |---|---|
-| `raw_document.save` | Insert a cleaned document keyed by its sha256 id; no effect if it exists. |
-| `entity.upsert`, `location.upsert` | Create or update a dictionary row with names, life span, external ids, status and `created_by_job`. Emits `dictionary.changed`. |
-| `cohort.upsert` | Create or merge a cohort with its sources; applies the publish policy of the sender's status ([agents](agents#publishing)). Emits `cohort.published`. |
-| `review.decide` | Approve, reject, merge or pick a candidate. Approved cohorts become `published`. |
-| `category.edit` | Create, rename, recolour, merge or archive a category. |
-| `connection.upsert`, `connection.category.edit` (planned) | Create or merge a connection between two cohorts and edit the connection categories ([connections](data-model#connections)). Applies rules 1 to 4 of the connection rules and starts as `needs_review` when proposed by an agent. |
+| `raw_document.save` (built) | Insert a cleaned document keyed by its sha256 id; no effect if it exists. |
+| `entity.upsert`, `location.upsert` (built) | Create or update a dictionary row with names, life span, external ids, status and `created_by_job`. Emits `dictionary.changed`. |
+| `cohort.upsert` (built) | Create or merge a cohort with its sources; applies the publish policy of the sender's status ([agents](agents#publishing)). Emits `cohort.published`. |
+| `review.decide` (built) | Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (`cohorts_above`). Approved cohorts become `published`. Merge and pick are planned. |
+| `category.edit` (built) | Create, update (rename, recolour, reorder), archive, restore or merge a category. `other` cannot be archived or merged away. |
+| `connection.upsert` (built), `connection.category.edit` (planned) | Create or merge a connection between two cohorts and edit the connection categories ([connections](data-model#connections)). Applies rules 1 to 4 of the connection rules and starts as `needs_review` when proposed by an agent. |
 | `setting.set` (planned) | Validate and write a runtime setting and an audit row from the [command-center](command-center#settings); emits `settings.changed`. |
 | `entity.merge` and relation edits | Admin merge with redirects; state relations (D8). |
 
 The store stores descriptions as they arrive and applies no length limit (D22); it rejects only an empty required description. Handling rule: for every command, in **one transaction**: check `processed_message (message_id, consumer)`, apply the change, insert the outbox rows, record the message id. A redelivered command has no second effect. Offsets are committed after the transaction.
+
+Reply: a command that sets `reply_to` gets a `command.result.v1` with the same `correlation_id`: `ok`, a `code` (`invalid`, `not_found`, `conflict`, `duplicate`, `internal`), the created `id` or a batch count. A duplicate delivery is answered `ok` with `duplicate=true`. A command without `reply_to` is fire and forget. Field definitions: `internal/bus/messages.go` and [APIs](apis#bus-api).
 
 ## Projections {#projections}
 
@@ -53,7 +55,8 @@ The job queue is Kafka, not the database. The store builds read-only tables from
 ## Query executor {#queries}
 
 - Input: the query AST sent by web (never SQL), plus paging. Output: a reply with `correlation_id`, page number, total and items.
-- Kinds: map (markers for a time bucket and filter), facet counts, list, cohort detail, entity or location trace, dictionary pick, categories, job pages, connections of a cohort (planned).
+- Kinds built (`query.run.v1`): `ping`, `categories`, `cohorts` (published, with a place), `candidates` (agent proposals of every review state), `cohort` (one, any status), `connections` (of a cohort). Paging with `offset`, `limit` (cap 5000) and `next`; a page is cut at 900 KB.
+- Kinds planned: map markers for a time bucket and filter, facet counts, entity or location trace, dictionary pick, job pages.
 - The compiler turns the AST into SQL with bound parameters only; limits per filter and a guard on result size apply ([quality](quality-roadmap#performance), [APIs](apis#query-params)).
 - Reads use a read-only role where possible; the database keeps the indexes of [data model](data-model#indexes).
 - Replies live on short-retention topics (1 day).
@@ -64,23 +67,23 @@ The change and its outbox row commit together. A relay polls `outbox` where `sen
 
 ## Bus use {#bus}
 
-| Produces | `query.replies`, `lookup.replies`, `cohort.published`, `dictionary.changed`, `settings.changed` (planned) (outbox) |
+| Produces | `query.replies` (queries and command results), `lookup.replies` (planned), `cohort.published` (also carries `connection.changed.v1`), `dictionary.changed`, `settings.changed` (planned) (outbox) |
 |---|---|
-| Consumes | `store.commands`, `query.requests`, `lookup.requests`, `job.events`, `agent.heartbeat`, `jobs.manual`, `jobs.scheduled` |
+| Consumes | `store.commands`, `query.requests` (built); `lookup.requests`, `job.events`, `agent.heartbeat`, `jobs.manual`, `jobs.scheduled` (planned) |
 
 Failed commands go through `store.commands.retry.1m|10m|1h` and finally `store.commands.dlq` ([failure handling](event-driven-design#topics-failure)).
 
 ## Process and image {#image}
 
-- Binary `cmd/store` (planned) with subcommands `run` (default), `migrate`, `topics`. One Dockerfile `cmd/store/Dockerfile`, same pattern as web ([images](building-blocks#images)).
+- Binary `cmd/store` runs the service. The subcommands `migrate` and `topics` are planned. One Dockerfile `cmd/store/Dockerfile`, same pattern as web ([images](building-blocks#images)).
 - Networks: `busnet` and `dbnet`. No published port.
-- Environment: `KAFKA_BROKERS`, `DB_URL`, `OUTBOX_POLL_INTERVAL`, `PROCESSED_RETENTION`. The database password is a mounted secret; only store (and migrate) see it.
-- Health: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
+- Environment: `KAFKA_BROKERS` (default `kafka:9092`), `DB_URL` (without password), `DB_PASSWORD_FILE` (path of the mounted secret `db_store_password`), `HEALTH_ADDR` (default `:8081`), `OUTBOX_POLL_INTERVAL`, `PROCESSED_RETENTION`. Only store (and migrate) see the database password. The role is `store_rw`.
+- Health: `/healthz` on `HEALTH_ADDR` and the `-healthcheck` flag used by the compose healthcheck: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
 - Compose service: [target additions](building-blocks#compose-target).
 
 ## Testing {#testing}
 
-Integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same `message_id` twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key ([strategy](quality-roadmap#test-strategy)).
+Built: unit tests of validation and publish policy (`internal/store/store_test.go`); database tests (`store_db_test.go`) that run against a prepared database given by `TEST_DB_URL` and skip without it; bus tests (`internal/bus`). Planned: integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same `message_id` twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key ([strategy](quality-roadmap#test-strategy)).
 
 ## Roadmap {#roadmap}
 

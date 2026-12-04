@@ -1,0 +1,63 @@
+package bus
+
+// Topic names (event-driven design, 2). They are created by kafka/create-topics.sh.
+const (
+	TopicJobsManual       = "jobs.manual"
+	TopicJobsScheduled    = "jobs.scheduled"
+	TopicJobControl       = "job.control"
+	TopicStoreCommands    = "store.commands"
+	TopicJobEvents        = "job.events"
+	TopicCohortPublished  = "cohort.published"
+	TopicDictionaryChange = "dictionary.changed"
+	TopicAgentHeartbeat   = "agent.heartbeat"
+	TopicQueryRequests    = "query.requests"
+	TopicQueryReplies     = "query.replies"
+)
+
+// Retry tiers of a consumed topic: <topic>.retry.1m|10m|1h, then <topic>.dlq.
+var RetryTiers = []string{"1m", "10m", "1h"}
+
+// RetryTopic is the topic of retry tier i (0 = 1m) of topic.
+func RetryTopic(topic string, tier int) string { return topic + ".retry." + RetryTiers[tier] }
+
+// DLQTopic is the dead-letter topic of topic.
+func DLQTopic(topic string) string { return topic + ".dlq" }
+
+// Message types, named <noun>.<verb>.v<N> (APIs, bus API).
+const (
+	// store.commands
+	TypeCategoryEdit     = "category.edit.v1"
+	TypeEntityUpsert     = "entity.upsert.v1"
+	TypeLocationUpsert   = "location.upsert.v1"
+	TypeCohortUpsert     = "cohort.upsert.v1"
+	TypeConnectionUpsert = "connection.upsert.v1"
+	TypeReviewDecide     = "review.decide.v1"
+	TypeRawDocumentSave  = "raw_document.save.v1"
+
+	// query.requests / query.replies
+	TypeQueryRun      = "query.run.v1"
+	TypeQueryReply    = "query.reply.v1"
+	TypeCommandResult = "command.result.v1" // the store's answer to a command that asked for one
+
+	// jobs.manual, job.events, agent.heartbeat
+	TypeJobRequested = "job.requested.v1"
+	TypeJobProgress  = "job.progress.v1"
+	TypeJobWarning   = "job.warning.v1"
+	TypeJobFinished  = "job.finished.v1"
+	TypeHeartbeat    = "agent.heartbeat.v1"
+
+	// events published by the store through the outbox
+	TypeCohortPublished  = "cohort.published.v1"
+	TypeConnectionChange = "connection.changed.v1" // travels on cohort.published
+	TypeDictionaryChange = "dictionary.changed.v1"
+)
+
+// Query kinds of query.run.v1.
+const (
+	KindPing        = "ping"
+	KindCategories  = "categories"
+	KindCohorts     = "cohorts"    // published cohorts with a place, for the map
+	KindCandidates  = "candidates" // cohorts waiting for review, and the decided ones
+	KindCohort      = "cohort"     // one cohort of any status
+	KindConnections = "connections"
+)

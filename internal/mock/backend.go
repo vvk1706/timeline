@@ -13,30 +13,25 @@ import (
 )
 
 // ChatMsg is one line of the dialog with the AI agent.
-type ChatMsg struct {
-	From string // user | agent
-	Text string
-	At   time.Time
-	Job  int // job id the message refers to, 0 if none
-}
+type ChatMsg = model.ChatMsg
 
 // Backend is the mock data source.
 type Backend struct {
-	mu         sync.Mutex
-	Categories []model.Category
-	cohorts    []model.Cohort
-	cands      []model.Candidate
-	chat       []ChatMsg
-	nextID     int
-	nextJob    int
+	mu      sync.Mutex
+	cats    []model.Category
+	cohorts []model.Cohort
+	cands   []model.Candidate
+	chat    []ChatMsg
+	nextID  int
+	nextJob int
 }
 
 // New returns a backend with seed data.
 func New() *Backend {
 	b := &Backend{
-		Categories: append(model.StarterCategories(), russianCategories()...),
-		cohorts:    append(seedCohorts(), seedRussian()...),
-		nextJob:    1,
+		cats:    append(model.StarterCategories(), russianCategories()...),
+		cohorts: append(seedCohorts(), seedRussian()...),
+		nextJob: 1,
 	}
 	b.nextID = 1000
 	b.chat = []ChatMsg{{
@@ -45,6 +40,9 @@ func New() *Backend {
 	}}
 	return b
 }
+
+// Categories returns the editable category list.
+func (b *Backend) Categories() []model.Category { return b.cats }
 
 // Cohorts returns a copy of the published cohorts.
 func (b *Backend) Cohorts() []model.Cohort {

@@ -1,5 +1,5 @@
 # Local, single-user stack (spec D11, section 14, Appendix B).
-# Built so far: kafka, web, db (PostGIS) and the db-companion (pgAdmin). store, migrate and agents follow.
+# Built so far: kafka, web, store, db (PostGIS) and the db-companion (pgAdmin). migrate and agents follow.
 # Kafka is reachable only inside "busnet" as kafka:9092. For host access use
 # docker-compose.debug.yml (publishes 127.0.0.1:9094 only).
 name: timeline
@@ -57,10 +57,13 @@ services:
     container_name: timeline-web
     environment:
       HTTP_ADDR: ":8080"
+      KAFKA_BROKERS: ${WEB_KAFKA_BROKERS:-kafka:9092}   # empty = in-memory mock; otherwise data comes from the store over Kafka
     ports:
       - "127.0.0.1:${WEB_PORT:-8086}:8080" # localhost only (D11)
+    depends_on:
+      store: { condition: service_started }  # web also starts when the store is down; the dependency only orders a full "up"
     networks:
-      busnet: {}                           # will talk to kafka once store/agents exist (now: in-memory mock)
+      busnet: {}                           # kafka only: web has no database credentials (G12)
       uinet: {}                            # carries the published port
     read_only: true
     cap_drop: [ALL]
@@ -70,6 +73,34 @@ services:
       interval: 10s
       timeout: 3s
       retries: 3
+    restart: unless-stopped
+
+  store:                                   # the ONLY container with a database connection (spec store)
+    build: { context: ../.., dockerfile: cmd/store/Dockerfile }
+    image: chronomap-store:0.1
+    container_name: timeline-store
+    environment:
+      KAFKA_BROKERS: kafka:9092
+      DB_URL: postgres://store_rw@db:5432/chronomap
+      DB_PASSWORD_FILE: /run/secrets/db_store_password   # a mounted secret, never an environment value
+      OUTBOX_POLL_INTERVAL: 200ms
+      PROCESSED_RETENTION: 168h
+    depends_on:
+      kafka: { condition: service_healthy }
+      db:    { condition: service_healthy }
+    networks:
+      busnet: {}                           # kafka
+      dbnet: {}                            # db
+    secrets: [db_store_password]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/app/store", "-healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     restart: unless-stopped
 
   db:                                      # PostgreSQL + PostGIS, spec db. No published port (db#access).
@@ -127,8 +158,8 @@ services:
     restart: unless-stopped
 
 networks:
-  busnet: { internal: true }               # web, agents, store, kafka
-  dbnet: { internal: true }                # db, db-companion (later store, migrate)
+  busnet: { internal: true }               # web, store, kafka (later agents)
+  dbnet: { internal: true }                # db, db-companion, store (later migrate)
   uinet: {}                                # host-facing network for the companions
 
 volumes:

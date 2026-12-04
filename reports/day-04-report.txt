@@ -1,0 +1,149 @@
+DAY 04 REPORT - 2026-12-04
+Project: timeline
+Release: no new commit yet. HEAD is 25b9f32 (v0.4.0); all day-04 work is
+         uncommitted on top of it.
+
+SUMMARY
+Built the store container and connected it and web to Kafka. web no longer needs
+the in-memory mock: with KAFKA_BROKERS set it reads categories, cohorts and
+review candidates from the store through query request/reply, and sends review
+decisions as commands. The store is the only container with database
+credentials (G12). I proposed and implemented a first set of Kafka messages
+that manage the database through the store. A snapshot feature (saved searches
+with connections) was started in the design and then dropped by the user
+("will be addressed later"); no code of it remains.
+
+ACTIVITIES
+
+1. Repository sync
+   - git pull origin main: already up to date, nothing new.
+
+2. Backend seam (internal/web, internal/model, internal/mock)
+   - web.Backend is now an interface; ChatMsg moved to internal/model;
+     mock.Backend.Categories became a method. The mock and the new remote
+     backend both implement it; no handler logic changed.
+   - agents.html shows "Job #" only when a job id is set.
+
+3. Message set (internal/bus/messages.go, topics.go)
+   - Commands on store.commands: category.edit.v1, entity.upsert.v1,
+     location.upsert.v1, cohort.upsert.v1, connection.upsert.v1,
+     review.decide.v1, raw_document.save.v1.
+   - A command that sets reply_to gets command.result.v1 (ok, code, id, ids,
+     count, duplicate) with the same correlation_id. Codes: invalid,
+     not_found, conflict, duplicate, internal.
+   - Queries: query.run.v1 on query.requests with kinds ping, categories,
+     cohorts, candidates, cohort, connections; reply query.reply.v1 on
+     query.replies, paged (offset, limit cap 5000, next, 900 KB page budget).
+   - Events from the outbox: cohort.published.v1, connection.changed.v1 (on
+     cohort.published), dictionary.changed.v1.
+   - Optional fields are pointers (nil = leave unchanged). No length limit on
+     descriptions (D22).
+
+4. Bus package (internal/bus, ~1160 lines)
+   - Envelope (message_id, correlation_id, type, reply_to, ...), producer
+     (idempotent, acks=all), consumer with retry topics 1m/10m/1h and DLQ
+     (error header), Listener for fan-out topics, Requester for request/reply.
+   - Library: franz-go v1.18.1. go.sum added (both Dockerfiles copy it).
+
+5. Store (internal/store ~2100 lines, cmd/store)
+   - Handlers for dictionaries, categories, cohorts (publish policy: below 0.5
+     rejected, otherwise needs_review, published only with auto_publish,
+     confidence >= 0.8 and two sources; near-duplicate merge; time buckets),
+     connections (two-way stored once with the lower id as from; published only
+     when both ends are published) and review (single, connection, batch).
+   - Every command runs in one transaction: processed_message check, change,
+     outbox rows, message id recorded. Redelivery has no second effect.
+   - Query executor with compiled SQL per kind, outbox relay (poll 200 ms),
+     pruner for processed_message (168 h).
+   - cmd/store: pgx v5.7.2; DB_URL without password plus DB_PASSWORD_FILE;
+     KAFKA_BROKERS, HEALTH_ADDR (:8081), OUTBOX_POLL_INTERVAL,
+     PROCESSED_RETENTION; -healthcheck flag and /healthz.
+   - cmd/store/Dockerfile: same pattern as web (golang:1.23-alpine,
+     distroless nonroot).
+
+6. web on the bus (internal/remote ~500 lines, cmd/web/main.go)
+   - remote.Backend: reads by query request (5 s timeout), caches (cohorts 30 s,
+     categories 60 s), cache cleared by cohort.published, last good value kept
+     when a fetch fails. Review and approve-all are review.decide commands with
+     reply_to. Say publishes job.requested on jobs.manual and answers honestly
+     that no agent has picked it up.
+   - KAFKA_BROKERS set = remote backend, unset = mock. web starts even when
+     Kafka or the store is down and warms the reply listener with pings.
+
+7. Docker Compose (deployments/docker/docker-compose.yml)
+   - New service store: busnet + dbnet, secret db_store_password, read-only
+     root, healthcheck. web gets KAFKA_BROKERS (WEB_KAFKA_BROKERS, default
+     kafka:9092) and depends on store.
+
+8. Tests
+   - go vet ./... clean; gofmt clean; go test ./... passes (bus, mapsvg, model,
+     remote, store, web); bus and remote also pass with -race.
+   - internal/store/store_db_test.go: 8 database tests against a prepared
+     database (migrations applied, connection categories cause and parallel),
+     selected by TEST_DB_URL; they skip without it. They passed on a scratch
+     database chronomap_test, which was dropped afterwards.
+   - Live checks on the stack: command with reply works; a repeated create is
+     answered conflict; the same envelope twice gives duplicate=true; a poison
+     message reaches store.commands.dlq with header "error: envelope: missing
+     type".
+   - End to end: POST /agents/review approve of cohort 17 went web -> store ->
+     db -> outbox -> cohort.published, and the map went 16 -> 17 cohorts.
+     Reverted (cohort 17 back to needs_review, test outbox rows removed).
+   - Kafka was recreated during the final run; web and store reconnected on
+     their own and the same round trip worked again.
+
+9. Specification (projects/src, rebuilt with python3 projects/build.py)
+   - Updated store, apis, event-driven-design, web, building-blocks,
+     data-model, quality-roadmap and include/target-additions.yml: status
+     changed from planned to built where it is, message tables, env vars,
+     reply flow, repository layout, build order. Build result: 19 documents,
+     links OK.
+
+ISSUES AND FIXES
+   - Go 1.27 on the host but golang:1.23-alpine in the Dockerfiles and go 1.22
+     in go.mod: dependencies were chosen to build with that.
+   - Kafka is not published to the host in the normal stack. For host tests use
+     docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+     kafka (127.0.0.1:9094); recreating plain kafka drops the port again.
+   - A host go test hung when that port was missing. Check docker ps ports
+     first.
+   - "pkill -f go test" killed my own shell; do not use it.
+   - A first remote test (failed fetch keeps last value) was convoluted and go
+     vet flagged a self-assignment; replaced by a direct test of the cache.
+
+CURRENT STATE
+   - Docker: timeline-kafka-1, timeline-db, timeline-db-companion,
+     timeline-kafka-companion, timeline-store and timeline-web all healthy.
+     web at http://127.0.0.1:8086 shows 16 published cohorts from the database.
+   - Git: branch main, HEAD 25b9f32. Uncommitted: cmd/store, cmd/web, go.mod,
+     go.sum, internal/bus, internal/store, internal/remote, internal/web,
+     internal/mock, internal/model, deployments/docker/docker-compose.yml,
+     projects/src and projects/spec, and this report. Nothing pushed.
+
+OPEN POINTS
+   - No agents exist, so jobs.manual messages are published and not consumed.
+   - The remote backend shows only the database content (16 published
+     cohorts). The 75 mock cohorts and the Russian categories exist only in the
+     mock; the db mock data is in db/30-mock-data.sql and 31-mock-cohorts.sql.
+   - web still filters in memory over the full cohort list; the query AST,
+     facets and coverage queries are not built (M2, M3). Large databases need
+     them.
+   - Not built in the store: job/job_event/job_result/agent_status projections,
+     lookup requests, setting.set, entity.merge, connection.category.edit,
+     the migrate and topics subcommands. Migrations still come from the db
+     init scripts, topics from create-topics.sh.
+   - web does not yet use dictionary.changed; categories refresh by their 60 s
+     TTL after a category.edit.
+   - Kubernetes: no store manifest, web.yaml has no KAFKA_BROKERS, so web on
+     k8s still runs on the mock. The store image was not built for kind.
+   - Compose web depends on store; web alone with KAFKA_BROKERS unset still
+     runs on the mock.
+   - Database tests need a prepared database and are not run by default; no
+     testcontainers yet (spec store#testing).
+   - Snapshot feature (dropped for now). Agreed design for later: a snapshot is
+     a dynamic search plus connections, stored both as the definition and as
+     the frozen id sets; restore offers "as saved" or "re-run"; the latest
+     snapshot loads at startup; the table saved_view already exists.
+   - Carried over from day 03: script budget (map.js, gauge.js), the Chrome
+     checks are not in the repository, images are local with tag 0.1, no
+     backup of the database.

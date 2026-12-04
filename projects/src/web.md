@@ -1,12 +1,12 @@
 title: Container: web
 group: container
 order: 10
-status: built Runs on an in-memory mock; Kafka request/reply replaces the mock (M0-M2). Image chronomap-web:0.1, 11 MB.
+status: built Runs on the store over Kafka when `KAFKA_BROKERS` is set, otherwise on an in-memory mock. Image chronomap-web:0.1, 11 MB.
 summary: The presentation container. Server-rendered HTML pages with an inline SVG Earth map, a query panel, the Agents tab, and small optional scripts. It is the only container a user talks to. Its UI is specified in a separate document.
 ---
 ## Role {#role}
 
-web serves the pages, renders the map, hosts the Agent Console and (later) streams job progress. It has **no database credentials** and never talks to the internet for content. To show data it will send a query request to Kafka and render the reply; to start work it will publish a job message ([event-driven design](event-driven-design#patterns)).
+web serves the pages, renders the map, hosts the Agent Console and (later) streams job progress. It has **no database credentials** and never talks to the internet for content. To show data it sends a query request to Kafka and renders the reply (with `KAFKA_BROKERS` set; without it, the mock answers); to start work it publishes a job message ([event-driven design](event-driven-design#patterns)).
 
 Related documents: the pages, forms and scripts are specified in [web UI](web-ui); the routes in [APIs](apis#web-routes); the bus rules in [event-driven design](event-driven-design#rules).
 
@@ -19,7 +19,8 @@ Related documents: the pages, forms and scripts are specified in [web UI](web-ui
 | Zoom and pan, live in-place query, hover link, time gauge | built |
 | Static assets embedded in the binary, `/healthz`, health command | built |
 | Security headers, request body limit, HTML escaping | built |
-| Kafka client, query request/reply, reply cache | planned (M0, M2) |
+| Kafka client, query request/reply, reply cache (`internal/remote`): categories, published cohorts, candidates, review decisions | built |
+| Query AST, facets and coverage from the store (filters still run in web over the full list) | planned (M2, M3) |
 | Agent Console job pages, SSE progress | planned (M1) |
 | Connections on the cohort card, connection browser, review of connection candidates | planned (after D25 is built) |
 | Detail pages, dictionary browsers, categories admin, /about | planned (M2, M3) |
@@ -27,16 +28,18 @@ Related documents: the pages, forms and scripts are specified in [web UI](web-ui
 
 ## Backend seam {#backend}
 
-D16. Handlers depend only on the methods of one type, `mock.Backend`, so the mock can be replaced by a Kafka-backed type with the same methods and no handler change.
+D16. Handlers depend only on the interface `web.Backend`. Two types implement it: `mock.Backend` (`internal/mock`) and `remote.Backend` (`internal/remote`), chosen in `cmd/web/main.go` by `KAFKA_BROKERS`. No handler changed when the second one arrived.
 
 | Method | Meaning | Future bus counterpart |
 |---|---|---|
-| `Cohorts()` | All published cohorts. | `query.requests` (part map or list) |
-| `Cohort(id)` | One cohort, for the selected card. | `query.requests` (single) |
-| `Candidates()` | Candidates with status pending, approved or rejected. | job projection through a query request |
-| `Chat()`, `Say(text)` | The dialog with the agent. `Say` creates a job and candidates. | `jobs.manual` publish; replies from `job.events` |
-| `Review(id, approve)`, `ApproveAbove(min)` | Decisions. | `store.commands` (`review.decide`) |
-| `Categories` | The editable categories. | `query.requests` (categories) |
+| `Cohorts()` | All published cohorts. | `query.requests` kind `cohorts`; cached 30 s, cleared by `cohort.published` |
+| `Cohort(id)` | One cohort, for the selected card. | `query.requests` kind `cohort`, or the cached list |
+| `Candidates()` | Candidates with status pending, approved or rejected. | `query.requests` kind `candidates` (job projection planned) |
+| `Chat()`, `Say(text)` | The dialog with the agent. `Say` creates a job and candidates. | `jobs.manual` publish (built); replies from `job.events` (planned: today the dialog says that no agent has picked the request up) |
+| `Review(id, approve)`, `ApproveAbove(min)` | Decisions. | `store.commands` `review.decide.v1`, with `reply_to`; the cache is cleared after the answer |
+| `Categories()` | The editable categories. | `query.requests` kind `categories`; cached 60 s |
+
+remote.Backend keeps the last good value of each cache, so a stopped store does not blank the pages. The remote backend shows only what the database holds (published cohorts with a place); the 75 mock cohorts and the Russian category names exist only in the mock.
 
 The mock (`internal/mock`) holds 75 cohorts, 73 entity names, 57 place names and 15 categories as seed data. The mock agent knows five topics (Silk Road, Black Death, Rome, Vikings, space), finds nothing for anything else, and answers only in English. All state is in memory and resets on restart. A mutex guards it.
 
@@ -44,9 +47,9 @@ The mock (`internal/mock`) holds 75 cohorts, 73 entity names, 57 place names and
 
 `cmd/web/main.go`:
 
-- Reads `HTTP_ADDR` (default `:8080`).
+- Reads `HTTP_ADDR` (default `:8080`) and `KAFKA_BROKERS`. With the second set, it starts `remote.Start` (reply listener, event listener, warm-up ping) and serves at once, even when Kafka or the store is down. Compose sets `KAFKA_BROKERS` from `WEB_KAFKA_BROKERS` (default `kafka:9092`) and starts web after store.
 - `web -healthcheck` probes `http://127.0.0.1:<port>/healthz` and exits 0 or 1. The distroless image has no shell or curl, so this is the container health check.
-- Builds the server from the mock and the embedded Natural Earth GeoJSON, wraps it in the security-headers handler, and serves with timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s.
+- Builds the server from the chosen backend and the embedded Natural Earth GeoJSON, wraps it in the security-headers handler, and serves with timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s.
 - Shuts down gracefully on SIGINT or SIGTERM (5 s).
 - Logs with `slog`.
 
@@ -67,17 +70,17 @@ D11: one local user. web listens inside its container on 8080 and is published o
 - The container runs as 65532, read-only root file system, no capabilities ([building blocks](building-blocks#hardening)).
 - Planned: CSRF tokens on POST, rate limit on job creation, a limit on concurrent manual jobs. A login (basic auth or reverse proxy) is required before any non-local deployment.
 
-## Bus use (target) {#bus}
+## Bus use {#bus}
 
-| Produces | `jobs.manual`, `job.control`, `store.commands` (review decisions and category edits), `query.requests` |
+| Produces | built: `store.commands` (review decisions), `query.requests`, `jobs.manual`. Planned: `job.control`, category edits |
 |---|---|
-| Consumes | `job.events` (own consumer group, for SSE), `query.replies`, `cohort.published` and `dictionary.changed` (cache invalidation), `agent.heartbeat` ("no agent online") |
+| Consumes | built: `query.replies`, `cohort.published` (cache invalidation). Planned: `job.events` (own consumer group, for SSE), `dictionary.changed`, `agent.heartbeat` ("no agent online") |
 
-Pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).
+Query and command timeout is 5 s (built). Planned: pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).
 
 ## Configuration {#config}
 
-See [building blocks](building-blocks#config). Built: `HTTP_ADDR`. Compose adds `WEB_PORT` for the published host port.
+See [building blocks](building-blocks#config). Built: `HTTP_ADDR`, `KAFKA_BROKERS`. Compose adds `WEB_PORT` for the published host port.
 
 ## Build and run {#build-run}
 
@@ -94,7 +97,7 @@ Dockerfile (`cmd/web/Dockerfile`): stage `golang:1.23-alpine` builds `./cmd/web`
 
 Order of work for this container:
 
-1. Replace the mock behind the seam with a bus-backed backend (M0 hello round trip, M2 read path).
+1. Done: the bus-backed backend behind the seam. Next: send the query AST instead of filtering in web, and drop the mock from the default run.
 2. Agent Console: job form, job page with SSE and meta-refresh fallback, pause, resume, cancel (M1).
 3. Detail pages, dictionary browsers, /about, categories admin (M2, M3).
 4. Gauge stage 2, query vocabulary stage 2, gzip, ETag, CSRF (M3-M6).

@@ -9,11 +9,11 @@ The system is a set of containers that talk only through Kafka. Each container h
 
 | Container | Role | Kind | Status | Specification |
 |---|---|---|---|---|
-| web | Presentation: pages, SVG map, query panel, Agent Console, SSE. | long-running | **built** on an in-memory mock | [web](web), [web UI](web-ui) |
+| web | Presentation: pages, SVG map, query panel, Agent Console, SSE. | long-running | **built**; runs on the store over Kafka, or on a mock without `KAFKA_BROKERS` | [web](web), [web UI](web-ui) |
 | command-center | Control plane: agents, settings, budgets, jobs, dead letters, audit. | long-running | planned (D24) | [command-center](command-center) |
 | agents | The only component that calls the internet and the LLM. Includes the connection builder. | long-running | planned | [agents](agents) |
 | agents-companion | Read-only view of the agents for the operator (D23). | long-running | planned | [agents-companion](agents-companion) |
-| store | The only database client: commands, projections, queries, outbox. | long-running | planned | [store](store) |
+| store | The only database client: commands, projections, queries, outbox. | long-running | **partly built** (commands, queries, outbox; no projections or lookups yet) | [store](store) |
 | kafka | Single KRaft broker, the log of all commands and events. | long-running | **built** | [kafka](kafka) |
 | kafka-companion | Kafka UI for operators. | long-running | **built** | [kafka-ui](kafka-ui) |
 | db | PostgreSQL + PostGIS, source of truth. | long-running | planned | [db](db) |
@@ -21,7 +21,7 @@ The system is a set of containers that talk only through Kafka. Each container h
 | topics | One-shot job: creates the 34 topics. | one-shot | **built** | [topics](topics) |
 | migrate | One-shot job: runs migrations, inserts starter categories. | one-shot | planned | [migrate](migrate) |
 
-Names: the compose service names are `web`, `kafka`, `kafka-companion`, `topics` (planned: `store`, `agents`, `db`, `migrate`, `command-center`, `agents-companion`, `db-companion`). The compose project is `timeline`, so containers are called `timeline-web`, `timeline-kafka-1`, `timeline-kafka-companion`. The web image is called `chronomap-web` for historical reasons (the product name is Chronomap, the repository `timeline`).
+Names: the compose service names are `web`, `store`, `kafka`, `kafka-companion`, `topics` (`db` and `db-companion` exist in the compose file; planned: `agents`, `db`, `migrate`, `command-center`, `agents-companion`, `db-companion`). The compose project is `timeline`, so containers are called `timeline-web`, `timeline-kafka-1`, `timeline-kafka-companion`. The web image is called `chronomap-web` for historical reasons (the product name is Chronomap, the repository `timeline`).
 
 ## Architecture diagram {#diagram}
 
@@ -54,7 +54,7 @@ Names: the compose service names are `web`, `kafka`, `kafka-companion`, `topics`
 
 Planned additions (not in the picture above, decided later): `command-center` on `busnet`, controlling agents and settings through Kafka; `agents-companion` on `busnet`, reading `agent.heartbeat` and `job.events`; `db-companion` on `dbnet`, reading the database through a read-only role. The three companions (Kafka UI, agents, db) only observe; control exists only in the command-center (D23, D24).
 
-Rule of the picture: there is no arrow from web or agents to db. The only way to the database is a Kafka message to store. In the current build only web, kafka, kafka-companion and topics exist, and web talks to nothing.
+Rule of the picture: there is no arrow from web or agents to db. The only way to the database is a Kafka message to store. In the current build web, store, db, kafka, kafka-companion and topics exist. web talks to store over Kafka only when `KAFKA_BROKERS` is set; it has no database credentials.
 
 ## Networks and ports {#ports}
 
@@ -94,7 +94,8 @@ D13: one Dockerfile per binary, next to the code it builds. D14: Kafka images ar
 | `chronomap-web:0.1` | `cmd/web/Dockerfile` | build `golang:1.23-alpine`, run `gcr.io/distroless/static-debian12:nonroot` | 11 MB | Static binary, user `nonroot`. Build context is the repository root (needs `go.mod`, `internal/`, `data/`). |
 | `timeline-kafka:0.1` | `kafka/Dockerfile` | `apache/kafka:3.8.0` (build arg `KAFKA_VERSION`) | 382 MB | KRaft roles, listeners, limits, retention baked in. Reused by the topics job. |
 | `timeline-kafka-companion:0.1` | `kafka/companion/Dockerfile` | `provectuslabs/kafka-ui:v0.7.2` (build arg `KAFKA_UI_VERSION`) | 291 MB | Cluster name and `DYNAMIC_CONFIG_ENABLED=false` baked in. |
-| `chronomap-agents`, `chronomap-store` (planned) | `cmd/agents/Dockerfile`, `cmd/store/Dockerfile` | same pattern as web | | The store image also runs the one-shot commands `migrate` and `topics`. |
+| `chronomap-store` | `cmd/store/Dockerfile` | same pattern as web | | Built. The `migrate` and `topics` subcommands are planned. |
+| `chronomap-agents` (planned) | `cmd/agents/Dockerfile` | same pattern as web | | |
 | `chronomap-command-center`, the two companion images (planned) | not decided | not decided | | Technology and packaging are decided later (Q22 to Q24); D14 (thin images over upstream) applies if an off-the-shelf tool is chosen. |
 
 Build commands: `docker compose build` in `deployments/docker`; `make image CONTEXT=<ctx>` in `deployments/k8s` (builds all three images, and loads them with `kind load` for `kind-*` contexts); `make -C kafka build|broker|companion|load|images`.
@@ -129,7 +130,7 @@ Directory `deployments/docker`: `docker-compose.yml`, `docker-compose.debug.yml`
 | `make logs`, `make ui-logs`, `make ps` | Inspect. |
 | `make reset` | Stop and **delete** the `kafkadata` volume. |
 
-Current services: `kafka` (healthcheck, volume `kafkadata`), `topics` (one-shot, depends on kafka healthy, bind-mounts `kafka/create-topics.sh`), `kafka-companion`, `web`. Planned services (store, agents, db, migrate and the networks they need) are specified in [the target compose additions](building-blocks#compose-target). Start order: kafka and db healthy, then topics and migrate complete, then store, then web and agents.
+Current services: `kafka` (healthcheck, volume `kafkadata`), `topics` (one-shot, depends on kafka healthy, bind-mounts `kafka/create-topics.sh`), `kafka-companion`, `db`, `db-companion`, `store` (busnet and dbnet, secret `db_store_password`, read-only root, healthcheck), `web` (starts after store; `KAFKA_BROKERS` from `WEB_KAFKA_BROKERS`, default `kafka:9092`). Planned services (store, agents, db, migrate and the networks they need) are specified in [the target compose additions](building-blocks#compose-target). Start order: kafka and db healthy, then topics and migrate complete, then store, then web and agents.
 
 ### Target additions {#compose-target}
 
@@ -168,12 +169,12 @@ Environment variables per container (target; built ones marked).
 
 | Container | Variables |
 |---|---|
-| web | `HTTP_ADDR` (built, default `:8080`); planned: `KAFKA_BROKERS`, `DEFAULT_DECADE`, `MAP_PROJECTION`, `CACHE_TTL`, `QUERY_TIMEOUT`, `MAX_MANUAL_JOBS`. Compose-only: `WEB_PORT`. |
+| web | `HTTP_ADDR` (built, default `:8080`), `KAFKA_BROKERS` (built; unset means the mock); planned: `DEFAULT_DECADE`, `MAP_PROJECTION`, `CACHE_TTL`, `QUERY_TIMEOUT`, `MAX_MANUAL_JOBS`. Compose-only: `WEB_PORT`. |
 | command-center (planned) | `KAFKA_BROKERS`, `HTTP_ADDR`. No secrets. Everything else is stored as settings. |
 | db-companion (planned) | Database host, name, read-only role, password file. |
 | agents-companion (planned) | `KAFKA_BROKERS`, `HTTP_ADDR`, and the channel chosen for Q23. |
 | agents | `KAFKA_BROKERS`, `AGENT_CONCURRENCY`, `AGENT_TYPES`, `SCHEDULER` (on or off), `LLM_PROVIDER`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY_FILE`, `MAX_TOKENS_PER_DAY`, `ALLOWED_DOMAINS`, `CONTACT_EMAIL`. |
-| store | `KAFKA_BROKERS`, `DB_URL`, `OUTBOX_POLL_INTERVAL`, `PROCESSED_RETENTION`. |
+| store | `KAFKA_BROKERS`, `DB_URL`, `DB_PASSWORD_FILE`, `HEALTH_ADDR`, `OUTBOX_POLL_INTERVAL`, `PROCESSED_RETENTION` (all built). |
 | kafka | Baked into the image; per deployment: `KAFKA_ADVERTISED_LISTENERS`, `KAFKA_CONTROLLER_QUORUM_VOTERS` ([kafka](kafka#config)). |
 | kafka-companion | Baked: cluster name, `DYNAMIC_CONFIG_ENABLED=false`. Per deployment: `KAFKA_CLUSTERS_0_BOOTSTRAPSERVERS`. |
 
@@ -184,14 +185,16 @@ timeline/                       (Go module "chronomap", go 1.22)
   cmd/
     web/            main.go, Dockerfile                      built
     agents/         (planned)
-    store/          (planned; subcommands run, migrate, topics)
+    store/          main.go, Dockerfile                      built (run only; migrate, topics planned)
   internal/
     model/          cohort, category, query, FormatYear, Fold   built (reduced)
     mock/           in-memory Backend + seed data                built (temporary)
     mapsvg/         Equal Earth projection, SVG rendering        built
     web/            handlers, templates/, static/                built
-    bus/            envelope, Kafka wrapper, request/reply       planned
-    storedb/ dict/ query/ agents/...                             planned
+    bus/            envelope, topics, messages, Kafka, request/reply   built
+    store/          command handlers, queries, outbox, service   built
+    remote/         Kafka-backed web Backend                     built
+    agents/ ...                                                  planned
   data/naturalearth/  countries.geojson (embedded)               built
   kafka/            Dockerfile, Makefile, create-topics.sh, companion/Dockerfile   built
   deployments/
@@ -212,8 +215,8 @@ D16: build the visible part first, against a seam. The order actually followed a
 | 2 | v0.3.02 | Kafka UI companion | done |
 | 3 | v0.3.03 | web container on a mock: Map and Agents tabs, query panel, review | done |
 | 4 | v0.3.04 | Repository re-arrangement, own Kafka images, map zoom and pan, live query, time gauge | done |
-| 5 | next | `internal/bus` (envelope, Kafka client, in-memory double) and a hello round trip | planned |
-| 6 | next | store and db, migrations, command handlers, outbox, query executor; web switches from the mock to request/reply | planned |
+| 5 | v0.3.05 | `internal/bus` (envelope, Kafka client, request/reply, retry and dead letter) | done (no in-memory double; tests use fakes) |
+| 6 | v0.3.05 | store and db, command handlers, outbox, fixed query kinds; web switches from the mock to request/reply with `KAFKA_BROKERS` | done in part: no job projections, lookups, AST compiler or Kubernetes manifest for store |
 | 7 | next | agents: Wikidata path, Resolver, review in the console | planned |
 | 8 | later | LLM extraction, full query vocabulary, bucket-ruler gauge, polish, hardening | planned |
 | 9 | unscheduled | command-center, the db and agents companions, connections and the connection builder (D22 to D26) | specified, technology open |

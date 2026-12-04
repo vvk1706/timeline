@@ -92,10 +92,11 @@ only; other containers see this data as Kafka messages (APIs [apis.txt, section
 7]).
 
   | Implementation status. The PostgreSQL schema in the SQL appendix [section
-  | 13] is the target and is not yet created: the store and db containers do
-  | not exist (see store [store.txt] and db [db.txt]). Today the web container
-  | runs on an in-memory model, internal/model, with a reduced cohort (see what
-  | is built [section 12]).
+  | 13] is the target. migrations/0001_init.sql creates it and the db container
+  | applies it; the store container reads and writes it (store [store.txt]).
+  | web shows the database content through the store when KAFKA_BROKERS is set,
+  | otherwise it runs on an in-memory model, internal/model, with a reduced
+  | cohort (see what is built [section 12]).
 
 
 -------------------------------------------------------------------------------
@@ -671,9 +672,11 @@ Resolution keys:
 12. WHAT IS BUILT TODAY
 -------------------------------------------------------------------------------
 
-The web container uses internal/model and internal/mock. This is a deliberately
-reduced shape that the real store will replace behind the same seam (web
-[web.txt, section 3]).
+The web container maps the store's replies into internal/model
+(internal/remote), or reads internal/mock when no bus is configured. This is a
+deliberately reduced shape behind the seam (web [web.txt, section 3]). The mock
+rows below exist only in the mock; the database holds its own mock data from
+the db init scripts.
 
   +-----------------------------------+---------------------------------------+
   | Real model                        | Built today (internal/model)          |

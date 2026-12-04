@@ -75,85 +75,87 @@ CONTENTS
 The system is a set of containers that talk only through Kafka. Each container
 has its own specification document; this page is the map.
 
-  +---------------+---------------+--------------+-----------+----------------+
-  | Container     | Role          | Kind         | Status    | Specification  |
-  +===============+===============+==============+===========+================+
-  | web           | Presentation: | long-running | built on  | web [web.txt], |
-  |               | pages, SVG    |              | an        | web UI         |
-  |               | map, query    |              | in-memory | [web-ui.txt]   |
-  |               | panel, Agent  |              | mock      |                |
-  |               | Console, SSE. |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | command-cente | Control       | long-running | planned   | command-center |
-  | r             | plane:        |              | (D24)     | [command-cente |
-  |               | agents,       |              |           | r.txt]         |
-  |               | settings,     |              |           |                |
-  |               | budgets,      |              |           |                |
-  |               | jobs, dead    |              |           |                |
-  |               | letters,      |              |           |                |
-  |               | audit.        |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | agents        | The only      | long-running | planned   | agents         |
-  |               | component     |              |           | [agents.txt]   |
-  |               | that calls    |              |           |                |
-  |               | the internet  |              |           |                |
-  |               | and the LLM.  |              |           |                |
-  |               | Includes the  |              |           |                |
-  |               | connection    |              |           |                |
-  |               | builder.      |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | agents-compan | Read-only     | long-running | planned   | agents-compani |
-  | ion           | view of the   |              |           | on [agents-com |
-  |               | agents for    |              |           | panion.txt]    |
-  |               | the operator  |              |           |                |
-  |               | (D23).        |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | store         | The only      | long-running | planned   | store          |
-  |               | database      |              |           | [store.txt]    |
-  |               | client:       |              |           |                |
-  |               | commands,     |              |           |                |
-  |               | projections,  |              |           |                |
-  |               | queries,      |              |           |                |
-  |               | outbox.       |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | kafka         | Single KRaft  | long-running | built     | kafka          |
-  |               | broker, the   |              |           | [kafka.txt]    |
-  |               | log of all    |              |           |                |
-  |               | commands and  |              |           |                |
-  |               | events.       |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | kafka-compani | Kafka UI for  | long-running | built     | kafka-ui       |
-  | on            | operators.    |              |           | [kafka-ui.txt] |
-  +---------------+---------------+--------------+-----------+----------------+
-  | db            | PostgreSQL +  | long-running | planned   | db [db.txt]    |
-  |               | PostGIS,      |              |           |                |
-  |               | source of     |              |           |                |
-  |               | truth.        |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | db-companion  | Read-only     | long-running | planned   | db-companion [ |
-  |               | view of the   |              |           | db-companion.t |
-  |               | database for  |              |           | xt]            |
-  |               | the operator  |              |           |                |
-  |               | (D23).        |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | topics        | One-shot job: | one-shot     | built     | topics         |
-  |               | creates the   |              |           | [topics.txt]   |
-  |               | 34 topics.    |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
-  | migrate       | One-shot job: | one-shot     | planned   | migrate        |
-  |               | runs          |              |           | [migrate.txt]  |
-  |               | migrations,   |              |           |                |
-  |               | inserts       |              |           |                |
-  |               | starter       |              |           |                |
-  |               | categories.   |              |           |                |
-  +---------------+---------------+--------------+-----------+----------------+
+  +--------------+--------------+--------------+--------------+---------------+
+  | Container    | Role         | Kind         | Status       | Specification |
+  +==============+==============+==============+==============+===============+
+  | web          | Presentation | long-running | built; runs  | web           |
+  |              | : pages, SVG |              | on the store | [web.txt],    |
+  |              | map, query   |              | over Kafka,  | web UI        |
+  |              | panel, Agent |              | or on a mock | [web-ui.txt]  |
+  |              | Console,     |              | without KAFK |               |
+  |              | SSE.         |              | A_BROKERS    |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | command-cent | Control      | long-running | planned      | command-cente |
+  | er           | plane:       |              | (D24)        | r [command-ce |
+  |              | agents,      |              |              | nter.txt]     |
+  |              | settings,    |              |              |               |
+  |              | budgets,     |              |              |               |
+  |              | jobs, dead   |              |              |               |
+  |              | letters,     |              |              |               |
+  |              | audit.       |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | agents       | The only     | long-running | planned      | agents        |
+  |              | component    |              |              | [agents.txt]  |
+  |              | that calls   |              |              |               |
+  |              | the internet |              |              |               |
+  |              | and the LLM. |              |              |               |
+  |              | Includes the |              |              |               |
+  |              | connection   |              |              |               |
+  |              | builder.     |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | agents-compa | Read-only    | long-running | planned      | agents-compan |
+  | nion         | view of the  |              |              | ion [agents-c |
+  |              | agents for   |              |              | ompanion.txt] |
+  |              | the operator |              |              |               |
+  |              | (D23).       |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | store        | The only     | long-running | partly built | store         |
+  |              | database     |              | (commands,   | [store.txt]   |
+  |              | client:      |              | queries,     |               |
+  |              | commands,    |              | outbox; no   |               |
+  |              | projections, |              | projections  |               |
+  |              | queries,     |              | or lookups   |               |
+  |              | outbox.      |              | yet)         |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | kafka        | Single KRaft | long-running | built        | kafka         |
+  |              | broker, the  |              |              | [kafka.txt]   |
+  |              | log of all   |              |              |               |
+  |              | commands and |              |              |               |
+  |              | events.      |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | kafka-compan | Kafka UI for | long-running | built        | kafka-ui [kaf |
+  | ion          | operators.   |              |              | ka-ui.txt]    |
+  +--------------+--------------+--------------+--------------+---------------+
+  | db           | PostgreSQL + | long-running | planned      | db [db.txt]   |
+  |              | PostGIS,     |              |              |               |
+  |              | source of    |              |              |               |
+  |              | truth.       |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | db-companion | Read-only    | long-running | planned      | db-companion  |
+  |              | view of the  |              |              | [db-companion |
+  |              | database for |              |              | .txt]         |
+  |              | the operator |              |              |               |
+  |              | (D23).       |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | topics       | One-shot     | one-shot     | built        | topics        |
+  |              | job: creates |              |              | [topics.txt]  |
+  |              | the 34       |              |              |               |
+  |              | topics.      |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
+  | migrate      | One-shot     | one-shot     | planned      | migrate       |
+  |              | job: runs    |              |              | [migrate.txt] |
+  |              | migrations,  |              |              |               |
+  |              | inserts      |              |              |               |
+  |              | starter      |              |              |               |
+  |              | categories.  |              |              |               |
+  +--------------+--------------+--------------+--------------+---------------+
 
-Names: the compose service names are web, kafka, kafka-companion, topics
-(planned: store, agents, db, migrate, command-center, agents-companion,
-db-companion). The compose project is timeline, so containers are called
-timeline-web, timeline-kafka-1, timeline-kafka-companion. The web image is
-called chronomap-web for historical reasons (the product name is Chronomap, the
-repository timeline).
+Names: the compose service names are web, store, kafka, kafka-companion, topics
+(db and db-companion exist in the compose file; planned: agents, db, migrate,
+command-center, agents-companion, db-companion). The compose project is
+timeline, so containers are called timeline-web, timeline-kafka-1,
+timeline-kafka-companion. The web image is called chronomap-web for historical
+reasons (the product name is Chronomap, the repository timeline).
 
 
 -------------------------------------------------------------------------------
@@ -192,8 +194,9 @@ the database through a read-only role. The three companions (Kafka UI, agents,
 db) only observe; control exists only in the command-center (D23, D24).
 
 Rule of the picture: there is no arrow from web or agents to db. The only way
-to the database is a Kafka message to store. In the current build only web,
-kafka, kafka-companion and topics exist, and web talks to nothing.
+to the database is a Kafka message to store. In the current build web, store,
+db, kafka, kafka-companion and topics exist. web talks to store over Kafka only
+when KAFKA_BROKERS is set; it has no database credentials.
 
 
 -------------------------------------------------------------------------------
@@ -314,12 +317,14 @@ is no registry.
   |                |                | AFKA_UI_VERSIO |      | se baked in.    |
   |                |                | N)             |      |                 |
   +----------------+----------------+----------------+------+-----------------+
-  | chronomap-agen | cmd/agents/Doc | same pattern   |      | The store image |
-  | ts, chronomap- | kerfile, cmd/s | as web         |      | also runs the   |
-  | store          | tore/Dockerfil |                |      | one-shot        |
-  | (planned)      | e              |                |      | commands        |
-  |                |                |                |      | migrate and     |
-  |                |                |                |      | topics.         |
+  | chronomap-stor | cmd/store/Dock | same pattern   |      | Built. The      |
+  | e              | erfile         | as web         |      | migrate and     |
+  |                |                |                |      | topics          |
+  |                |                |                |      | subcommands are |
+  |                |                |                |      | planned.        |
+  +----------------+----------------+----------------+------+-----------------+
+  | chronomap-agen | cmd/agents/Doc | same pattern   |      |                 |
+  | ts (planned)   | kerfile        | as web         |      |                 |
   +----------------+----------------+----------------+------+-----------------+
   | chronomap-comm | not decided    | not decided    |      | Technology and  |
   | and-center,    |                |                |      | packaging are   |
@@ -408,10 +413,12 @@ Makefile. Project name timeline.
 
 Current services: kafka (healthcheck, volume kafkadata), topics (one-shot,
 depends on kafka healthy, bind-mounts kafka/create-topics.sh), kafka-companion,
-web. Planned services (store, agents, db, migrate and the networks they need)
-are specified in the target compose additions [section 6.1]. Start order: kafka
-and db healthy, then topics and migrate complete, then store, then web and
-agents.
+db, db-companion, store (busnet and dbnet, secret db_store_password, read-only
+root, healthcheck), web (starts after store; KAFKA_BROKERS from
+WEB_KAFKA_BROKERS, default kafka:9092). Planned services (store, agents, db,
+migrate and the networks they need) are specified in the target compose
+additions [section 6.1]. Start order: kafka and db healthy, then topics and
+migrate complete, then store, then web and agents.
 
 
 6.1 Target additions
@@ -421,8 +428,8 @@ key, database password) come from Docker secrets or an env file that is not
 committed; only store sees the database password and only agents see the LLM
 key.
 
-    # TARGET services not built yet (db, migrate, store, agents). Add them to deployments/docker/docker-compose.yml
-    # when the containers exist. web, kafka, topics and kafka-companion are already in that file.
+    # TARGET sketch of the original plan. db, store and db-companion are now built in deployments/docker/docker-compose.yml
+    # (see that file for the real definitions); migrate and agents are still planned.
     services:
       db:
         image: postgis/postgis:16-3.4
@@ -571,10 +578,11 @@ Environment variables per container (target; built ones marked).
   +----------------------------+----------------------------------------------+
   | Container                  | Variables                                    |
   +============================+==============================================+
-  | web                        | HTTP_ADDR (built, default :8080); planned:   |
-  |                            | KAFKA_BROKERS, DEFAULT_DECADE,               |
-  |                            | MAP_PROJECTION, CACHE_TTL, QUERY_TIMEOUT,    |
-  |                            | MAX_MANUAL_JOBS. Compose-only: WEB_PORT.     |
+  | web                        | HTTP_ADDR (built, default :8080),            |
+  |                            | KAFKA_BROKERS (built; unset means the mock); |
+  |                            | planned: DEFAULT_DECADE, MAP_PROJECTION,     |
+  |                            | CACHE_TTL, QUERY_TIMEOUT, MAX_MANUAL_JOBS.   |
+  |                            | Compose-only: WEB_PORT.                      |
   +----------------------------+----------------------------------------------+
   | command-center (planned)   | KAFKA_BROKERS, HTTP_ADDR. No secrets.        |
   |                            | Everything else is stored as settings.       |
@@ -591,8 +599,9 @@ Environment variables per container (target; built ones marked).
   |                            | LLM_API_KEY_FILE, MAX_TOKENS_PER_DAY,        |
   |                            | ALLOWED_DOMAINS, CONTACT_EMAIL.              |
   +----------------------------+----------------------------------------------+
-  | store                      | KAFKA_BROKERS, DB_URL, OUTBOX_POLL_INTERVAL, |
-  |                            | PROCESSED_RETENTION.                         |
+  | store                      | KAFKA_BROKERS, DB_URL, DB_PASSWORD_FILE,     |
+  |                            | HEALTH_ADDR, OUTBOX_POLL_INTERVAL,           |
+  |                            | PROCESSED_RETENTION (all built).             |
   +----------------------------+----------------------------------------------+
   | kafka                      | Baked into the image; per deployment:        |
   |                            | KAFKA_ADVERTISED_LISTENERS,                  |
@@ -614,14 +623,16 @@ Environment variables per container (target; built ones marked).
       cmd/
         web/            main.go, Dockerfile                      built
         agents/         (planned)
-        store/          (planned; subcommands run, migrate, topics)
+        store/          main.go, Dockerfile                      built (run only; migrate, topics planned)
       internal/
         model/          cohort, category, query, FormatYear, Fold   built (reduced)
         mock/           in-memory Backend + seed data                built (temporary)
         mapsvg/         Equal Earth projection, SVG rendering        built
         web/            handlers, templates/, static/                built
-        bus/            envelope, Kafka wrapper, request/reply       planned
-        storedb/ dict/ query/ agents/...                             planned
+        bus/            envelope, topics, messages, Kafka, request/reply   built
+        store/          command handlers, queries, outbox, service   built
+        remote/         Kafka-backed web Backend                     built
+        agents/ ...                                                  planned
       data/naturalearth/  countries.geojson (embedded)               built
       kafka/            Dockerfile, Makefile, create-topics.sh, companion/Dockerfile   built
       deployments/
@@ -639,48 +650,49 @@ Environment variables per container (target; built ones marked).
 D16: build the visible part first, against a seam. The order actually followed
 and the order ahead:
 
-  +------+-------------+-----------------------------+------------------------+
-  | Step | Release     | Content                     | State                  |
-  +======+=============+=============================+========================+
-  | 1    | v0.3.01     | Kafka image, compose and    | done                   |
-  |      |             | Kubernetes, topics job      |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 2    | v0.3.02     | Kafka UI companion          | done                   |
-  +------+-------------+-----------------------------+------------------------+
-  | 3    | v0.3.03     | web container on a mock:    | done                   |
-  |      |             | Map and Agents tabs, query  |                        |
-  |      |             | panel, review               |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 4    | v0.3.04     | Repository re-arrangement,  | done                   |
-  |      |             | own Kafka images, map zoom  |                        |
-  |      |             | and pan, live query, time   |                        |
-  |      |             | gauge                       |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 5    | next        | internal/bus (envelope,     | planned                |
-  |      |             | Kafka client, in-memory     |                        |
-  |      |             | double) and a hello round   |                        |
-  |      |             | trip                        |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 6    | next        | store and db, migrations,   | planned                |
-  |      |             | command handlers, outbox,   |                        |
-  |      |             | query executor; web         |                        |
-  |      |             | switches from the mock to   |                        |
-  |      |             | request/reply               |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 7    | next        | agents: Wikidata path,      | planned                |
-  |      |             | Resolver, review in the     |                        |
-  |      |             | console                     |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 8    | later       | LLM extraction, full query  | planned                |
-  |      |             | vocabulary, bucket-ruler    |                        |
-  |      |             | gauge, polish, hardening    |                        |
-  +------+-------------+-----------------------------+------------------------+
-  | 9    | unscheduled | command-center, the db and  | specified, technology  |
-  |      |             | agents companions,          | open                   |
-  |      |             | connections and the         |                        |
-  |      |             | connection builder (D22 to  |                        |
-  |      |             | D26)                        |                        |
-  +------+-------------+-----------------------------+------------------------+
+  +------+-------------+----------------------------+-------------------------+
+  | Step | Release     | Content                    | State                   |
+  +======+=============+============================+=========================+
+  | 1    | v0.3.01     | Kafka image, compose and   | done                    |
+  |      |             | Kubernetes, topics job     |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 2    | v0.3.02     | Kafka UI companion         | done                    |
+  +------+-------------+----------------------------+-------------------------+
+  | 3    | v0.3.03     | web container on a mock:   | done                    |
+  |      |             | Map and Agents tabs, query |                         |
+  |      |             | panel, review              |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 4    | v0.3.04     | Repository re-arrangement, | done                    |
+  |      |             | own Kafka images, map zoom |                         |
+  |      |             | and pan, live query, time  |                         |
+  |      |             | gauge                      |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 5    | v0.3.05     | internal/bus (envelope,    | done (no in-memory      |
+  |      |             | Kafka client,              | double; tests use       |
+  |      |             | request/reply, retry and   | fakes)                  |
+  |      |             | dead letter)               |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 6    | v0.3.05     | store and db, command      | done in part: no job    |
+  |      |             | handlers, outbox, fixed    | projections, lookups,   |
+  |      |             | query kinds; web switches  | AST compiler or         |
+  |      |             | from the mock to           | Kubernetes manifest for |
+  |      |             | request/reply with         | store                   |
+  |      |             | KAFKA_BROKERS              |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 7    | next        | agents: Wikidata path,     | planned                 |
+  |      |             | Resolver, review in the    |                         |
+  |      |             | console                    |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 8    | later       | LLM extraction, full query | planned                 |
+  |      |             | vocabulary, bucket-ruler   |                         |
+  |      |             | gauge, polish, hardening   |                         |
+  +------+-------------+----------------------------+-------------------------+
+  | 9    | unscheduled | command-center, the db and | specified, technology   |
+  |      |             | agents companions,         | open                    |
+  |      |             | connections and the        |                         |
+  |      |             | connection builder (D22 to |                         |
+  |      |             | D26)                       |                         |
+  +------+-------------+----------------------------+-------------------------+
 
 The detailed roadmap is in quality and roadmap [quality-roadmap.txt, section
 3].

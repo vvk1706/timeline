@@ -72,7 +72,7 @@
 <h1>Container: store</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
-<p><span class="st planned">planned</span>Not built. M0 builds the skeleton (command consumer, processed_message, outbox relay); M1 and M2 add handlers and queries.</p>
+<p><span class="st partial">partial</span>Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#boundary">2 The boundary</a></li>
@@ -88,7 +88,7 @@
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>store is the <strong>only</strong> component with database credentials and the only one on the database network (<a href="db.html#access">db</a>). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built. The repository has no <code>cmd/store</code>, no <code>internal/bus</code>, no <code>migrations/</code>. Today web reads an in-memory mock (<a href="web.html#backend">web</a>).</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Built in <code>cmd/store</code> and <code>internal/store</code> on top of <code>internal/bus</code>; it runs as the <code>store</code> compose service. Web uses it when <code>KAFKA_BROKERS</code> is set and falls back to the mock otherwise (<a href="web.html#backend">web</a>). Not yet built: job projections, <code>lookup.requests</code>, the AST compiler (queries are fixed kinds for now), <code>setting.set</code>, <code>entity.merge</code>, and the <code>migrate</code> and <code>topics</code> subcommands. Migrations and topics are still applied by the db image and <code>kafka/create-topics.sh</code>.</p></div>
 <h2 id="boundary"><span class="n">2</span>The boundary</h2>
 <p>P2 / G12. The boundary of the store is its set of topics and nothing else:</p>
 <ul>
@@ -110,23 +110,26 @@
 <h2 id="commands"><span class="n">4</span>Command handlers</h2>
 <p>Commands on <code>store.commands</code> (type names follow the envelope convention <code>name.vN</code>, see <a href="event-driven-design.html#envelope">event-driven design</a>):</p>
 <table><thead><tr><th>Command</th><th>Effect</th></tr></thead><tbody>
-<tr><td><code>raw_document.save</code></td><td>Insert a cleaned document keyed by its sha256 id; no effect if it exists.</td></tr>
-<tr><td><code>entity.upsert</code>, <code>location.upsert</code></td><td>Create or update a dictionary row with names, life span, external ids, status and <code>created_by_job</code>. Emits <code>dictionary.changed</code>.</td></tr>
-<tr><td><code>cohort.upsert</code></td><td>Create or merge a cohort with its sources; applies the publish policy of the sender's status (<a href="agents.html#publishing">agents</a>). Emits <code>cohort.published</code>.</td></tr>
-<tr><td><code>review.decide</code></td><td>Approve, reject, merge or pick a candidate. Approved cohorts become <code>published</code>.</td></tr>
-<tr><td><code>category.edit</code></td><td>Create, rename, recolour, merge or archive a category.</td></tr>
-<tr><td><code>connection.upsert</code>, <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
+<tr><td><code>raw_document.save</code> (built)</td><td>Insert a cleaned document keyed by its sha256 id; no effect if it exists.</td></tr>
+<tr><td><code>entity.upsert</code>, <code>location.upsert</code> (built)</td><td>Create or update a dictionary row with names, life span, external ids, status and <code>created_by_job</code>. Emits <code>dictionary.changed</code>.</td></tr>
+<tr><td><code>cohort.upsert</code> (built)</td><td>Create or merge a cohort with its sources; applies the publish policy of the sender's status (<a href="agents.html#publishing">agents</a>). Emits <code>cohort.published</code>.</td></tr>
+<tr><td><code>review.decide</code> (built)</td><td>Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (<code>cohorts_above</code>). Approved cohorts become <code>published</code>. Merge and pick are planned.</td></tr>
+<tr><td><code>category.edit</code> (built)</td><td>Create, update (rename, recolour, reorder), archive, restore or merge a category. <code>other</code> cannot be archived or merged away.</td></tr>
+<tr><td><code>connection.upsert</code> (built), <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
 <tr><td><code>setting.set</code> (planned)</td><td>Validate and write a runtime setting and an audit row from the <a href="command-center.html#settings">command-center</a>; emits <code>settings.changed</code>.</td></tr>
 <tr><td><code>entity.merge</code> and relation edits</td><td>Admin merge with redirects; state relations (D8).</td></tr>
 </tbody></table>
 <p>The store stores descriptions as they arrive and applies no length limit (D22); it rejects only an empty required description. Handling rule: for every command, in <strong>one transaction</strong>: check <code>processed_message (message_id, consumer)</code>, apply the change, insert the outbox rows, record the message id. A redelivered command has no second effect. Offsets are committed after the transaction.</p>
+<p>Reply: a command that sets <code>reply_to</code> gets a <code>command.result.v1</code> with the same <code>correlation_id</code>: <code>ok</code>, a <code>code</code> (<code>invalid</code>, <code>not_found</code>, <code>conflict</code>, <code>duplicate</code>, <code>internal</code>), the created <code>id</code> or a batch count. A duplicate delivery is answered <code>ok</code> with <code>duplicate=true</code>. A command without <code>reply_to</code> is fire and forget. Field definitions: <code>internal/bus/messages.go</code> and <a href="apis.html#bus-api">APIs</a>.</p>
 <h2 id="projections"><span class="n">5</span>Projections</h2>
 <p>The job queue is Kafka, not the database. The store builds read-only tables from event topics so the console can list, filter and review jobs through query requests. <code>job_event.message_id</code> is unique, which makes the projection idempotent. Details of the tables: <a href="data-model.html#jobs">data model</a>.</p>
 <h2 id="queries"><span class="n">6</span>Query executor</h2>
 <ul>
 <li>Input: the query AST sent by web (never SQL), plus paging. Output: a reply with <code>correlation_id</code>, page number, total and items.
 </li>
-<li>Kinds: map (markers for a time bucket and filter), facet counts, list, cohort detail, entity or location trace, dictionary pick, categories, job pages, connections of a cohort (planned).
+<li>Kinds built (<code>query.run.v1</code>): <code>ping</code>, <code>categories</code>, <code>cohorts</code> (published, with a place), <code>candidates</code> (agent proposals of every review state), <code>cohort</code> (one, any status), <code>connections</code> (of a cohort). Paging with <code>offset</code>, <code>limit</code> (cap 5000) and <code>next</code>; a page is cut at 900 KB.
+</li>
+<li>Kinds planned: map markers for a time bucket and filter, facet counts, entity or location trace, dictionary pick, job pages.
 </li>
 <li>The compiler turns the AST into SQL with bound parameters only; limits per filter and a guard on result size apply (<a href="quality-roadmap.html#performance">quality</a>, <a href="apis.html#query-params">APIs</a>).
 </li>
@@ -137,24 +140,24 @@
 <h2 id="outbox"><span class="n">7</span>Outbox relay</h2>
 <p>The change and its outbox row commit together. A relay polls <code>outbox</code> where <code>sent_at IS NULL</code> every <code>OUTBOX_POLL_INTERVAL</code> (200 ms), publishes with an idempotent producer and <code>acks=all</code>, then sets <code>sent_at</code>. A crash can duplicate an event but never lose one. Old <code>processed_message</code> rows are pruned after <code>PROCESSED_RETENTION</code> (168 h).</p>
 <h2 id="bus"><span class="n">8</span>Bus use</h2>
-<table><thead><tr><th>Produces</th><th><code>query.replies</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code>, <code>settings.changed</code> (planned) (outbox)</th></tr></thead><tbody>
-<tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code>, <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code></td></tr>
+<table><thead><tr><th>Produces</th><th><code>query.replies</code> (queries and command results), <code>lookup.replies</code> (planned), <code>cohort.published</code> (also carries <code>connection.changed.v1</code>), <code>dictionary.changed</code>, <code>settings.changed</code> (planned) (outbox)</th></tr></thead><tbody>
+<tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code> (built); <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code> (planned)</td></tr>
 </tbody></table>
 <p>Failed commands go through <code>store.commands.retry.1m|10m|1h</code> and finally <code>store.commands.dlq</code> (<a href="event-driven-design.html#topics-failure">failure handling</a>).</p>
 <h2 id="image"><span class="n">9</span>Process and image</h2>
 <ul>
-<li>Binary <code>cmd/store</code> (planned) with subcommands <code>run</code> (default), <code>migrate</code>, <code>topics</code>. One Dockerfile <code>cmd/store/Dockerfile</code>, same pattern as web (<a href="building-blocks.html#images">images</a>).
+<li>Binary <code>cmd/store</code> runs the service. The subcommands <code>migrate</code> and <code>topics</code> are planned. One Dockerfile <code>cmd/store/Dockerfile</code>, same pattern as web (<a href="building-blocks.html#images">images</a>).
 </li>
 <li>Networks: <code>busnet</code> and <code>dbnet</code>. No published port.
 </li>
-<li>Environment: <code>KAFKA_BROKERS</code>, <code>DB_URL</code>, <code>OUTBOX_POLL_INTERVAL</code>, <code>PROCESSED_RETENTION</code>. The database password is a mounted secret; only store (and migrate) see it.
+<li>Environment: <code>KAFKA_BROKERS</code> (default <code>kafka:9092</code>), <code>DB_URL</code> (without password), <code>DB_PASSWORD_FILE</code> (path of the mounted secret <code>db_store_password</code>), <code>HEALTH_ADDR</code> (default <code>:8081</code>), <code>OUTBOX_POLL_INTERVAL</code>, <code>PROCESSED_RETENTION</code>. Only store (and migrate) see the database password. The role is <code>store_rw</code>.
 </li>
-<li>Health: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
+<li>Health: <code>/healthz</code> on <code>HEALTH_ADDR</code> and the <code>-healthcheck</code> flag used by the compose healthcheck: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
 </li>
 <li>Compose service: <a href="building-blocks.html#compose-target">target additions</a>.
 </li></ul>
 <h2 id="testing"><span class="n">10</span>Testing</h2>
-<p>Integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same <code>message_id</code> twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
+<p>Built: unit tests of validation and publish policy (<code>internal/store/store_test.go</code>); database tests (<code>store_db_test.go</code>) that run against a prepared database given by <code>TEST_DB_URL</code> and skip without it; bus tests (<code>internal/bus</code>). Planned: integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same <code>message_id</code> twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
 <h2 id="roadmap"><span class="n">11</span>Roadmap</h2>
 <ol>
 <li>M0: skeleton, command consumer, <code>processed_message</code>, outbox relay, hello round trip with web.

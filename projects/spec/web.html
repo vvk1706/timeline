@@ -72,7 +72,7 @@
 <h1>Container: web</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The presentation container. Server-rendered HTML pages with an inline SVG Earth map, a query panel, the Agents tab, and small optional scripts. It is the only container a user talks to. Its UI is specified in a separate document.</p>
-<p><span class="st built">built</span>Runs on an in-memory mock; Kafka request/reply replaces the mock (M0-M2). Image chronomap-web:0.1, 11 MB.</p>
+<p><span class="st built">built</span>Runs on the store over Kafka when <code>KAFKA_BROKERS</code> is set, otherwise on an in-memory mock. Image chronomap-web:0.1, 11 MB.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#status">2 Status</a></li>
@@ -80,13 +80,13 @@
 <li><a href="#process">4 Process</a></li>
 <li><a href="#rendering">5 Rendering</a></li>
 <li><a href="#security">6 Security</a></li>
-<li><a href="#bus">7 Bus use (target)</a></li>
+<li><a href="#bus">7 Bus use</a></li>
 <li><a href="#config">8 Configuration</a></li>
 <li><a href="#build-run">9 Build and run</a></li>
 <li><a href="#roadmap">10 Roadmap</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
-<p>web serves the pages, renders the map, hosts the Agent Console and (later) streams job progress. It has <strong>no database credentials</strong> and never talks to the internet for content. To show data it will send a query request to Kafka and render the reply; to start work it will publish a job message (<a href="event-driven-design.html#patterns">event-driven design</a>).</p>
+<p>web serves the pages, renders the map, hosts the Agent Console and (later) streams job progress. It has <strong>no database credentials</strong> and never talks to the internet for content. To show data it sends a query request to Kafka and renders the reply (with <code>KAFKA_BROKERS</code> set; without it, the mock answers); to start work it publishes a job message (<a href="event-driven-design.html#patterns">event-driven design</a>).</p>
 <p>Related documents: the pages, forms and scripts are specified in <a href="web-ui.html">web UI</a>; the routes in <a href="apis.html#web-routes">APIs</a>; the bus rules in <a href="event-driven-design.html#rules">event-driven design</a>.</p>
 <h2 id="status"><span class="n">2</span>Status</h2>
 <table><thead><tr><th>Capability</th><th>State</th></tr></thead><tbody>
@@ -95,31 +95,33 @@
 <tr><td>Zoom and pan, live in-place query, hover link, time gauge</td><td>built</td></tr>
 <tr><td>Static assets embedded in the binary, <code>/healthz</code>, health command</td><td>built</td></tr>
 <tr><td>Security headers, request body limit, HTML escaping</td><td>built</td></tr>
-<tr><td>Kafka client, query request/reply, reply cache</td><td>planned (M0, M2)</td></tr>
+<tr><td>Kafka client, query request/reply, reply cache (<code>internal/remote</code>): categories, published cohorts, candidates, review decisions</td><td>built</td></tr>
+<tr><td>Query AST, facets and coverage from the store (filters still run in web over the full list)</td><td>planned (M2, M3)</td></tr>
 <tr><td>Agent Console job pages, SSE progress</td><td>planned (M1)</td></tr>
 <tr><td>Connections on the cohort card, connection browser, review of connection candidates</td><td>planned (after D25 is built)</td></tr>
 <tr><td>Detail pages, dictionary browsers, categories admin, /about</td><td>planned (M2, M3)</td></tr>
 <tr><td>CSRF tokens, gzip, ETag</td><td>planned</td></tr>
 </tbody></table>
 <h2 id="backend"><span class="n">3</span>Backend seam</h2>
-<p>D16. Handlers depend only on the methods of one type, <code>mock.Backend</code>, so the mock can be replaced by a Kafka-backed type with the same methods and no handler change.</p>
+<p>D16. Handlers depend only on the interface <code>web.Backend</code>. Two types implement it: <code>mock.Backend</code> (<code>internal/mock</code>) and <code>remote.Backend</code> (<code>internal/remote</code>), chosen in <code>cmd/web/main.go</code> by <code>KAFKA_BROKERS</code>. No handler changed when the second one arrived.</p>
 <table><thead><tr><th>Method</th><th>Meaning</th><th>Future bus counterpart</th></tr></thead><tbody>
-<tr><td><code>Cohorts()</code></td><td>All published cohorts.</td><td><code>query.requests</code> (part map or list)</td></tr>
-<tr><td><code>Cohort(id)</code></td><td>One cohort, for the selected card.</td><td><code>query.requests</code> (single)</td></tr>
-<tr><td><code>Candidates()</code></td><td>Candidates with status pending, approved or rejected.</td><td>job projection through a query request</td></tr>
-<tr><td><code>Chat()</code>, <code>Say(text)</code></td><td>The dialog with the agent. <code>Say</code> creates a job and candidates.</td><td><code>jobs.manual</code> publish; replies from <code>job.events</code></td></tr>
-<tr><td><code>Review(id, approve)</code>, <code>ApproveAbove(min)</code></td><td>Decisions.</td><td><code>store.commands</code> (<code>review.decide</code>)</td></tr>
-<tr><td><code>Categories</code></td><td>The editable categories.</td><td><code>query.requests</code> (categories)</td></tr>
+<tr><td><code>Cohorts()</code></td><td>All published cohorts.</td><td><code>query.requests</code> kind <code>cohorts</code>; cached 30 s, cleared by <code>cohort.published</code></td></tr>
+<tr><td><code>Cohort(id)</code></td><td>One cohort, for the selected card.</td><td><code>query.requests</code> kind <code>cohort</code>, or the cached list</td></tr>
+<tr><td><code>Candidates()</code></td><td>Candidates with status pending, approved or rejected.</td><td><code>query.requests</code> kind <code>candidates</code> (job projection planned)</td></tr>
+<tr><td><code>Chat()</code>, <code>Say(text)</code></td><td>The dialog with the agent. <code>Say</code> creates a job and candidates.</td><td><code>jobs.manual</code> publish (built); replies from <code>job.events</code> (planned: today the dialog says that no agent has picked the request up)</td></tr>
+<tr><td><code>Review(id, approve)</code>, <code>ApproveAbove(min)</code></td><td>Decisions.</td><td><code>store.commands</code> <code>review.decide.v1</code>, with <code>reply_to</code>; the cache is cleared after the answer</td></tr>
+<tr><td><code>Categories()</code></td><td>The editable categories.</td><td><code>query.requests</code> kind <code>categories</code>; cached 60 s</td></tr>
 </tbody></table>
+<p>remote.Backend keeps the last good value of each cache, so a stopped store does not blank the pages. The remote backend shows only what the database holds (published cohorts with a place); the 75 mock cohorts and the Russian category names exist only in the mock.</p>
 <p>The mock (<code>internal/mock</code>) holds 75 cohorts, 73 entity names, 57 place names and 15 categories as seed data. The mock agent knows five topics (Silk Road, Black Death, Rome, Vikings, space), finds nothing for anything else, and answers only in English. All state is in memory and resets on restart. A mutex guards it.</p>
 <h2 id="process"><span class="n">4</span>Process</h2>
 <p><code>cmd/web/main.go</code>:</p>
 <ul>
-<li>Reads <code>HTTP_ADDR</code> (default <code>:8080</code>).
+<li>Reads <code>HTTP_ADDR</code> (default <code>:8080</code>) and <code>KAFKA_BROKERS</code>. With the second set, it starts <code>remote.Start</code> (reply listener, event listener, warm-up ping) and serves at once, even when Kafka or the store is down. Compose sets <code>KAFKA_BROKERS</code> from <code>WEB_KAFKA_BROKERS</code> (default <code>kafka:9092</code>) and starts web after store.
 </li>
 <li><code>web -healthcheck</code> probes <code>http://127.0.0.1:&lt;port&gt;/healthz</code> and exits 0 or 1. The distroless image has no shell or curl, so this is the container health check.
 </li>
-<li>Builds the server from the mock and the embedded Natural Earth GeoJSON, wraps it in the security-headers handler, and serves with timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s.
+<li>Builds the server from the chosen backend and the embedded Natural Earth GeoJSON, wraps it in the security-headers handler, and serves with timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s.
 </li>
 <li>Shuts down gracefully on SIGINT or SIGTERM (5 s).
 </li>
@@ -148,13 +150,13 @@
 </li>
 <li>Planned: CSRF tokens on POST, rate limit on job creation, a limit on concurrent manual jobs. A login (basic auth or reverse proxy) is required before any non-local deployment.
 </li></ul>
-<h2 id="bus"><span class="n">7</span>Bus use (target)</h2>
-<table><thead><tr><th>Produces</th><th><code>jobs.manual</code>, <code>job.control</code>, <code>store.commands</code> (review decisions and category edits), <code>query.requests</code></th></tr></thead><tbody>
-<tr><td>Consumes</td><td><code>job.events</code> (own consumer group, for SSE), <code>query.replies</code>, <code>cohort.published</code> and <code>dictionary.changed</code> (cache invalidation), <code>agent.heartbeat</code> ("no agent online")</td></tr>
+<h2 id="bus"><span class="n">7</span>Bus use</h2>
+<table><thead><tr><th>Produces</th><th>built: <code>store.commands</code> (review decisions), <code>query.requests</code>, <code>jobs.manual</code>. Planned: <code>job.control</code>, category edits</th></tr></thead><tbody>
+<tr><td>Consumes</td><td>built: <code>query.replies</code>, <code>cohort.published</code> (cache invalidation). Planned: <code>job.events</code> (own consumer group, for SSE), <code>dictionary.changed</code>, <code>agent.heartbeat</code> ("no agent online")</td></tr>
 </tbody></table>
-<p>Pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).</p>
+<p>Query and command timeout is 5 s (built). Planned: pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).</p>
 <h2 id="config"><span class="n">8</span>Configuration</h2>
-<p>See <a href="building-blocks.html#config">building blocks</a>. Built: <code>HTTP_ADDR</code>. Compose adds <code>WEB_PORT</code> for the published host port.</p>
+<p>See <a href="building-blocks.html#config">building blocks</a>. Built: <code>HTTP_ADDR</code>, <code>KAFKA_BROKERS</code>. Compose adds <code>WEB_PORT</code> for the published host port.</p>
 <h2 id="build-run"><span class="n">9</span>Build and run</h2>
 <table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody>
 <tr><td>Unit tests</td><td><code>go vet ./... &amp;&amp; go test ./...</code></td></tr>
@@ -166,7 +168,7 @@
 <h2 id="roadmap"><span class="n">10</span>Roadmap</h2>
 <p>Order of work for this container:</p>
 <ol>
-<li>Replace the mock behind the seam with a bus-backed backend (M0 hello round trip, M2 read path).
+<li>Done: the bus-backed backend behind the seam. Next: send the query AST instead of filtering in web, and drop the mock from the default run.
 </li>
 <li>Agent Console: job form, job page with SSE and meta-refresh fallback, pause, resume, cancel (M1).
 </li>

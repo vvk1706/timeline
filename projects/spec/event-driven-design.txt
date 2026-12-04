@@ -86,9 +86,14 @@ other. Consequences:
     [quality-roadmap.txt, section 1.1]).
 
   | Implementation status. Kafka, the topics and the Kafka UI are built and
-  | deployed. No container produces or consumes messages yet: web still runs on
-  | an in-memory mock (web [web.txt, section 3]). The bus code internal/bus
-  | does not exist yet (building blocks [building-blocks.txt, section 9]).
+  | deployed. The bus code is internal/bus (envelope, producer, consumer with
+  | retry and dead letter escalation, request/reply). store consumes
+  | store.commands and query.requests and publishes through the outbox (store
+  | [store.txt]). web uses the bus when KAFKA_BROKERS is set: it sends queries
+  | and commands, and listens to cohort.published to clear its caches
+  | (dictionary.changed is not used yet; categories expire after 60 s) (web
+  | [web.txt, section 3]). Not built: agents, job projections, lookup requests.
+  | web publishes jobs.manual but nothing consumes it yet.
 
 
 -------------------------------------------------------------------------------
@@ -179,6 +184,9 @@ Short-lived topics (retention 1 day).
   |                 |        |        | (the AST, never SQL).                 |
   +-----------------+--------+--------+---------------------------------------+
   | query.replies   | store  | web    | Answers, correlated by id, paged.     |
+  |                 |        |        | Also carries command.result.v1, the   |
+  |                 |        |        | answer to a command that set          |
+  |                 |        |        | reply_to.                             |
   +-----------------+--------+--------+---------------------------------------+
   | lookup.requests | agents | store  | Dictionary and authority lookups for  |
   |                 |        |        | the Resolver.                         |
@@ -195,7 +203,15 @@ topics, .retry.1m, .retry.10m, .retry.1h, and a dead-letter topic .dlq (5 x 4 =
 20 topics). Totals: 6 commands + 3 plain events + dictionary.changed + 4
 request/reply + 20 failure topics = 34. A message that fails three times moves
 through the retry topics and then to the dead-letter topic with the error
-attached. Dead letters can be inspected in Kafka UI [kafka-ui.txt].
+attached. Dead letters can be inspected in Kafka UI [kafka-ui.txt]. Built in
+internal/bus: the consumer sends a failed message to the next retry topic with
+an error header and after the last tier to the dead-letter topic; a message
+that is not a valid envelope goes straight to the dead-letter topic.
+
+Reply flow (built): web sends a command with reply_to = query.replies and a
+fresh correlation_id; store applies it in one transaction and answers
+command.result.v1 with the same correlation_id. A duplicate delivery is
+answered with duplicate=true. web waits at most 5 s (web [web.txt, section 3]).
 
 
 2.5 Planned topics
@@ -232,9 +248,10 @@ the containers that need them; names are provisional (Q24).
   |                  |                |                  | txt, section 4]).  |
   +------------------+----------------+------------------+--------------------+
 
-New message types on existing topics: connection.upsert.v1,
-connection.review.v1 on store.commands; connection.changed.v1 as a variant of
-cohort.published, planned (APIs [apis.txt, section 7]).
+New message types on existing topics: connection.upsert.v1 on store.commands
+and connection.changed.v1 as a variant of cohort.published are built;
+connection review goes through review.decide.v1 with target connection (APIs
+[apis.txt, section 7]).
 
 
 -------------------------------------------------------------------------------

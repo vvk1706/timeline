@@ -71,45 +71,46 @@ CONTENTS
 1. INTERFACES AT A GLANCE
 -------------------------------------------------------------------------------
 
-  +----------------+-----------------+--------------+-------------------------+
-  | Interface      | Between         | Status       | Document                |
-  +================+=================+==============+=========================+
-  | HTTP pages and | Browser and web | partly built | routes [section 2]      |
-  | forms          |                 | (Map,        |                         |
-  |                |                 | Agents)      |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | Static assets  | Browser and web | built        | web UI [web-ui.txt,     |
-  |                |                 |              | section 9]              |
-  +----------------+-----------------+--------------+-------------------------+
-  | Query string   | Browser and web | stage 1      | below [section 3]       |
-  | (the query is  |                 | built        |                         |
-  | a URL)         |                 |              |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | Server-Sent    | web to Browser  | planned      | below [section 5]       |
-  | Events         |                 |              |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | JSON read API  | Tools and web   | planned      | below [section 6]       |
-  +----------------+-----------------+--------------+-------------------------+
-  | Bus API (Kafka | All containers  | topics       | event-driven design [ev |
-  | topics)        |                 | built, no    | ent-driven-design.txt,  |
-  |                |                 | producers    | section 2]              |
-  |                |                 | yet          |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | Health         | Orchestrator    | built for    | below [section 8]       |
-  |                | and web         | web and      |                         |
-  |                |                 | Kafka UI     |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | Kafka UI       | Browser and     | built        | Kafka UI [kafka-ui.txt] |
-  |                | Kafka           |              |                         |
-  +----------------+-----------------+--------------+-------------------------+
-  | Companions     | Browser and the | planned,     | db-companion            |
-  | (database,     | operated        | read-only    | [db-companion.txt],     |
-  | agents)        | container       |              | agents-companion        |
-  |                |                 |              | [agents-companion.txt]  |
-  +----------------+-----------------+--------------+-------------------------+
-  | Command center | Browser and the | planned      | command-center          |
-  |                | control bus     |              | [command-center.txt]    |
-  +----------------+-----------------+--------------+-------------------------+
+  +---------------+-----------------+---------------+-------------------------+
+  | Interface     | Between         | Status        | Document                |
+  +===============+=================+===============+=========================+
+  | HTTP pages    | Browser and web | partly built  | routes [section 2]      |
+  | and forms     |                 | (Map, Agents) |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | Static assets | Browser and web | built         | web UI [web-ui.txt,     |
+  |               |                 |               | section 9]              |
+  +---------------+-----------------+---------------+-------------------------+
+  | Query string  | Browser and web | stage 1 built | below [section 3]       |
+  | (the query is |                 |               |                         |
+  | a URL)        |                 |               |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | Server-Sent   | web to Browser  | planned       | below [section 5]       |
+  | Events        |                 |               |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | JSON read API | Tools and web   | planned       | below [section 6]       |
+  +---------------+-----------------+---------------+-------------------------+
+  | Bus API       | All containers  | built for     | event-driven design [ev |
+  | (Kafka        |                 | store and web | ent-driven-design.txt,  |
+  | topics)       |                 | (commands,    | section 2]              |
+  |               |                 | queries,      |                         |
+  |               |                 | events);      |                         |
+  |               |                 | agents        |                         |
+  |               |                 | planned       |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | Health        | Orchestrator    | built for web | below [section 8]       |
+  |               | and web         | and Kafka UI  |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | Kafka UI      | Browser and     | built         | Kafka UI [kafka-ui.txt] |
+  |               | Kafka           |               |                         |
+  +---------------+-----------------+---------------+-------------------------+
+  | Companions    | Browser and the | planned,      | db-companion            |
+  | (database,    | operated        | read-only     | [db-companion.txt],     |
+  | agents)       | container       |               | agents-companion        |
+  |               |                 |               | [agents-companion.txt]  |
+  +---------------+-----------------+---------------+-------------------------+
+  | Command       | Browser and the | planned       | command-center          |
+  | center        | control bus     |               | [command-center.txt]    |
+  +---------------+-----------------+---------------+-------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -345,15 +346,17 @@ Planned, read-only, for tooling and tests. All accept the query string above.
 
 The contract between containers is the topic catalogue and envelope in
 event-driven design [event-driven-design.txt, section 2]. Payload structs are
-Go types in internal/bus (not yet written). This table lists the planned
-message types; names follow <noun>.<verb>.v<N>.
+Go types in internal/bus (messages.go, topics.go). Types marked built are
+implemented by store and web; names follow <noun>.<verb>.v<N>. A command sets
+reply_to (normally query.replies) to get a command.result.v1 back with the same
+correlation_id; without it the command is fire and forget.
 
   +-------------------------+----------------------+--------------------------+
   | Type                    | Topic                | Payload (summary)        |
   +=========================+======================+==========================+
-  | job.requested.v1        | jobs.manual,         | job type, parameters,    |
-  |                         | jobs.scheduled       | options (max documents,  |
-  |                         |                      | max tokens, allowed      |
+  | job.requested.v1 (web   | jobs.manual,         | job type, parameters,    |
+  | publishes it, nobody    | jobs.scheduled       | options (max documents,  |
+  | consumes it yet)        |                      | max tokens, allowed      |
   |                         |                      | domains, language,       |
   |                         |                      | publish automatically,   |
   |                         |                      | dry run).                |
@@ -374,15 +377,35 @@ message types; names follow <noun>.<verb>.v<N>.
   |                         |                      | quote.                   |
   +-------------------------+----------------------+--------------------------+
   | raw_document.save.v1,   | store.commands       | the data to write.       |
-  | entity.upsert.v1,       |                      |                          |
-  | location.upsert.v1,     |                      |                          |
-  | cohort.upsert.v1,       |                      |                          |
-  | review.decide.v1,       |                      |                          |
-  | category.edit.v1        |                      |                          |
+  | entity.upsert.v1,       |                      | Details: category.edit   |
+  | location.upsert.v1,     |                      | has an action (create,   |
+  | cohort.upsert.v1,       |                      | update, archive,         |
+  | review.decide.v1,       |                      | restore, merge);         |
+  | category.edit.v1        |                      | entity.upsert and        |
+  | (built)                 |                      | location.upsert match an |
+  |                         |                      | existing row by id,      |
+  |                         |                      | authority id or name;    |
+  |                         |                      | cohort.upsert applies    |
+  |                         |                      | the publish policy when  |
+  |                         |                      | no status is given;      |
+  |                         |                      | review.decide targets    |
+  |                         |                      | cohort, connection or    |
+  |                         |                      | cohorts_above with       |
+  |                         |                      | approve or reject;       |
+  |                         |                      | raw_document.save checks |
+  |                         |                      | that the id is the       |
+  |                         |                      | sha256 of the body.      |
   +-------------------------+----------------------+--------------------------+
-  | connection.upsert.v1, c | store.commands       | a connection: two cohort |
-  | onnection.category.edit |                      | ids, direction, category |
-  | .v1 (planned)           |                      | slug, description,       |
+  | command.result.v1       | query.replies        | the store's answer to a  |
+  | (built)                 |                      | command: ok, code        |
+  |                         |                      | (invalid, not_found,     |
+  |                         |                      | conflict, duplicate,     |
+  |                         |                      | internal), created id,   |
+  |                         |                      | ids or count.            |
+  +-------------------------+----------------------+--------------------------+
+  | connection.upsert.v1    | store.commands       | a connection: two cohort |
+  | (built), connection.cat |                      | ids, direction, category |
+  | egory.edit.v1 (planned) |                      | slug, description,       |
   |                         |                      | effect (and the reverse  |
   |                         |                      | effect for a two-way     |
   |                         |                      | link), evidence,         |
@@ -395,24 +418,29 @@ message types; names follow <noun>.<verb>.v<N>.
   | (planned)               |                      | [command-center.txt,     |
   |                         |                      | section 4].              |
   +-------------------------+----------------------+--------------------------+
-  | query.run.v1            | query.requests       | query AST, paging,       |
-  |                         |                      | reply_to.                |
+  | query.run.v1 (built,    | query.requests       | kind ping, categories,   |
+  | fixed kinds)            |                      | cohorts, candidates,     |
+  |                         |                      | cohort or connections,   |
+  |                         |                      | typed params, offset and |
+  |                         |                      | limit. The AST form is   |
+  |                         |                      | planned.                 |
   +-------------------------+----------------------+--------------------------+
-  | query.reply.v1          | query.replies        | part = map, coverage,    |
-  |                         |                      | facets or list; page;    |
-  |                         |                      | items.                   |
+  | query.reply.v1 (built)  | query.replies        | kind, ok, offset, next   |
+  |                         |                      | (0 on the last page),    |
+  |                         |                      | total, items. Coverage   |
+  |                         |                      | and facets are planned.  |
   +-------------------------+----------------------+--------------------------+
   | lookup.run.v1 /         | lookup.*             | dictionary or authority  |
   | lookup.reply.v1         |                      | lookup.                  |
   +-------------------------+----------------------+--------------------------+
-  | cohort.published.v1,    | events               | the changed row and its  |
-  | dictionary.changed.v1   |                      | version.                 |
+  | cohort.published.v1,    | events               | the changed row id and   |
+  | dictionary.changed.v1   |                      | the kind of change; sent |
+  | (built)                 |                      | from the outbox.         |
   +-------------------------+----------------------+--------------------------+
-  | connection.changed.v1   | event                | a connection was         |
-  | (planned)               |                      | created, reviewed or     |
-  |                         |                      | changed (target: a       |
-  |                         |                      | variant of               |
-  |                         |                      | cohort.published).       |
+  | connection.changed.v1   | cohort.published     | a connection was         |
+  | (built)                 |                      | created, reviewed or     |
+  |                         |                      | changed; a variant of    |
+  |                         |                      | cohort.published.        |
   +-------------------------+----------------------+--------------------------+
   | agent.heartbeat.v1      | agent.heartbeat      | agent id, type, current  |
   |                         |                      | job, stats.              |

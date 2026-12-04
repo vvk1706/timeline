@@ -7,6 +7,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Category is an editable class of cohorts (spec D12). Colour and Glyph drive
@@ -64,6 +65,14 @@ type Candidate struct {
 	Confidence float64
 	Status     string // pending | approved | rejected
 	Job        int
+}
+
+// ChatMsg is one line of the dialog with the AI agent.
+type ChatMsg struct {
+	From string // user | agent
+	Text string
+	At   time.Time
+	Job  int // job id the message refers to, 0 if none
 }
 
 // Query is the state of the query panel. It lives in the URL (spec 11.2).

@@ -1,5 +1,5 @@
-# TARGET services not built yet (db, migrate, store, agents). Add them to deployments/docker/docker-compose.yml
-# when the containers exist. web, kafka, topics and kafka-companion are already in that file.
+# TARGET sketch of the original plan. db, store and db-companion are now built in deployments/docker/docker-compose.yml
+# (see that file for the real definitions); migrate and agents are still planned.
 services:
   db:
     image: postgis/postgis:16-3.4

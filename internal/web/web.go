@@ -15,33 +15,41 @@ import (
 	"strings"
 
 	"chronomap/internal/mapsvg"
-	"chronomap/internal/mock"
 	"chronomap/internal/model"
 )
 
 //go:embed templates/*.html static/*
 var assets embed.FS
 
+// Backend is the seam between the pages and the data (spec D16). The in-memory
+// mock and the Kafka-backed remote backend both implement it.
+type Backend interface {
+	Categories() []model.Category
+	Cohorts() []model.Cohort
+	Cohort(id int) (model.Cohort, bool)
+	Candidates() []model.Candidate
+	Chat() []model.ChatMsg
+	Say(text string)
+	Review(id int, approve bool)
+	ApproveAbove(min float64) int
+}
+
 // Server wires the pages to a backend.
 type Server struct {
-	be    *mock.Backend
+	be    Backend
 	tpl   *template.Template
 	base  string // base map SVG path
-	cats  map[string]model.Category
 	mux   *http.ServeMux
 	ready bool
 }
 
 // New builds the server. geojson is the Natural Earth country layer.
-func New(be *mock.Backend, geojson []byte) (*Server, error) {
+func New(be Backend, geojson []byte) (*Server, error) {
 	base, err := mapsvg.BasePath(geojson)
 	if err != nil {
 		return nil, fmt.Errorf("base map: %w", err)
 	}
-	s := &Server{be: be, base: base, cats: map[string]model.Category{}}
-	for _, c := range be.Categories {
-		s.cats[c.Slug] = c
-	}
+	s := &Server{be: be, base: base}
 	s.tpl, err = template.New("").Funcs(template.FuncMap{
 		"year": model.FormatYear,
 		"pct":  func(f float64) string { return strconv.Itoa(int(f*100 + 0.5)) },
@@ -154,32 +162,42 @@ type pageData struct {
 	Legend   []legendItem
 	Years    string
 	// agents tab
-	Chat     []mock.ChatMsg
+	Chat     []model.ChatMsg
 	Cands    []candRow
 	Pending  int
 	Notice   string
 	QueryRaw string
 }
 
+// cat finds a category by slug in the backend's current list.
+func (s *Server) cat(slug string) (model.Category, bool) {
+	for _, c := range s.be.Categories() {
+		if c.Slug == slug {
+			return c, true
+		}
+	}
+	return model.Category{}, false
+}
+
 func (s *Server) swatch(slug string) template.HTML {
-	c, ok := s.cats[slug]
+	c, ok := s.cat(slug)
 	if !ok {
-		c = s.cats["other"]
+		c, _ = s.cat("other")
 	}
 	return template.HTML(mapsvg.Swatch(c.Glyph, c.Colour))
 }
 
 func (s *Server) catName(slug string) string {
-	if c, ok := s.cats[slug]; ok {
+	if c, ok := s.cat(slug); ok {
 		return c.Name
 	}
 	return slug
 }
 
 func (s *Server) marker(c model.Cohort, href string, pending, selected bool) mapsvg.Marker {
-	cat, ok := s.cats[c.Category]
+	cat, ok := s.cat(c.Category)
 	if !ok {
-		cat = s.cats["other"]
+		cat, _ = s.cat("other")
 	}
 	size := 4 + float64(c.Significance)/25
 	return mapsvg.Marker{
@@ -191,8 +209,8 @@ func (s *Server) marker(c model.Cohort, href string, pending, selected bool) map
 }
 
 func (s *Server) legend() []legendItem {
-	out := make([]legendItem, 0, len(s.be.Categories))
-	for _, c := range s.be.Categories {
+	out := make([]legendItem, 0, len(s.be.Categories()))
+	for _, c := range s.be.Categories() {
 		out = append(out, legendItem{c.Name, template.HTML(mapsvg.Swatch(c.Glyph, c.Colour))})
 	}
 	return out
@@ -276,8 +294,8 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 
 	// categories
 	var shownCats []string
-	d.CatList = listView{Search: q.CatSearch, Total: len(s.be.Categories)}
-	for _, cat := range s.be.Categories {
+	d.CatList = listView{Search: q.CatSearch, Total: len(s.be.Categories())}
+	for _, cat := range s.be.Categories() {
 		checked := q.CatSelected(cat.Slug)
 		if checked {
 			d.CatList.Selected++
@@ -295,7 +313,7 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 	d.CatList.Shown = len(shownCats)
 	all1, none1 := q.Clone(), q.Clone()
 	// materialise the implicit "everything selected" before changing it
-	for _, cat := range s.be.Categories {
+	for _, cat := range s.be.Categories() {
 		if q.CatSelected(cat.Slug) {
 			all1.Cats[cat.Slug], none1.Cats[cat.Slug] = true, true
 		}
@@ -392,11 +410,11 @@ func (s *Server) chips(v url.Values, q model.Query) []chip {
 		return "/map?" + n.Encode()
 	}
 	if q.Submitted {
-		if len(q.Cats) == len(s.be.Categories) {
+		if len(q.Cats) == len(s.be.Categories()) {
 			// all selected: no narrowing, no chip
 		} else {
 			names := make([]string, 0, len(q.Cats))
-			for _, c := range s.be.Categories {
+			for _, c := range s.be.Categories() {
 				if q.Cats[c.Slug] {
 					names = append(names, c.Name)
 				}

@@ -7,8 +7,8 @@ The presentation container. Server-rendered HTML pages with an inline SVG Earth
 map, a query panel, the Agents tab, and small optional scripts. It is the only
 container a user talks to. Its UI is specified in a separate document.
 
-Status: built Runs on an in-memory mock; Kafka request/reply replaces the mock
-(M0-M2). Image chronomap-web:0.1, 11 MB.
+Status: built Runs on the store over Kafka when `KAFKA_BROKERS` is set,
+otherwise on an in-memory mock. Image chronomap-web:0.1, 11 MB.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -60,7 +60,7 @@ CONTENTS
   4  Process
   5  Rendering
   6  Security
-  7  Bus use (target)
+  7  Bus use
   8  Configuration
   9  Build and run
   10  Roadmap
@@ -72,9 +72,10 @@ CONTENTS
 
 web serves the pages, renders the map, hosts the Agent Console and (later)
 streams job progress. It has no database credentials and never talks to the
-internet for content. To show data it will send a query request to Kafka and
-render the reply; to start work it will publish a job message (event-driven
-design [event-driven-design.txt, section 4]).
+internet for content. To show data it sends a query request to Kafka and
+renders the reply (with KAFKA_BROKERS set; without it, the mock answers); to
+start work it publishes a job message (event-driven design
+[event-driven-design.txt, section 4]).
 
 Related documents: the pages, forms and scripts are specified in web UI
 [web-ui.txt]; the routes in APIs [apis.txt, section 2]; the bus rules in
@@ -103,8 +104,14 @@ event-driven design [event-driven-design.txt, section 7].
   | Security headers, request body limit, HTML | built                        |
   | escaping                                   |                              |
   +--------------------------------------------+------------------------------+
-  | Kafka client, query request/reply, reply   | planned (M0, M2)             |
-  | cache                                      |                              |
+  | Kafka client, query request/reply, reply   | built                        |
+  | cache (internal/remote): categories,       |                              |
+  | published cohorts, candidates, review      |                              |
+  | decisions                                  |                              |
+  +--------------------------------------------+------------------------------+
+  | Query AST, facets and coverage from the    | planned (M2, M3)             |
+  | store (filters still run in web over the   |                              |
+  | full list)                                 |                              |
   +--------------------------------------------+------------------------------+
   | Agent Console job pages, SSE progress      | planned (M1)                 |
   +--------------------------------------------+------------------------------+
@@ -122,35 +129,48 @@ event-driven design [event-driven-design.txt, section 7].
 3. BACKEND SEAM
 -------------------------------------------------------------------------------
 
-D16. Handlers depend only on the methods of one type, mock.Backend, so the mock
-can be replaced by a Kafka-backed type with the same methods and no handler
-change.
+D16. Handlers depend only on the interface web.Backend. Two types implement it:
+mock.Backend (internal/mock) and remote.Backend (internal/remote), chosen in
+cmd/web/main.go by KAFKA_BROKERS. No handler changed when the second one
+arrived.
 
-  +---------------------------+---------------------+-------------------------+
-  | Method                    | Meaning             | Future bus counterpart  |
-  +===========================+=====================+=========================+
-  | Cohorts()                 | All published       | query.requests (part    |
-  |                           | cohorts.            | map or list)            |
-  +---------------------------+---------------------+-------------------------+
-  | Cohort(id)                | One cohort, for the | query.requests (single) |
-  |                           | selected card.      |                         |
-  +---------------------------+---------------------+-------------------------+
-  | Candidates()              | Candidates with     | job projection through  |
-  |                           | status pending,     | a query request         |
-  |                           | approved or         |                         |
-  |                           | rejected.           |                         |
-  +---------------------------+---------------------+-------------------------+
-  | Chat(), Say(text)         | The dialog with the | jobs.manual publish;    |
-  |                           | agent. Say creates  | replies from job.events |
-  |                           | a job and           |                         |
-  |                           | candidates.         |                         |
-  +---------------------------+---------------------+-------------------------+
-  | Review(id, approve),      | Decisions.          | store.commands          |
-  | ApproveAbove(min)         |                     | (review.decide)         |
-  +---------------------------+---------------------+-------------------------+
-  | Categories                | The editable        | query.requests          |
-  |                           | categories.         | (categories)            |
-  +---------------------------+---------------------+-------------------------+
+  +--------------------------+--------------------+---------------------------+
+  | Method                   | Meaning            | Future bus counterpart    |
+  +==========================+====================+===========================+
+  | Cohorts()                | All published      | query.requests kind       |
+  |                          | cohorts.           | cohorts; cached 30 s,     |
+  |                          |                    | cleared by                |
+  |                          |                    | cohort.published          |
+  +--------------------------+--------------------+---------------------------+
+  | Cohort(id)               | One cohort, for    | query.requests kind       |
+  |                          | the selected card. | cohort, or the cached     |
+  |                          |                    | list                      |
+  +--------------------------+--------------------+---------------------------+
+  | Candidates()             | Candidates with    | query.requests kind       |
+  |                          | status pending,    | candidates (job           |
+  |                          | approved or        | projection planned)       |
+  |                          | rejected.          |                           |
+  +--------------------------+--------------------+---------------------------+
+  | Chat(), Say(text)        | The dialog with    | jobs.manual publish       |
+  |                          | the agent. Say     | (built); replies from     |
+  |                          | creates a job and  | job.events (planned:      |
+  |                          | candidates.        | today the dialog says     |
+  |                          |                    | that no agent has picked  |
+  |                          |                    | the request up)           |
+  +--------------------------+--------------------+---------------------------+
+  | Review(id, approve),     | Decisions.         | store.commands            |
+  | ApproveAbove(min)        |                    | review.decide.v1, with    |
+  |                          |                    | reply_to; the cache is    |
+  |                          |                    | cleared after the answer  |
+  +--------------------------+--------------------+---------------------------+
+  | Categories()             | The editable       | query.requests kind       |
+  |                          | categories.        | categories; cached 60 s   |
+  +--------------------------+--------------------+---------------------------+
+
+remote.Backend keeps the last good value of each cache, so a stopped store does
+not blank the pages. The remote backend shows only what the database holds
+(published cohorts with a place); the 75 mock cohorts and the Russian category
+names exist only in the mock.
 
 The mock (internal/mock) holds 75 cohorts, 73 entity names, 57 place names and
 15 categories as seed data. The mock agent knows five topics (Silk Road, Black
@@ -164,13 +184,17 @@ in English. All state is in memory and resets on restart. A mutex guards it.
 
 cmd/web/main.go:
 
-  - Reads HTTP_ADDR (default :8080).
+  - Reads HTTP_ADDR (default :8080) and KAFKA_BROKERS. With the second set, it
+    starts remote.Start (reply listener, event listener, warm-up ping) and
+    serves at once, even when Kafka or the store is down. Compose sets
+    KAFKA_BROKERS from WEB_KAFKA_BROKERS (default kafka:9092) and starts web
+    after store.
   - web -healthcheck probes http://127.0.0.1:<port>/healthz and exits 0 or 1.
     The distroless image has no shell or curl, so this is the container health
     check.
-  - Builds the server from the mock and the embedded Natural Earth GeoJSON,
-    wraps it in the security-headers handler, and serves with timeouts: read
-    header 5 s, read 10 s, write 20 s, idle 60 s.
+  - Builds the server from the chosen backend and the embedded Natural Earth
+    GeoJSON, wraps it in the security-headers handler, and serves with
+    timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s.
   - Shuts down gracefully on SIGINT or SIGTERM (5 s).
   - Logs with slog.
 
@@ -218,31 +242,31 @@ on 127.0.0.1 only.
 
 
 -------------------------------------------------------------------------------
-7. BUS USE (TARGET)
+7. BUS USE
 -------------------------------------------------------------------------------
 
   +----------+----------------------------------------------------------------+
-  | Produces | jobs.manual, job.control, store.commands (review decisions and |
-  |          | category edits), query.requests                                |
+  | Produces | built: store.commands (review decisions), query.requests,      |
+  |          | jobs.manual. Planned: job.control, category edits              |
   +==========+================================================================+
-  | Consumes | job.events (own consumer group, for SSE), query.replies,       |
-  |          | cohort.published and dictionary.changed (cache invalidation),  |
-  |          | agent.heartbeat ("no agent online")                            |
+  | Consumes | built: query.replies, cohort.published (cache invalidation).   |
+  |          | Planned: job.events (own consumer group, for SSE),             |
+  |          | dictionary.changed, agent.heartbeat ("no agent online")        |
   +----------+----------------------------------------------------------------+
 
-Pages that must render when the store is slow show an HTML "data is loading"
-shell with a meta refresh. Query timeout 5 s, then an error page with a Retry
-link. A rendered-map cache keyed by (normalised query, viewport) lives in web
-memory and is invalidated by the two events; facet counts are cached for a
-short TTL (60 s).
+Query and command timeout is 5 s (built). Planned: pages that must render when
+the store is slow show an HTML "data is loading" shell with a meta refresh.
+Query timeout 5 s, then an error page with a Retry link. A rendered-map cache
+keyed by (normalised query, viewport) lives in web memory and is invalidated by
+the two events; facet counts are cached for a short TTL (60 s).
 
 
 -------------------------------------------------------------------------------
 8. CONFIGURATION
 -------------------------------------------------------------------------------
 
-See building blocks [building-blocks.txt, section 8]. Built: HTTP_ADDR. Compose
-adds WEB_PORT for the published host port.
+See building blocks [building-blocks.txt, section 8]. Built: HTTP_ADDR,
+KAFKA_BROKERS. Compose adds WEB_PORT for the published host port.
 
 
 -------------------------------------------------------------------------------
@@ -277,8 +301,8 @@ distroless/static-debian12:nonroot, USER nonroot, EXPOSE 8080, entrypoint
 
 Order of work for this container:
 
-  1. Replace the mock behind the seam with a bus-backed backend (M0 hello round
-     trip, M2 read path).
+  1. Done: the bus-backed backend behind the seam. Next: send the query AST
+     instead of filtering in web, and drop the mock from the default run.
   2. Agent Console: job form, job page with SSE and meta-refresh fallback,
      pause, resume, cancel (M1).
   3. Detail pages, dictionary browsers, /about, categories admin (M2, M3).

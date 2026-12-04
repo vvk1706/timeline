@@ -225,13 +225,13 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   |                     | updates, time gauge      |                          |
   |                     | stage 1                  |                          |
   +---------------------+--------------------------+--------------------------+
-  | M0 Skeleton (1.5    | internal/bus (envelope,  | next                     |
-  | weeks)              | Kafka wrapper, in-memory |                          |
-  |                     | double), store skeleton  |                          |
-  |                     | with command consumer,   |                          |
-  |                     | processed_message and    |                          |
-  |                     | outbox relay, db,        |                          |
-  |                     | migrations with the      |                          |
+  | M0 Skeleton (1.5    | internal/bus (envelope,  | mostly done: bus, store, |
+  | weeks)              | Kafka wrapper, in-memory | outbox, db, round trip   |
+  |                     | double), store skeleton  | and the first command    |
+  |                     | with command consumer,   | and query set are built  |
+  |                     | processed_message and    | and tested; the exit     |
+  |                     | outbox relay, db,        | test for agents waits    |
+  |                     | migrations with the      | for agents               |
   |                     | starter categories, a    |                          |
   |                     | hello round trip web to  |                          |
   |                     | kafka to store and back, |                          |

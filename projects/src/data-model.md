@@ -7,7 +7,7 @@ summary: The dictionaries, the cohort, connections between cohorts, time and cal
 
 Everything in Chronomap is a **cohort**: one source-backed statement of the form ENTITY, what happened, WHERE, WHEN. Entity and location are rows of two **key dictionaries**; a cohort holds ids, never names. Cohorts are tied together by **connections** (cause, influence, parallel, ...), which carry their own category, description and effect ([connections](data-model#connections)). Time is stored at three levels (precise year, optional date, time bucket). The cohort and dictionary tables are owned and written by the [store](store#boundary) container only; other containers see this data as Kafka messages ([APIs](apis#bus-api)).
 
-> **Implementation status.** The PostgreSQL schema in [the SQL appendix](data-model#sql) is the target and is not yet created: the `store` and `db` containers do not exist (see [store](store) and [db](db)). Today the web container runs on an in-memory model, `internal/model`, with a reduced cohort (see [what is built](data-model#built)).
+> **Implementation status.** The PostgreSQL schema in [the SQL appendix](data-model#sql) is the target. `migrations/0001_init.sql` creates it and the `db` container applies it; the `store` container reads and writes it ([store](store)). web shows the database content through the store when `KAFKA_BROKERS` is set, otherwise it runs on an in-memory model, `internal/model`, with a reduced cohort (see [what is built](data-model#built)).
 
 ## Key dictionaries {#dictionaries}
 
@@ -275,7 +275,7 @@ Resolution keys:
 
 ## What is built today {#built}
 
-The web container uses `internal/model` and `internal/mock`. This is a deliberately reduced shape that the real store will replace behind the same seam ([web](web#backend)).
+The web container maps the store's replies into `internal/model` (`internal/remote`), or reads `internal/mock` when no bus is configured. This is a deliberately reduced shape behind the seam ([web](web#backend)). The mock rows below exist only in the mock; the database holds its own mock data from the db init scripts.
 
 | Real model | Built today (`internal/model`) |
 |---|---|
