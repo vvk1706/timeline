@@ -1,0 +1,459 @@
+# Kafka messages
+
+The Kafka contract lives in `internal/bus` (`envelope.go`, `topics.go`, `messages.go`, `kafka.go`,
+`request.go`). All services share these types, so the Go structs are the schema.
+
+## Conventions
+
+* Every record value is one JSON **envelope**. Consumers ignore unknown fields; changes are additive only.
+* Message types are named `<noun>.<verb>.v<N>`, for example `cohort.upsert.v1`.
+* The record **key** decides the partition. Messages that must stay in order share a key (see the tables).
+* Optional payload fields are pointers or nil slices: **absent means "leave unchanged"** on an update.
+* Text descriptions have no length limit (D22).
+* Year numbers are signed: `-44` is 44 BCE; there is no year 0.
+
+## Envelope
+
+`bus.Envelope` wraps every payload.
+
+| Field | JSON | Type | Meaning |
+|---|---|---|---|
+| `MessageID` | `message_id` | string (UUID v4) | Unique id and idempotency key. Required, validated on receipt |
+| `CorrelationID` | `correlation_id` | string | Ties a reply to its request. Defaults to `message_id` of the first message |
+| `CausationID` | `causation_id` | string | `message_id` of the message that caused this one |
+| `Type` | `type` | string | Message type, for example `cohort.upsert.v1`. Required |
+| `SchemaVersion` | `schema_version` | int | Always `1` today |
+| `CreatedAt` | `created_at` | RFC 3339 time (UTC) | Creation time |
+| `Producer` | `producer` | string | `web` or `store` today |
+| `JobID` | `job_id` | string | Job a message belongs to, copied into replies |
+| `ReplyTo` | `reply_to` | string | Topic for the answer. Empty means fire and forget |
+| `Payload` | `payload` | JSON | The type-specific body |
+
+Example:
+
+```json
+{
+  "message_id": "5b3c0a52-3f0e-4a6e-9c1f-0d2d5f0b7a11",
+  "correlation_id": "5b3c0a52-3f0e-4a6e-9c1f-0d2d5f0b7a11",
+  "type": "review.decide.v1",
+  "schema_version": 1,
+  "created_at": "2026-12-13T05:32:23.652Z",
+  "producer": "web",
+  "reply_to": "query.replies",
+  "payload": { "target": "cohort", "id": 18, "decision": "approve" }
+}
+```
+
+Helper functions:
+
+| Function | Purpose |
+|---|---|
+| `NewEnvelope(producer, type, payload)` | Marshals the payload, sets a new `message_id`, `correlation_id = message_id`, `schema_version = 1` |
+| `Envelope.Reply(producer, type, payload)` | Builds the answer: same `correlation_id`, `causation_id` = request id, same `job_id` |
+| `Envelope.Decode(&v)` | Unmarshals the payload |
+| `ParseEnvelope(bytes)` | Parses a record value; rejects a missing `type` or a `message_id` that is not a UUID |
+
+## Topics
+
+Created by `kafka/create-topics.sh` (idempotent): 6 partitions, replication factor 1, broker retention 30 days,
+automatic topic creation disabled.
+
+| Topic | Kind | Config | Producer | Consumer | Carries |
+|---|---|---|---|---|---|
+| `store.commands` | command | default | web (agents planned) | store (group `store`) | The seven store commands |
+| `query.requests` | request | retention 1 day | web | store (group `store-query`) | `query.run.v1` |
+| `query.replies` | reply | retention 1 day | store | web (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
+| `cohort.published` | event | default | store (outbox) | web (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
+| `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | nobody yet | `dictionary.changed.v1` |
+| `jobs.manual` | command | default | web | nobody yet | `job.requested.v1` |
+| `jobs.scheduled` | command | default | planned | planned | job requests from a scheduler |
+| `job.control` | command | default | planned | planned | job control (cancel, ...) |
+| `job.events` | event | default | planned (agents) | planned (store projection) | `job.progress/warning/finished.v1` |
+| `agent.heartbeat` | event | default | planned (agents) | planned | `agent.heartbeat.v1` |
+| `doc.fetched` | command | default | planned | planned | fetched documents |
+| `cohort.candidates` | command | default | planned | planned | candidate cohorts |
+| `lookup.requests` / `lookup.replies` | request/reply | retention 1 day | planned | planned | authority lookups (Wikidata, GeoNames, Pleiades) |
+
+Constants exist in Go only for the first ten topics of `topics.go`; `doc.fetched`, `cohort.candidates`,
+`lookup.requests` and `lookup.replies` are created by the script but have no Go constant yet.
+
+### Retry and dead-letter topics
+
+For each consumed pipeline topic (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`,
+`cohort.candidates`) the script creates:
+
+```text
+<topic>.retry.1m    <topic>.retry.10m    <topic>.retry.1h    <topic>.dlq
+```
+
+Only `store.commands` is actually consumed with retry handling today. Rules (`bus.Consumer`):
+
+1. A record that cannot be parsed as an envelope (**poison**) goes straight to `<topic>.dlq`.
+2. A handler that returns an error moves the record, unchanged, to the next tier; after `retry.1h` it goes to `<topic>.dlq`.
+3. The mover adds two headers: `error` (the cause) and `failed_topic` (the topic it failed on).
+4. A record read from a retry tier waits until `record timestamp + delay` (1 m, 10 m, 1 h) before it is handled.
+5. Topics not listed as retry topics (`query.requests`) drop a failed message with a log line.
+6. If the move itself fails, the record is retried in place after one second; it is never skipped.
+
+## Request/reply mechanics
+
+`bus.Requester` implements request/reply on two topics.
+
+1. The caller creates an envelope with `reply_to` set to `query.replies` and registers a waiter for its `correlation_id`.
+2. It publishes the envelope and waits for a reply with the same `correlation_id`.
+3. The `Listener` on `query.replies` hands every parseable envelope to `Requester.Deliver`. Replies nobody waits for are dropped.
+4. Timeout: 5 s per page and per command (`remote.queryTimeout`, `remote.commandTimeout`); on expiry `bus.ErrTimeout` is returned and the waiter is removed.
+
+`Requester.Query` follows pages automatically (`rep.Next > offset` means another page) and merges all items.
+`Requester.Command` returns an error when `command.result.v1` has `ok: false`.
+
+Keys: queries use the query `kind`; commands use the message type; replies use the correlation id; events use
+the row id (connections: `"c"` + id).
+
+---
+
+## Commands on `store.commands`
+
+Any command may set `reply_to`. The store then answers with `command.result.v1` carrying the same
+correlation id. Without `reply_to` the command is fire and forget. A redelivered command (same `message_id`)
+has no second effect and is answered `ok: true, duplicate: true`.
+
+Everything inside one command runs in **one database transaction**, including the outbox rows.
+
+### `category.edit.v1`
+
+Payload `CategoryEdit`. Creates or changes a category.
+
+| Field | Type | Req. | Notes |
+|---|---|---|---|
+| `action` | string | yes | `create`, `update`, `archive`, `restore`, `merge` |
+| `slug` | string | yes | `^[a-z0-9][a-z0-9_-]{0,63}$` |
+| `name` | string? | create | Not empty when given |
+| `description` | string? | | Shown to the extractor |
+| `colour` | string? | | `#rrggbb`; default `#888888` |
+| `glyph` | string? | | One of `circle square diamond triangle cross star swords arrow book`; default `circle` |
+| `sort_order` | int? | | Default 0 |
+| `merge_into` | string | merge | Slug of another **active** category |
+
+Behaviour: `create` fails with `conflict` if the slug exists. `archive` hides the category from pickers (cohorts keep
+it). `merge` moves all cohorts to `merge_into`, archives the source and records `merged_into_id` (a redirect: later
+cohorts using the old slug resolve to the target, up to 10 hops). `other` can be neither archived nor merged away.
+Result: `id`, plus `created` on create and `count` (cohorts moved) on merge. **No event is emitted.**
+
+### `entity.upsert.v1`
+
+Payload `EntityUpsert`. Creates or updates a dictionary row for *who*.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | Optional. With id the row must exist (`not_found` otherwise) |
+| `kind` | string | Required. `person country empire dynasty organisation people religion work other` |
+| `name` | string | Required |
+| `description`, `wikipedia_url`, `image_url` | string? | |
+| `wikidata_id` | string? | |
+| `start_year`, `end_year` | int? | Signed, not 0, not before -300000 |
+| `home_location_id` | int64? | |
+| `significance` | int? | 0..100 |
+| `status` | string | `verified`, `auto` (default), `disputed` |
+| `names` | NameVariant[] | If present, **replaces** all alias rows; absent leaves them |
+
+Matching order: `id`, then `wikidata_id`, then `kind` + case-insensitive `name` (and `start_year` when both rows
+have one; merged rows are ignored). An agent that asks twice gets the same row. On update, absent fields keep their value.
+Result: `id`, `created`. Event: `dictionary.changed.v1` on `dictionary.changed`.
+
+### `location.upsert.v1`
+
+Payload `LocationUpsert`. Creates or updates a dictionary row for *where*.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | Optional; must exist |
+| `kind` | string | Required. `city site region country_area sea river mountain island route other` |
+| `name` | string | Required |
+| `lon`, `lat` | float64? | Must be given together; -180..180 and -90..90. Sets a PostGIS point (SRID 4326) |
+| `precision` | string | `exact`, `approximate` (default), `area` |
+| `parent_id` | int64? | |
+| `geonames_id` | int64? | |
+| `pleiades_id`, `wikidata_id` | string? | |
+| `significance` | int? | 0..100 |
+| `status` | string | `verified`, `auto`, `disputed` |
+| `names` | NameVariant[] | Replaces alias rows when present |
+
+Matching order: `id`, then any of `wikidata_id`/`geonames_id`/`pleiades_id`, then `kind` + case-insensitive `name`.
+Result: `id`, `created`. Event: `dictionary.changed.v1`.
+
+### `cohort.upsert.v1`
+
+Payload `CohortUpsert`. Creates, merges or updates a cohort.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | With id: update that row (`not_found` if missing) |
+| `title`, `summary` | string | Required, not blank |
+| `category` | string | Slug. An unknown slug is stored as `other` and kept as tag `proposed-category:<slug>` |
+| `tags` | string[] | |
+| `year_from`, `year_to` | int | Required, signed, not 0, `from <= to`, `from >= -300000` |
+| `month_from`, `day_from`, `month_to`, `day_to` | int? | 1..12 / 1..31; not allowed when `year_from < -3000` |
+| `calendar` | string | `gregorian` (default) or `julian` |
+| `calendar_inferred` | bool | True when the calendar was chosen by the 1582 rule, not stated |
+| `precision_from`, `precision_to` | string | `day month year decade century millennium approximate`; default `year` |
+| `display_date` | string | The date as written, e.g. `c. 1495-1498` |
+| `significance` | int? | 0..100, default 0 |
+| `confidence` | float | 0..1 |
+| `status` | string | `draft published rejected needs_review`; empty applies the publish policy |
+| `auto_publish` | bool | Input to the publish policy only; not stored |
+| `generated` | bool | True when proposed by an agent |
+| `entities` | EntityRef[] | `{id, role}`; role `actor` (default) `target ruler author participant` |
+| `locations` | LocationRef[] | `{id, role}`; role `where` (default) `from to via area` |
+| `sources` | SourceRef[] | Matched by `url`, created if new |
+
+Behaviour:
+
+1. **Update by id**: the row is locked; `entities`/`locations` replace the links only when the slice is present.
+2. **Near-duplicate merge** (no `id`): an existing cohort with the same title ignoring case, `year_from` within +-1 and
+   status not `rejected` absorbs the message. The higher confidence wins, sources and links are unioned. Result:
+   `duplicate: true`, `id` of the existing cohort.
+3. **New cohort** needs at least one entity, one location and one source (`invalid` otherwise).
+4. **Publish policy** when `status` is empty: confidence `< 0.5` -> `rejected`; `auto_publish` and confidence `>= 0.8`
+   and `>= 2` sources -> `published`; otherwise `needs_review`.
+5. After every change the `cohort_decade` time buckets are rebuilt (see [Database](database.md#time-buckets)).
+
+Result: `id`, `created`, `duplicate`. Event: `cohort.published.v1` with `change` = `created` or `updated`.
+
+### `connection.upsert.v1`
+
+Payload `ConnectionUpsert`. Creates or updates a link between two cohorts.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | Optional; must exist |
+| `from_cohort_id`, `to_cohort_id` | int64 | Both must exist, must differ, neither may be `rejected` |
+| `direction` | string | `forward` (default) or `both` |
+| `category` | string | Slug of a `connection_category`; unknown -> `invalid` (merged categories are followed) |
+| `description`, `effect` | string | Required, not blank |
+| `effect_reverse` | string? | Only with `direction = both` |
+| `status` | string | Default `needs_review` |
+| `confidence` | float | 0..1 |
+| `generated` | bool | |
+| `sources` | SourceRef[] | Stored in `connection_source` |
+
+Rules: a two-way link is stored once with the **lower cohort id as `from`**. The same pair and category exists once
+(a repeat updates it and keeps the greater confidence). A connection requested as `published` is downgraded to
+`needs_review` unless both cohorts are published.
+Result: `id`, `created`. Event: `connection.changed.v1` on `cohort.published` (key `c<id>`).
+
+### `review.decide.v1`
+
+Payload `ReviewDecide`. Approves or rejects.
+
+| Field | Type | Notes |
+|---|---|---|
+| `target` | string | `cohort`, `connection` or `cohorts_above` |
+| `id` | int64 | For `cohort` and `connection` |
+| `decision` | string | `approve` or `reject` |
+| `min_confidence` | float? | Required 0..1 for `cohorts_above` |
+| `note` | string | Accepted, currently unused |
+
+Behaviour:
+
+* `cohort`: approve -> `published`, reject -> `rejected`. Rejecting also rejects every connection that touches the cohort.
+  No change when the status already equals the target. Result: `id`, `count` (0 or 1).
+* `cohorts_above`: batch over cohorts with `status = needs_review`, `generated = true` and `confidence >= min_confidence`,
+  in id order. Result: `ids`, `count`.
+* `connection`: approve needs both cohorts `published` (`conflict` otherwise); reject always works.
+  Event: `connection.changed.v1` with `change = reviewed`.
+
+Event for each changed cohort: `cohort.published.v1` with `change = reviewed`.
+
+### `raw_document.save.v1`
+
+Payload `RawDocumentSave`. Stores a cleaned document under its SHA-256.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | string | Must equal the hex SHA-256 of `body` (`invalid` otherwise) |
+| `url` | string | Required |
+| `body` | string | The cleaned text |
+| `content_type` | string | |
+| `http_status` | int | 0 is stored as NULL |
+
+`INSERT ... ON CONFLICT DO NOTHING`: saving the same document twice has no effect. Result: `created` is true only for
+a new row. No event.
+
+---
+
+## Command result
+
+### `command.result.v1`
+
+Payload `CommandResult`, published by the store to the topic in `reply_to` (key = correlation id).
+
+| Field | Type | Meaning |
+|---|---|---|
+| `ok` | bool | False when the command was rejected on its merits |
+| `code` | string | `invalid`, `not_found`, `conflict`, `duplicate`, `internal` (constants `ResultCode*`) |
+| `error` | string | Human text when `ok` is false |
+| `duplicate` | bool | The command was already processed, or a cohort was merged into a near-duplicate |
+| `id` | int64 | Row created or changed |
+| `ids` | int64[] | Batch decisions |
+| `count` | int | Rows affected |
+| `created` | bool | A new row was created |
+
+Codes in use today: `invalid` (validation, SQLSTATE class 22/23), `not_found`, `conflict` (SQLSTATE 23505, rejected-cohort
+link, unpublished ends). `duplicate` and `internal` are defined but the store reports duplicates with the `duplicate`
+flag, not the code.
+
+Example of a rejected command:
+
+```json
+{ "ok": false, "code": "invalid", "error": "years 5..3 are not valid (signed, no year 0, from <= to, not before -300000)" }
+```
+
+---
+
+## Queries
+
+### `query.run.v1`
+
+Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind` selects a compiled query.
+
+| Field | Type | Notes |
+|---|---|---|
+| `kind` | string | See the table below |
+| `params` | JSON | Typed arguments of the kind |
+| `offset` | int | First row of the page; must not be negative |
+| `limit` | int | Default and cap **5000** |
+
+| Kind | Params | Returns (`items`) | Selects |
+|---|---|---|---|
+| `ping` | none | `["pong"]` | Hello round trip; `web` pings until the store answers |
+| `categories` | none | `CategoryView[]` | Active categories ordered by `sort_order, id` |
+| `cohorts` | none | `CohortView[]` | Cohorts with `status = published` |
+| `candidates` | none | `CohortView[]` | Cohorts with `generated = true`, any status |
+| `cohort` | `IDParams {id}` | `CohortView[]` (0 or 1) | One cohort of any status |
+| `connections` | `ConnectionsParams {cohort_id, published_only}` | `ConnectionView[]` | Connections touching the cohort |
+
+Cohort rows are ordered by id. An unknown kind or missing params gives `ok: false, code: invalid`.
+
+### `query.reply.v1`
+
+Published to `reply_to` (key = correlation id). Payload `QueryReply`.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `kind` | string | Echo of the query kind |
+| `ok` | bool | False with `code`/`error` for a bad query |
+| `code`, `error` | string | |
+| `offset` | int | First row of this page |
+| `next` | int | Offset of the following page; 0 when this was the last |
+| `total` | int | Rows of the whole result |
+| `items` | JSON array | The rows of this page |
+
+A page is cut when it would exceed **900 KB** (the Kafka limit is 1 MB), so it may hold fewer rows than `limit`.
+A page always holds at least one row. A database failure is not answered; the query is dropped with a log line
+because `query.requests` has no retry topics, and the caller times out after 5 s.
+
+---
+
+## Events published through the outbox
+
+The store writes events into the `outbox` table inside the command's transaction; the relay publishes them as
+envelopes (`producer: store`, `causation_id` = the command's `message_id`).
+
+### `cohort.published.v1`
+
+Topic `cohort.published`, key = cohort id. Payload `CohortPublished`.
+
+| Field | Type | Values |
+|---|---|---|
+| `cohort_id` | int64 | |
+| `status` | string | Status after the change |
+| `change` | string | `created`, `updated`, `reviewed` |
+
+Despite its name the event is sent for every cohort change, not only on publication. `web` listens and clears its cohort caches.
+
+### `connection.changed.v1`
+
+Topic `cohort.published` (shared), key = `c` + connection id. Payload `ConnectionChanged`.
+
+| Field | Type | Values |
+|---|---|---|
+| `connection_id`, `from_cohort_id`, `to_cohort_id` | int64 | |
+| `status` | string | |
+| `change` | string | `created`, `updated`, `reviewed` |
+
+### `dictionary.changed.v1`
+
+Topic `dictionary.changed` (compacted), key = row id. Payload `DictionaryChanged`.
+
+| Field | Type | Values |
+|---|---|---|
+| `dictionary` | string | `entity` or `location` |
+| `id` | int64 | |
+| `change` | string | `created`, `updated` |
+
+Because the topic is compacted by key, entity 7 and location 7 share the key `7`; the latest of the two wins on
+compaction. This is a property of the current key choice (key = row id without the dictionary name).
+
+### Outbox relay behaviour
+
+* Polls every `OUTBOX_POLL_INTERVAL` (default 200 ms), 100 rows per batch, repeats at once while batches are full.
+* A row whose payload is not an envelope (hand-written rows such as mock data) is wrapped: type from the topic
+  (`cohort.published` -> `cohort.published.v1`, `dictionary.changed` -> `dictionary.changed.v1`), else the topic name.
+* A publish failure stops the batch to keep order; the row stays unsent.
+
+---
+
+## Job and agent messages
+
+### `job.requested.v1`
+
+Topic `jobs.manual`, key = job id, `envelope.job_id` = `message_id`. Payload `JobRequested`. This is the **only job
+message in use**: `web` publishes it when the user sends a chat message on the Agents tab.
+
+| Field | Type | Values |
+|---|---|---|
+| `type` | string | `research_topic` today |
+| `params` | JSON | `{"topic": "<text typed by the user>"}` |
+| `origin` | string | `manual`, `scheduled`, `follow_up` |
+
+### Defined, not yet produced
+
+`job.progress.v1`, `job.warning.v1`, `job.finished.v1` (topic `job.events`) and `agent.heartbeat.v1` (topic
+`agent.heartbeat`) have type constants but no payload struct and no producer. They are reserved for the agents.
+
+## Message index
+
+| Type | Topic | Direction | Payload struct | Status |
+|---|---|---|---|---|
+| `category.edit.v1` | `store.commands` | to store | `CategoryEdit` | implemented |
+| `entity.upsert.v1` | `store.commands` | to store | `EntityUpsert` | implemented |
+| `location.upsert.v1` | `store.commands` | to store | `LocationUpsert` | implemented |
+| `cohort.upsert.v1` | `store.commands` | to store | `CohortUpsert` | implemented |
+| `connection.upsert.v1` | `store.commands` | to store | `ConnectionUpsert` | implemented |
+| `review.decide.v1` | `store.commands` | to store | `ReviewDecide` | implemented, used by web |
+| `raw_document.save.v1` | `store.commands` | to store | `RawDocumentSave` | implemented |
+| `command.result.v1` | reply topic | from store | `CommandResult` | implemented |
+| `query.run.v1` | `query.requests` | to store | `QueryRun` | implemented, used by web |
+| `query.reply.v1` | reply topic | from store | `QueryReply` | implemented |
+| `cohort.published.v1` | `cohort.published` | from store | `CohortPublished` | implemented, consumed by web |
+| `connection.changed.v1` | `cohort.published` | from store | `ConnectionChanged` | implemented |
+| `dictionary.changed.v1` | `dictionary.changed` | from store | `DictionaryChanged` | implemented |
+| `job.requested.v1` | `jobs.manual` | from web | `JobRequested` | produced, not consumed |
+| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | agents | - | type name only |
+| `agent.heartbeat.v1` | `agent.heartbeat` | agents | - | type name only |
+
+## Consumer groups
+
+| Group | Reads | Retry handling | Handler |
+|---|---|---|---|
+| `store` | `store.commands` | yes (moves to `retry.*`, `dlq`) | `Store.HandleCommand` |
+| `store-retry-1m` | `store.commands.retry.1m` | yes | `Store.HandleCommand` |
+| `store-retry-10m` | `store.commands.retry.10m` | yes | `Store.HandleCommand` |
+| `store-retry-1h` | `store.commands.retry.1h` | yes | `Store.HandleCommand` |
+| `store-query` | `query.requests` | no | `Store.HandleQuery` |
+| (none, from end) | `query.replies` | no | `web`: `Requester.Deliver` |
+| (none, from end) | `cohort.published` | no | `web`: cache invalidation |
+
+Producers use idempotent, `acks=all` defaults of franz-go, a sticky key partitioner, a 1 MB batch limit and 5 retries,
+and `Publish` waits for the broker acknowledgement.

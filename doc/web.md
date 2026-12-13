@@ -1,0 +1,128 @@
+# Web application
+
+`cmd/web` + `internal/web` + `internal/remote` + `internal/mapsvg`. The `web` container is the presentation layer: it renders HTML
+on the server, draws the map as inline SVG, and talks to the rest of the system only through the `Backend` interface.
+
+## Start-up
+
+`cmd/web/main.go`:
+
+1. `HTTP_ADDR` (default `:8080`). With `-healthcheck` the binary probes `http://127.0.0.1:<port>/healthz` and exits 0 or 1 (the image is distroless, so
+   the container health check runs the binary itself).
+2. `KAFKA_BROKERS` set -> `remote.Start` (Kafka-backed backend, logs `backend: store over kafka`). Not set -> `mock.New()`
+   (in-memory, logs `backend: in-memory mock`).
+3. `web.New(backend, naturalearth.Countries)` builds the base map path from the embedded GeoJSON and parses the templates.
+4. HTTP server timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s. Graceful shutdown 5 s on SIGINT/SIGTERM.
+
+`remote.Start` returns at once. It opens a producer, a `Listener` on `query.replies`, a `Listener` on `cohort.published`, and
+starts `warm`, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
+page needs data. **`web` serves pages even when Kafka or the store is down**; failed fetches return the last good data.
+
+## Routes
+
+| Method and path | Handler | Description |
+|---|---|---|
+| `GET /` | redirect | 303 to `/map` |
+| `GET /map` | `mapPage` | Map tab: query panel, map, result list, selected cohort |
+| `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
+| `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say`), redirects to `/agents#chat-end`. Body limit 8 KB |
+| `POST /agents/review` | `review` | `action` = `approve`, `reject` (with `id`) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
+| `GET /healthz` | inline | `200 ok` (does **not** check Kafka or the store) |
+| `GET /static/...` | file server | Embedded `app.js`, `map.js`, `gauge.js`, `style.css` |
+
+Every page works with plain links and forms. The scripts only enhance (rule R1 of the specification).
+
+## Map tab (`/map`)
+
+Query parameters (`model.ParseQuery`):
+
+| Parameter | Meaning |
+|---|---|
+| `f=1` | The category list was submitted; absent means every category selected |
+| `cat` (repeated) | Selected category slugs |
+| `ent`, `loc` (repeated) | Selected entity / place names; none selected means no filter |
+| `cs`, `es`, `ls` | Search text of the category, entity and location lists |
+| `from`, `to` | Year range, signed integers |
+| `q` | Free text; every word must occur in title, entity, place or summary |
+| `sel` | Id of the selected cohort (shows its card) |
+
+Page content (`pageData`):
+
+* **Map**: an inline SVG. Matching cohorts become markers, drawn largest significance last so small markers stay clickable.
+  Each marker links to `/map?...&sel=<id>`.
+* **Facet lists** for categories, entities and locations. Counts are *faceted*: each list's counts ignore that list's own filter
+  (`Skip` flags), so choosing one value does not zero the others. Entities and locations are ordered by count, then name.
+* **Chips** for the active filters; each is a link that removes one filter.
+* **Result list**: the first 200 matches ordered by year then significance.
+* **Selected card**: if `sel` is not in the matches, `Backend.Cohort(id)` looks it up whatever its status.
+* **Legend**: category swatches plus the dashed "Candidate (awaiting review)" swatch.
+
+## Agents tab (`/agents`)
+
+* Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
+  Only `from`/`to` of the query are used here (they come from the time gauge).
+* **Chat**: the dialog with the agent. `Say` records the message and publishes `job.requested.v1` on `jobs.manual` (see
+  [Kafka messages](kafka-messages.md#jobrequestedv1)). The reply text is honest: "No agent has picked it up yet".
+  The chat history is kept in memory in `web` and is not shared between instances or restarts.
+* **Review list**: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
+  candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
+* A badge on the tab shows the pending count.
+
+## Backends
+
+| Method | `mock.Backend` | `remote.Backend` |
+|---|---|---|
+| `Categories` | 12 starter + 3 Russian categories | `query.run.v1` kind `categories`, cached 60 s |
+| `Cohorts` | 75 seed cohorts (60 world + 15 Russian) plus approved candidates | kind `cohorts`, cached 30 s |
+| `Cohort(id)` | looks in cohorts then candidates | kind `cohort` (not cached) |
+| `Candidates` | pending/approved/rejected, newest first | kind `candidates`, cached 30 s, reversed, status mapped |
+| `Chat` / `Say` | `Say` runs a pretend agent: matches a topic pool and queues candidates with confidence | `Say` publishes a job; the agent reply is a fixed text |
+| `Review` | changes the candidate's status; approved ones become published cohorts | `review.decide.v1` target `cohort`; clears caches |
+| `ApproveAbove` | approves pending candidates `>= min` | `review.decide.v1` target `cohorts_above`; returns `count` |
+
+### Caching in `remote.Backend`
+
+A generic `cache[T]` holds one value with a fetch time. The mutex is held **during** the fetch, so concurrent page loads wait for a
+single request. A failed fetch returns the last good value (the zero value if nothing was ever fetched) and logs an error.
+Events on `cohort.published` clear the cohort and candidate caches at once; the 30 s TTL is only a safety net for lost events.
+After a review command `web` clears the caches itself without waiting for the event, so the next page already shows the decision.
+Categories are not cleared by events (no category event exists); they expire after 60 s.
+
+## Map rendering (`internal/mapsvg`)
+
+* **Projection**: Equal Earth (Savric, Patterson, Jenny 2018) computed in Go (`Project(lon, lat)`), canvas 1000 x 487 user units.
+* **Base map**: `BasePath` converts the embedded Natural Earth 110m country GeoJSON into one SVG path.
+* **Markers**: `Shape` draws `circle` (default), `square`, `diamond`, `triangle`, `cross`, `star`. Radius = `4 + significance/25`.
+  Published markers are filled with a white outline; pending candidates are white with a dashed coloured outline; the selected one gets a ring.
+  The glyph names `swords`, `arrow` and `book` are allowed by the store but fall back to a circle.
+* Each marker is a `<g class="pt" data-x data-y transform=translate(...)>` so the script can keep it a constant size while zooming.
+  The map has an `aria-label` and per-marker `<title>` tooltips.
+
+## Front-end scripts (`internal/web/static`)
+
+| File | Lines | Role |
+|---|---|---|
+| `app.js` | 62 | Live filtering of the three lists while typing (same folding rule as `model.Fold`); without it the **Find** button filters on the server |
+| `map.js` | 225 | Wheel and button zoom (max 12x), drag to pan, double-click zoom, in-place page updates (fetch + swap) so the view survives filtering, hover highlighting between marker and row, zoom to a chosen row, `popstate` reload |
+| `gauge.js` | 132 | Two-thumb **time gauge** in the header that mirrors the `from`/`to` boxes in both directions. Piecewise-linear scale from 20000 BCE to 2025: segments 20000-3000 BCE (step 100), 3000 BCE-1 (step 10), 1-1500 (step 5), 1500-2025 (step 1) so recent history is not crushed |
+
+`style.css` (197 lines) is the single stylesheet. Templates: `layout.html` (head, legend, foot), `map.html`, `agents.html`.
+
+## Security headers
+
+Set on every response by `Server.Handler`:
+
+```text
+Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cache-Control: no-store            (only for /map and /agents)
+```
+
+No inline scripts or styles are used, which the CSP requires. Templates use `html/template` (contextual escaping); the SVG and swatches
+are built by `mapsvg`, which escapes titles and hrefs with `html.EscapeString`.
+
+## Accessibility
+
+Forms use real labels (`sr` class for screen-reader-only labels), lists are `fieldset`/`legend`, the map has an accessible name, the tab bar uses
+`aria-current="page"`, and live regions mark the selected-cohort card. Everything is usable without a pointer-only gesture because markers are links.

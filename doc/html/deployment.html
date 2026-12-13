@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Deployment - Chronomap documentation</title>
+<style>
+:root{--bg:#fff;--surface:#f7f8fa;--border:#e5e7eb;--text:#1f2328;--muted:#57606a;--accent:#3b82d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+header.site{background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header.site .in{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+header.site b{font-size:16px;margin-right:8px}
+header.site a{color:var(--muted);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
+header.site a:hover{color:var(--text)}
+header.site a.cur{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 48px}
+h1{font-size:30px;margin:28px 0 8px}
+h2{font-size:22px;margin:36px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:17px;margin:28px 0 6px}
+h4{font-size:15px;margin:20px 0 4px}
+a{color:var(--accent)}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:12.5px}
+table{border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto;max-width:100%}
+th,td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface)}
+tr:nth-child(even) td{background:#fcfcfd}
+figure.diagram{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:auto;text-align:center}
+figure.diagram svg{max-width:100%;height:auto}
+blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);color:var(--muted)}
+footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+@media print{header.site{position:static}}
+</style></head><body>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html">Web application</a><a href="deployment.html" class="cur">Deployment</a><a href="development.html">Development</a></div></header>
+<main>
+<h1 id="deployment-and-operations">Deployment and operations</h1>
+<p>Two deployment descriptions exist. Docker Compose is complete for the current application. Kubernetes covers Kafka, the web
+container, the Kafka UI and the database, but <strong>not yet the store</strong> (see <a href="#kubernetes-gaps">Gaps</a>).</p>
+<h2 id="docker-compose-deploymentsdocker">Docker Compose (<code>deployments/docker</code>)</h2>
+<p>Project name <code>timeline</code>. Files: <code>docker-compose.yml</code>, <code>docker-compose.debug.yml</code>, <code>Makefile</code>, <code>db/*</code> (init scripts).</p>
+<h3 id="services">Services</h3>
+<table>
+<thead>
+<tr>
+<th>Service</th>
+<th>Container</th>
+<th>Image</th>
+<th>Host port</th>
+<th>Networks</th>
+<th>Depends on</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kafka</code></td>
+<td></td>
+<td><code>timeline-kafka:0.1</code> (built from <code>kafka/</code>)</td>
+<td>none (<code>127.0.0.1:9094</code> with the debug override)</td>
+<td>busnet</td>
+<td></td>
+</tr>
+<tr>
+<td><code>topics</code></td>
+<td></td>
+<td>same image, entrypoint <code>create-topics.sh</code></td>
+<td></td>
+<td>busnet</td>
+<td>kafka healthy; <code>restart: "no"</code></td>
+</tr>
+<tr>
+<td><code>kafka-companion</code></td>
+<td><code>timeline-kafka-companion</code></td>
+<td><code>timeline-kafka-companion:0.1</code> (Kafka UI v0.7.2)</td>
+<td><code>127.0.0.1:8081</code></td>
+<td>busnet, uinet</td>
+<td>kafka healthy</td>
+</tr>
+<tr>
+<td><code>web</code></td>
+<td><code>timeline-web</code></td>
+<td><code>chronomap-web:0.1</code></td>
+<td><code>127.0.0.1:${WEB_PORT:-8086}</code> -&gt; 8080</td>
+<td>busnet, uinet</td>
+<td>store started</td>
+</tr>
+<tr>
+<td><code>store</code></td>
+<td><code>timeline-store</code></td>
+<td><code>chronomap-store:0.1</code></td>
+<td>none (health <code>:8081</code> inside)</td>
+<td>busnet, dbnet</td>
+<td>kafka healthy, db healthy</td>
+</tr>
+<tr>
+<td><code>db</code></td>
+<td><code>timeline-db</code></td>
+<td><code>postgis/postgis:16-3.4</code></td>
+<td>none</td>
+<td>dbnet</td>
+<td></td>
+</tr>
+<tr>
+<td><code>db-companion</code></td>
+<td><code>timeline-db-companion</code></td>
+<td><code>timeline-db-companion:0.1</code> (pgAdmin 9.15)</td>
+<td><code>127.0.0.1:${DB_COMPANION_PORT:-8082}</code> -&gt; 8080</td>
+<td>dbnet, uinet</td>
+<td>db healthy</td>
+</tr>
+</tbody>
+</table>
+<p><code>web</code> and <code>store</code> run with <code>read_only: true</code>, <code>cap_drop: [ALL]</code>, <code>no-new-privileges</code>. Their health checks run the binary:
+<code>/app/web -healthcheck</code> and <code>/app/store -healthcheck</code>.</p>
+<p>Volumes: <code>kafkadata</code>, <code>pgdata</code>, <code>pgadmindata</code>. Secrets (files generated by <code>make secrets</code>, git-ignored, in <code>deployments/docker/secrets/</code>):
+<code>db_password</code>, <code>db_store_password</code>, <code>db_companion_password</code>, <code>db_companion_pgpass</code>, <code>pgadmin_password</code>.</p>
+<h3 id="make-targets-deploymentsdockermakefile">Make targets (<code>deployments/docker/Makefile</code>)</h3>
+<table>
+<thead>
+<tr>
+<th>Target</th>
+<th>Effect</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>make up</code></td>
+<td>Start Kafka, run the topics job, start the Kafka UI (http://127.0.0.1:8081)</td>
+</tr>
+<tr>
+<td><code>make topics</code></td>
+<td>(Re)create topics; idempotent</td>
+</tr>
+<tr>
+<td><code>make debug</code></td>
+<td>Same as <code>up</code> with Kafka published on <code>127.0.0.1:9094</code></td>
+</tr>
+<tr>
+<td><code>make secrets</code></td>
+<td>Generate random passwords once, plus the pgpass file for pgAdmin</td>
+</tr>
+<tr>
+<td><code>make db</code></td>
+<td>Generate secrets, build and start <code>db</code> and <code>db-companion</code> (http://127.0.0.1:8082; login <code>admin@example.org</code> and <code>secrets/pgadmin_password</code>)</td>
+</tr>
+<tr>
+<td><code>make db-psql</code></td>
+<td>psql as the owner inside the db container</td>
+</tr>
+<tr>
+<td><code>make db-reset</code></td>
+<td>Remove <code>db</code>, <code>db-companion</code> and their volumes; schema and mock data are re-applied on the next <code>make db</code></td>
+</tr>
+<tr>
+<td><code>make down</code> / <code>make reset</code></td>
+<td>Stop, keep data / stop and delete volumes</td>
+</tr>
+<tr>
+<td><code>make logs</code>, <code>make ui-logs</code>, <code>make ps</code></td>
+<td>Follow logs, list containers</td>
+</tr>
+</tbody>
+</table>
+<p>The Makefile starts the Kafka part and the database part separately. <code>web</code> and <code>store</code> are not Makefile targets; start them with
+<code>docker compose up -d --build web store</code> after <code>make up</code> and <code>make db</code>.</p>
+<h3 id="suggested-start-sequence">Suggested start sequence</h3>
+<pre><code class="language-bash">cd deployments/docker
+make up                                  # kafka + topics + kafka UI
+make db                                  # secrets, database, pgAdmin
+docker compose up -d --build store web   # store, then web
+# web:        http://127.0.0.1:8086
+# Kafka UI:   http://127.0.0.1:8081
+# pgAdmin:    http://127.0.0.1:8082
+</code></pre>
+<p>Set <code>WEB_KAFKA_BROKERS=</code> (empty) to run <code>web</code> on the in-memory mock without Kafka.</p>
+<h2 id="configuration-reference">Configuration reference</h2>
+<h3 id="web"><code>web</code></h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HTTP_ADDR</code></td>
+<td><code>:8080</code></td>
+<td>Listen address</td>
+</tr>
+<tr>
+<td><code>KAFKA_BROKERS</code></td>
+<td>empty</td>
+<td>Comma-separated brokers. Empty = in-memory mock backend</td>
+</tr>
+</tbody>
+</table>
+<h3 id="store"><code>store</code></h3>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>KAFKA_BROKERS</code></td>
+<td><code>kafka:9092</code></td>
+<td>Brokers</td>
+</tr>
+<tr>
+<td><code>DB_URL</code></td>
+<td>required</td>
+<td><code>postgres://store_rw@db:5432/chronomap</code> (no password)</td>
+</tr>
+<tr>
+<td><code>DB_PASSWORD_FILE</code></td>
+<td>empty</td>
+<td>File whose content becomes the URL password</td>
+</tr>
+<tr>
+<td><code>OUTBOX_POLL_INTERVAL</code></td>
+<td><code>200ms</code></td>
+<td>Outbox relay polling interval (Go duration, must be &gt; 0)</td>
+</tr>
+<tr>
+<td><code>PROCESSED_RETENTION</code></td>
+<td><code>168h</code></td>
+<td>Age after which <code>processed_message</code> and sent <code>outbox</code> rows are pruned</td>
+</tr>
+<tr>
+<td><code>HEALTH_ADDR</code></td>
+<td><code>:8081</code></td>
+<td>Health endpoint (<code>GET /healthz</code> checks the database and Kafka, 2 s timeout)</td>
+</tr>
+</tbody>
+</table>
+<p>An invalid duration or a missing <code>DB_URL</code> stops the process with exit code 2.</p>
+<h3 id="kafka-broker-baked-into-kafkadockerfile">Kafka broker (baked into <code>kafka/Dockerfile</code>)</h3>
+<p>Single node with roles <code>broker,controller</code>; listeners <code>INTERNAL :9092</code>, <code>CONTROLLER :9093</code>, <code>EXTERNAL :9094</code>;
+<code>KAFKA_MESSAGE_MAX_BYTES=1048576</code>, retention 720 h, 6 partitions by default, <code>KAFKA_AUTO_CREATE_TOPICS_ENABLE=false</code>,
+replication factors 1. Compose adds <code>KAFKA_ADVERTISED_LISTENERS</code> and <code>KAFKA_CONTROLLER_QUORUM_VOTERS</code>.</p>
+<h2 id="images">Images</h2>
+<table>
+<thead>
+<tr>
+<th>Image</th>
+<th>Build</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>chronomap-web:0.1</code></td>
+<td><code>docker build -f cmd/web/Dockerfile .</code></td>
+<td><code>golang:1.23-alpine</code> build, <code>CGO_ENABLED=0</code>, <code>distroless/static-debian12:nonroot</code>, <code>HTTP_ADDR=:8080</code>, <code>EXPOSE 8080</code></td>
+</tr>
+<tr>
+<td><code>chronomap-store:0.1</code></td>
+<td><code>docker build -f cmd/store/Dockerfile .</code></td>
+<td>Same pattern, <code>GOTOOLCHAIN=auto</code>, <code>HEALTH_ADDR=:8081</code></td>
+</tr>
+<tr>
+<td><code>timeline-kafka:0.1</code></td>
+<td><code>make -C kafka broker</code></td>
+<td><code>apache/kafka:3.8.0</code></td>
+</tr>
+<tr>
+<td><code>timeline-kafka-companion:0.1</code></td>
+<td><code>make -C kafka companion</code></td>
+<td><code>provectuslabs/kafka-ui:v0.7.2</code>, cluster name <code>timeline</code>, dynamic config off</td>
+</tr>
+<tr>
+<td><code>timeline-db-companion:0.1</code></td>
+<td><code>docker build db/companion</code></td>
+<td><code>dpage/pgadmin4:9.15</code>, server mode, database pre-registered</td>
+</tr>
+</tbody>
+</table>
+<h2 id="kubernetes-deploymentsk8s">Kubernetes (<code>deployments/k8s</code>)</h2>
+<p>Kustomize, namespace <code>timeline</code>. The Makefile uses an explicit context (default <code>orbstack</code>; <code>CONTEXT=kind-xxx</code> loads images with <code>kind load</code>)
+and renders with <code>--load-restrictor LoadRestrictionsNone</code> because the topic script and SQL files live outside the directory.</p>
+<table>
+<thead>
+<tr>
+<th>Manifest</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>namespace.yaml</code></td>
+<td>Namespace <code>timeline</code></td>
+</tr>
+<tr>
+<td><code>kafka.yaml</code></td>
+<td>Headless Service <code>kafka</code> (9092) and StatefulSet <code>kafka-0</code> (internal 9092, controller 9093, external 9094 debug only)</td>
+</tr>
+<tr>
+<td><code>topics-job.yaml</code></td>
+<td>Job <code>topics</code> running the same <code>create-topics.sh</code> from ConfigMap <code>create-topics</code></td>
+</tr>
+<tr>
+<td><code>kafka-companion.yaml</code></td>
+<td>Kafka UI, NodePort 31081</td>
+</tr>
+<tr>
+<td><code>web.yaml</code></td>
+<td>Service (NodePort <strong>31086</strong>) and Deployment <code>web</code>, 1 replica, non-root 65532, read-only root, probes on <code>/healthz</code></td>
+</tr>
+<tr>
+<td><code>networkpolicy.yaml</code></td>
+<td><code>kafka-bus-only</code>: only pods labelled <code>timeline/bus-client=true</code> may reach Kafka on 9092</td>
+</tr>
+<tr>
+<td><code>db/db.yaml</code></td>
+<td>Headless Service <code>db</code>, StatefulSet <code>db</code> (PostGIS, 5 Gi PVC, secrets mounted at <code>/run/secrets</code>, init scripts from ConfigMap <code>db-initdb</code>)</td>
+</tr>
+<tr>
+<td><code>db/db-companion.yaml</code></td>
+<td>pgAdmin, NodePort 31082</td>
+</tr>
+<tr>
+<td><code>db/networkpolicy.yaml</code></td>
+<td><code>db-clients-only</code>: only pods labelled <code>timeline/db-client=true</code> may reach <code>db:5432</code></td>
+</tr>
+<tr>
+<td><code>db/kustomization.yaml</code></td>
+<td>Generates <code>db-initdb</code> from the same files as the compose init mounts</td>
+</tr>
+</tbody>
+</table>
+<p>Make targets (<code>deployments/k8s/Makefile</code>): <code>image</code>, <code>up</code>, <code>topics</code>, <code>debug</code>, <code>ui</code>, <code>web</code>, <code>down</code>, <code>logs</code>, <code>ps</code>, <code>reset</code>, <code>render</code>, and for the
+database <code>db-image</code>, <code>db-secrets</code>, <code>db</code>, <code>db-ui</code>, <code>db-psql</code>, <code>db-down</code>, <code>db-reset</code>. <code>make web</code> port-forwards to <code>http://127.0.0.1:8086</code>.</p>
+<figure class="diagram"><svg id="d7m0" width="100%" xmlns="http://www.w3.org/2000/svg" class="flowchart" style="max-width: 1276.9375px;" viewBox="0 0 1276.9375 394.0761413574219" role="graphics-document document" aria-roledescription="flowchart-v2"><style>#d7m0{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d7m0 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d7m0 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d7m0 .error-icon{fill:#552222;}#d7m0 .error-text{fill:#552222;stroke:#552222;}#d7m0 .edge-thickness-normal{stroke-width:1px;}#d7m0 .edge-thickness-thick{stroke-width:3.5px;}#d7m0 .edge-pattern-solid{stroke-dasharray:0;}#d7m0 .edge-thickness-invisible{stroke-width:0;fill:none;}#d7m0 .edge-pattern-dashed{stroke-dasharray:3;}#d7m0 .edge-pattern-dotted{stroke-dasharray:2;}#d7m0 .marker{fill:#333333;stroke:#333333;}#d7m0 .marker.cross{stroke:#333333;}#d7m0 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d7m0 p{margin:0;}#d7m0 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#333;}#d7m0 .cluster-label text{fill:#333;}#d7m0 .cluster-label span{color:#333;}#d7m0 .cluster-label span p{background-color:transparent;}#d7m0 .label text,#d7m0 span{fill:#333;color:#333;}#d7m0 .node rect,#d7m0 .node circle,#d7m0 .node ellipse,#d7m0 .node polygon,#d7m0 .node path{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#d7m0 .rough-node .label text,#d7m0 .node .label text,#d7m0 .image-shape .label,#d7m0 .icon-shape .label{text-anchor:middle;}#d7m0 .node .katex path{fill:#000;stroke:#000;stroke-width:1px;}#d7m0 .rough-node .label,#d7m0 .node .label,#d7m0 .image-shape .label,#d7m0 .icon-shape .label{text-align:center;}#d7m0 .node.clickable{cursor:pointer;}#d7m0 .root .anchor path{fill:#333333!important;stroke-width:0;stroke:#333333;}#d7m0 .arrowheadPath{fill:#333333;}#d7m0 .edgePaths .path{stroke:#333333;stroke-width:1px;}#d7m0 .flowchart-link{stroke:#333333;fill:none;}#d7m0 .edgeLabel{background-color:rgba(232,232,232, 0.8);text-align:center;}#d7m0 .edgeLabel p{background-color:rgba(232,232,232, 0.8);}#d7m0 .edgeLabel rect{opacity:0.5;background-color:rgba(232,232,232, 0.8);fill:rgba(232,232,232, 0.8);}#d7m0 .labelBkg{background-color:rgba(232, 232, 232, 0.5);}#d7m0 .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d7m0 .cluster text{fill:#333;}#d7m0 .cluster span{color:#333;}#d7m0 .node .collapsed-indicator{fill:#aaaa33;stroke:none;opacity:0.6;}#d7m0 .node .collapsed-separator{stroke:#aaaa33;stroke-width:0.75px;}#d7m0 div.mermaidTooltip{position:absolute;text-align:center;max-width:200px;padding:2px;font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:12px;background:hsl(80, 100%, 96.2745098039%);border:1px solid #aaaa33;border-radius:2px;pointer-events:none;z-index:100;}#d7m0 .flowchartTitleText{text-anchor:middle;font-size:18px;fill:#333;}#d7m0 rect.text{fill:none;stroke-width:0;}#d7m0 .icon-shape,#d7m0 .image-shape{background-color:rgba(232,232,232, 0.8);text-align:center;}#d7m0 .icon-shape p,#d7m0 .image-shape p{background-color:rgba(232,232,232, 0.8);padding:2px;}#d7m0 .icon-shape .label rect,#d7m0 .image-shape .label rect{opacity:0.5;background-color:rgba(232,232,232, 0.8);fill:rgba(232,232,232, 0.8);}#d7m0 .label-icon{display:inline-block;height:1em;overflow:visible;vertical-align:-0.125em;}#d7m0 .node .label-icon path{fill:currentColor;stroke:revert;stroke-width:revert;}#d7m0 .node .neo-node{stroke:#9370DB;}#d7m0 [data-look="neo"].node rect,#d7m0 [data-look="neo"].cluster rect,#d7m0 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d7m0 [data-look="neo"].swimlane.cluster rect{filter:none;}#d7m0 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d7m0 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d7m0 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d7m0 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d7m0 [data-look="neo"].node circle .state-start{fill:#000000;}#d7m0 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d7m0 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d7m0 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><marker id="d7m0_flowchart-v2-pointEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="d7m0_flowchart-v2-pointStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="4.5" refY="5" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" orient="auto"><path d="M 0 5 L 10 10 L 10 0 z" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></path></marker><marker id="d7m0_flowchart-v2-pointEnd-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="11.5" refY="7" markerUnits="userSpaceOnUse" markerWidth="10.5" markerHeight="14" orient="auto"><path d="M 0 0 L 11.5 7 L 0 14 z" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></path></marker><marker id="d7m0_flowchart-v2-pointStart-margin" class="marker flowchart-v2" viewBox="0 0 11.5 14" refX="1" refY="7" markerUnits="userSpaceOnUse" markerWidth="11.5" markerHeight="14" orient="auto"><polygon points="0,7 11.5,14 11.5,0" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></polygon></marker><marker id="d7m0_flowchart-v2-circleEnd" class="marker flowchart-v2" viewBox="0 0 10 10" refX="11" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="d7m0_flowchart-v2-circleStart" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-1" refY="5" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 1; stroke-dasharray: 1, 0;"></circle></marker><marker id="d7m0_flowchart-v2-circleEnd-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refY="5" refX="12.25" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="d7m0_flowchart-v2-circleStart-margin" class="marker flowchart-v2" viewBox="0 0 10 10" refX="-2" refY="5" markerUnits="userSpaceOnUse" markerWidth="14" markerHeight="14" orient="auto"><circle cx="5" cy="5" r="5" class="arrowMarkerPath" style="stroke-width: 0; stroke-dasharray: 1, 0;"></circle></marker><marker id="d7m0_flowchart-v2-crossEnd" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="12" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="d7m0_flowchart-v2-crossStart" class="marker cross flowchart-v2" viewBox="0 0 11 11" refX="-1" refY="5.2" markerUnits="userSpaceOnUse" markerWidth="11" markerHeight="11" orient="auto"><path d="M 1,1 l 9,9 M 10,1 l -9,9" class="arrowMarkerPath" style="stroke-width: 2; stroke-dasharray: 1, 0;"></path></marker><marker id="d7m0_flowchart-v2-crossEnd-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="17.7" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5;"></path></marker><marker id="d7m0_flowchart-v2-crossStart-margin" class="marker cross flowchart-v2" viewBox="0 0 15 15" refX="-3.5" refY="7.5" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" orient="auto"><path d="M 1,1 L 14,14 M 1,14 L 14,1" class="arrowMarkerPath" style="stroke-width: 2.5; stroke-dasharray: 1, 0;"></path></marker><g class="root"><g class="clusters"></g><g class="edgePaths"></g><g class="edgeLabels"></g><g class="nodes"><g class="root" transform="translate(0, 0)"><g class="clusters"><g class="cluster " id="d7m0-ns" data-look="classic"><rect style="" x="8" y="8" width="1260.9375" height="378.0761489868164"></rect><g class="cluster-label " transform="translate(567.3203125, 8)"><foreignObject width="142.296875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5;"><span class="nodeLabel "><p>namespace timeline</p></span></div></foreignObject></g></g></g><g class="edgePaths"><path d="M132.586,135.5L132.586,145.75C132.586,156,132.586,176.5,186.042,200.439C239.499,224.379,346.411,251.757,399.868,265.447L453.324,279.136" id="d7m0-L_web_kafka_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_web_kafka_0" data-points="W3sieCI6MTMyLjU4NTkzNzUsInkiOjEzNS41fSx7IngiOjEzMi41ODU5Mzc1LCJ5IjoxOTd9LHsieCI6NDU3LjE5OTIxODc1LCJ5IjoyODAuMTI4MzQ3MTMxNzUxOH1d" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path><path d="M402.172,147.5L402.172,155.75C402.172,164,402.172,180.5,411.782,197.854C421.392,215.208,440.613,233.417,450.223,242.521L459.833,251.625" id="d7m0-L_kui_kafka_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_kui_kafka_0" data-points="W3sieCI6NDAyLjE3MTg3NSwieSI6MTQ3LjV9LHsieCI6NDAyLjE3MTg3NSwieSI6MTk3fSx7IngiOjQ2Mi43MzY3OTE0MTQwNzE5LCJ5IjoyNTQuMzc2Mjc5MDc5OTQ5NH1d" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path><path d="M648.195,123.5L648.195,135.75C648.195,148,648.195,172.5,638.585,193.854C628.975,215.208,609.755,233.417,600.144,242.521L590.534,251.625" id="d7m0-L_topics_kafka_0" class=" edge-thickness-normal edge-pattern-solid edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_topics_kafka_0" data-points="W3sieCI6NjQ4LjE5NTMxMjUsInkiOjEyMy41fSx7IngiOjY0OC4xOTUzMTI1LCJ5IjoxOTd9LHsieCI6NTg3LjYzMDM5NjA4NTkyODIsInkiOjI1NC4zNzYyNzkwNzk5NDk0M31d" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path><path d="M889.828,135.5L889.828,145.75C889.828,156,889.828,176.5,921.631,199.054C953.434,221.609,1017.039,246.217,1048.842,258.521L1080.644,270.826" id="d7m0-L_pga_db_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_pga_db_0" data-points="W3sieCI6ODg5LjgyODEyNSwieSI6MTM1LjV9LHsieCI6ODg5LjgyODEyNSwieSI6MTk3fSx7IngiOjEwODQuMzc1LCJ5IjoyNzIuMjY5MDQ5Njk3Mzk4fV0=" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path><path d="M1065.438,117.388L1011.919,130.657C958.401,143.925,851.365,170.463,773.259,195.011C695.153,219.56,645.978,242.12,621.391,253.4L596.804,264.681" id="d7m0-L_store_kafka_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_store_kafka_0" data-points="W3sieCI6MTA2NS40Mzc1LCJ5IjoxMTcuMzg3OTQ2NjUyMjc2MTR9LHsieCI6NzQ0LjMyODEyNSwieSI6MTk3fSx7IngiOjU5My4xNjc5Njg3NSwieSI6MjY2LjM0ODUyOTc3MDc5NTg0fV0=" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path><path d="M1149.688,135.5L1149.688,145.75C1149.688,156,1149.688,176.5,1149.688,194.396C1149.688,212.292,1149.688,227.584,1149.688,235.23L1149.688,242.875" id="d7m0-L_store_db_0" class=" edge-thickness-normal edge-pattern-dotted edge-thickness-normal edge-pattern-solid flowchart-link" style=";" data-edge="true" data-et="edge" data-id="L_store_db_0" data-points="W3sieCI6MTE0OS42ODc1LCJ5IjoxMzUuNX0seyJ4IjoxMTQ5LjY4NzUsInkiOjE5N30seyJ4IjoxMTQ5LjY4NzUsInkiOjI0Ni44NzU0ODA2NTE4NTU0N31d" data-look="classic" marker-end="url(#d7m0_flowchart-v2-pointEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(132.5859375, 197)"><g class="label" data-id="L_web_kafka_0" transform="translate(-53.3671875, -12)"><foreignObject width="106.734375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>bus-client label</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_kui_kafka_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="L_topics_kafka_0" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(889.828125, 197)"><g class="label" data-id="L_pga_db_0" transform="translate(-49.3671875, -12)"><foreignObject width="98.734375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>db-client label</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(824.17201, 177.20445)"><g class="label" data-id="L_store_kafka_0" transform="translate(-28.4765625, -12)"><foreignObject width="56.953125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>planned</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1149.6875, 197)"><g class="label" data-id="L_store_db_0" transform="translate(-28.4765625, -12)"><foreignObject width="56.953125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>planned</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default  " id="d7m0-flowchart-web-0" data-look="classic" transform="translate(132.5859375, 96.5)"><rect class="basic label-container" style="" x="-89.5859375" y="-39" width="179.171875" height="78"></rect><g class="label" style="" transform="translate(-59.5859375, -24)"><rect></rect><foreignObject width="119.171875" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Deployment web<br>NodePort 31086</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-kafka-1" data-look="classic" transform="translate(525.18359375, 297.5380744934082)"><path d="M0,13.025386181295655 a67.984375,13.025386181295655 0,0,0 135.96875,0 a67.984375,13.025386181295655 0,0,0 -135.96875,0 l0,76.02538618129566 a67.984375,13.025386181295655 0,0,0 135.96875,0 l0,-76.02538618129566" class="basic label-container outer-path" style="" label-offset-y="13.025386181295655" transform="translate(-67.984375, -51.03807927194349)"></path><g class="label" style="" transform="translate(-60.484375, -14)"><rect></rect><foreignObject width="120.96875" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>StatefulSet kafka<br>:9092</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-kui-2" data-look="classic" transform="translate(402.171875, 96.5)"><rect class="basic label-container" style="" x="-130" y="-51" width="260" height="102"></rect><g class="label" style="" transform="translate(-100, -36)"><rect></rect><foreignObject width="200" height="72"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table; white-space: break-spaces; line-height: 1.5; max-width: 200px; text-align: center; width: 200px;"><span class="nodeLabel "><p>Deployment kafka-companion<br>NodePort 31081</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-topics-3" data-look="classic" transform="translate(648.1953125, 96.5)"><rect class="basic label-container" style="" x="-66.0234375" y="-27" width="132.046875" height="54"></rect><g class="label" style="" transform="translate(-36.0234375, -12)"><rect></rect><foreignObject width="72.046875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Job topics</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-pga-5" data-look="classic" transform="translate(889.828125, 96.5)"><rect class="basic label-container" style="" x="-125.609375" y="-39" width="251.21875" height="78"></rect><g class="label" style="" transform="translate(-95.609375, -24)"><rect></rect><foreignObject width="191.21875" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>Deployment db-companion<br>NodePort 31082</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-db-4" data-look="classic" transform="translate(1149.6875, 297.5380744934082)"><path d="M0,12.775061124694377 a65.3125,12.775061124694377 0,0,0 130.625,0 a65.3125,12.775061124694377 0,0,0 -130.625,0 l0,75.77506112469437 a65.3125,12.775061124694377 0,0,0 130.625,0 l0,-75.77506112469437" class="basic label-container outer-path" style="" label-offset-y="12.775061124694377" transform="translate(-65.3125, -50.66259168704156)"></path><g class="label" style="" transform="translate(-57.8125, -14)"><rect></rect><foreignObject width="115.625" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>StatefulSet db<br>:5432, PVC 5 Gi</p></span></div></foreignObject></g></g><g class="node default  " id="d7m0-flowchart-store-6" data-look="classic" transform="translate(1149.6875, 96.5)"><rect class="basic label-container" style="" x="-84.25" y="-39" width="168.5" height="78"></rect><g class="label" style="" transform="translate(-54.25, -24)"><rect></rect><foreignObject width="108.5" height="48"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel "><p>store<br><i>no manifest yet</i></p></span></div></foreignObject></g></g></g></g></g></g></g><defs><filter id="d7m0-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="d7m0-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg></figure>
+<h3 id="kubernetes-gaps">Kubernetes gaps</h3>
+<ul>
+<li>There is <strong>no manifest for <code>store</code></strong>, and <code>web.yaml</code> does not set <code>KAFKA_BROKERS</code>. A cluster deployment of <code>web</code> therefore runs on the
+  in-memory mock backend, not on the database.</li>
+<li>The <code>db-clients-only</code> policy comment mentions "store and migrate later": the label <code>timeline/db-client</code> is not yet on any store pod.</li>
+<li>The NetworkPolicies are enforced only if the cluster CNI supports them.</li>
+</ul>
+<h2 id="operating-notes">Operating notes</h2>
+<ul>
+<li><strong>Health</strong>: <code>web</code> <code>/healthz</code> is a liveness answer only. <code>store</code> <code>/healthz</code> returns 503 when the database or Kafka does not answer.</li>
+<li><strong>Startup order</strong>: <code>store</code> waits for healthy Kafka and database. <code>web</code> starts independently and recovers by pinging the store.</li>
+<li><strong>Topics must exist before use</strong>: auto-creation is disabled. Run <code>make topics</code> after <code>make up</code>; it is safe to repeat.</li>
+<li><strong>Stuck commands</strong>: look for <code>&lt;topic&gt;.retry.*</code> and <code>store.commands.dlq</code> in the Kafka UI. The <code>error</code> and <code>failed_topic</code> headers explain the failure.
+  There is no replay tool. A command that failed left no <code>processed_message</code> row (its transaction was rolled back), so a dead letter
+  that held a valid envelope can be republished unchanged to <code>store.commands</code> once the cause is fixed. A poison record (not a valid
+  envelope) must be corrected before it is republished.</li>
+<li><strong>Outbox growth</strong>: <code>outbox</code> and <code>processed_message</code> rows older than <code>PROCESSED_RETENTION</code> are deleted hourly. Unsent outbox rows are never pruned.</li>
+<li><strong>Logs</strong>: structured (<code>log/slog</code>) to stdout. Useful messages: <code>store running</code>, <code>command rejected</code> (with <code>code</code>), <code>message moved</code> (retry or DLQ),
+  <code>outbox relay</code>, <code>store reachable over kafka</code> (web).</li>
+<li><strong>Scaling</strong>: more than one <code>store</code> instance is supported by design (consumer groups, <code>SKIP LOCKED</code> relay). <code>web</code> instances each keep their own caches and chat history.</li>
+</ul>
+</main>
+<footer>Generated from doc/*.md by doc/build.py</footer>
+</body></html>

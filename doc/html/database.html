@@ -1,0 +1,483 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Database - Chronomap documentation</title>
+<style>
+:root{--bg:#fff;--surface:#f7f8fa;--border:#e5e7eb;--text:#1f2328;--muted:#57606a;--accent:#3b82d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+header.site{background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header.site .in{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+header.site b{font-size:16px;margin-right:8px}
+header.site a{color:var(--muted);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
+header.site a:hover{color:var(--text)}
+header.site a.cur{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 48px}
+h1{font-size:30px;margin:28px 0 8px}
+h2{font-size:22px;margin:36px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:17px;margin:28px 0 6px}
+h4{font-size:15px;margin:20px 0 4px}
+a{color:var(--accent)}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:12.5px}
+table{border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto;max-width:100%}
+th,td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface)}
+tr:nth-child(even) td{background:#fcfcfd}
+figure.diagram{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:auto;text-align:center}
+figure.diagram svg{max-width:100%;height:auto}
+blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);color:var(--muted)}
+footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+@media print{header.site{position:static}}
+</style></head><body>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html" class="cur">Database</a><a href="web.html">Web application</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
+<main>
+<h1 id="database">Database</h1>
+<p>PostgreSQL 16 with PostGIS 3.4 (<code>postgis/postgis:16-3.4</code>), database <code>chronomap</code>. The schema is
+<code>migrations/0001_init.sql</code>. It is owned and written by the <code>store</code> container only (G12); <code>web</code> has no connection.</p>
+<p>Extensions: <code>postgis</code> (geometry) and <code>pg_trgm</code> (trigram indexes for name search).</p>
+<h2 id="entity-relationship-diagrams">Entity-relationship diagrams</h2>
+<p>The schema is shown in three parts so each stays readable. Join tables (<code>cohort_entity</code>, <code>cohort_location</code>, <code>cohort_source</code>,
+<code>connection_source</code>) are drawn as entities because they carry their own columns (role, ordinal, quote).</p>
+<h3 id="cohorts-connections-and-evidence">Cohorts, connections and evidence</h3>
+<figure class="diagram"><svg id="d5m0" width="100%" xmlns="http://www.w3.org/2000/svg" class="erDiagram" style="max-width: 1523.16015625px;" viewBox="0 0 1523.16015625 655" role="graphics-document document" aria-roledescription="er"><style>#d5m0{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d5m0 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d5m0 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d5m0 .error-icon{fill:#552222;}#d5m0 .error-text{fill:#552222;stroke:#552222;}#d5m0 .edge-thickness-normal{stroke-width:1px;}#d5m0 .edge-thickness-thick{stroke-width:3.5px;}#d5m0 .edge-pattern-solid{stroke-dasharray:0;}#d5m0 .edge-thickness-invisible{stroke-width:0;fill:none;}#d5m0 .edge-pattern-dashed{stroke-dasharray:3;}#d5m0 .edge-pattern-dotted{stroke-dasharray:2;}#d5m0 .marker{fill:#333333;stroke:#333333;}#d5m0 .marker.cross{stroke:#333333;}#d5m0 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d5m0 p{margin:0;}#d5m0 .entityBox{fill:#ECECFF;stroke:#9370DB;}#d5m0 .relationshipLabelBox{fill:hsl(80, 100%, 96.2745098039%);opacity:0.7;background-color:hsl(80, 100%, 96.2745098039%);}#d5m0 .relationshipLabelBox rect{opacity:0.5;}#d5m0 .labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m0 .edgeLabel{background-color:rgba(232,232,232, 0.8);}#d5m0 .edgeLabel .label rect{fill:rgba(232,232,232, 0.8);}#d5m0 .edgeLabel .label text{fill:#333;}#d5m0 .edgeLabel .label{fill:#9370DB;font-size:14px;}#d5m0 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#333;}#d5m0 .edge-pattern-dashed{stroke-dasharray:8,8;}#d5m0 .node rect,#d5m0 .node circle,#d5m0 .node ellipse,#d5m0 .node polygon{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#d5m0 .relationshipLine{stroke:#333333;stroke-width:1px;fill:none;}#d5m0 .marker{fill:none!important;stroke:#333333!important;stroke-width:1;}#d5m0 [data-look=neo].labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m0 .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d5m0 .cluster text{fill:#333;}#d5m0 .cluster-label text{fill:#333;}#d5m0 .node .neo-node{stroke:#9370DB;}#d5m0 [data-look="neo"].node rect,#d5m0 [data-look="neo"].cluster rect,#d5m0 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m0 [data-look="neo"].swimlane.cluster rect{filter:none;}#d5m0 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d5m0 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m0 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d5m0 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m0 [data-look="neo"].node circle .state-start{fill:#000000;}#d5m0 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m0 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m0 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><defs><marker id="d5m0_er-onlyOneStart" class="marker onlyOne er" refX="0" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M9,0 L9,18 M15,0 L15,18"></path></marker></defs><defs><marker id="d5m0_er-onlyOneEnd" class="marker onlyOne er" refX="18" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M3,0 L3,18 M9,0 L9,18"></path></marker></defs><defs><marker id="d5m0_er-zeroOrOneStart" class="marker zeroOrOne er" refX="0" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="21" cy="9" r="6"></circle><path d="M9,0 L9,18"></path></marker></defs><defs><marker id="d5m0_er-zeroOrOneEnd" class="marker zeroOrOne er" refX="30" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="9" cy="9" r="6"></circle><path d="M21,0 L21,18"></path></marker></defs><defs><marker id="d5m0_er-oneOrMoreStart" class="marker oneOrMore er" refX="18" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M0,18 Q 18,0 36,18 Q 18,36 0,18 M42,9 L42,27"></path></marker></defs><defs><marker id="d5m0_er-oneOrMoreEnd" class="marker oneOrMore er" refX="27" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M3,9 L3,27 M9,18 Q27,0 45,18 Q27,36 9,18"></path></marker></defs><defs><marker id="d5m0_er-zeroOrMoreStart" class="marker zeroOrMore er" refX="18" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="48" cy="18" r="6"></circle><path d="M0,18 Q18,0 36,18 Q18,36 0,18"></path></marker></defs><defs><marker id="d5m0_er-zeroOrMoreEnd" class="marker zeroOrMore er" refX="39" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="9" cy="18" r="6"></circle><path d="M21,18 Q39,0 57,18 Q39,36 21,18"></path></marker></defs><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M724.887,92L724.887,100.417C724.887,108.833,724.887,125.667,724.887,142.5C724.887,159.333,724.887,176.167,724.887,184.583L724.887,193" id="d5m0-id_entity-category-0_entity-cohort-1_0" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-category-0_entity-cohort-1_0" data-points="W3sieCI6NzI0Ljg4NjcxODc1LCJ5Ijo5Mn0seyJ4Ijo3MjQuODg2NzE4NzUsInkiOjE0Mi41fSx7IngiOjcyNC44ODY3MTg3NSwieSI6MTkzfV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M674.887,243.778L595.411,257.732C515.935,271.686,356.983,299.593,266.26,321.963C175.537,344.333,153.042,361.167,141.795,369.583L130.547,378" id="d5m0-id_entity-cohort-1_entity-cohort_entity-2_1" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-cohort_entity-2_1" data-points="W3sieCI6Njc0Ljg4NjcxODc1LCJ5IjoyNDMuNzc4NDk4NjA5ODIzOX0seyJ4IjoxOTguMDMxMjUsInkiOjMyNy41fSx7IngiOjEzMC41NDcyMTI4Mzc4Mzc4MywieSI6Mzc4fV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M58,277L58,285.417C58,293.833,58,310.667,59.494,327.5C60.988,344.333,63.977,361.167,65.471,369.583L66.965,378" id="d5m0-id_entity-entity-3_entity-cohort_entity-2_2" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-3_entity-cohort_entity-2_2" data-points="W3sieCI6NTgsInkiOjI3N30seyJ4Ijo1OCwieSI6MzI3LjV9LHsieCI6NjYuOTY1NDU2MDgxMDgxMDksInkiOjM3OH1d" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M674.887,252.918L640.199,265.348C605.512,277.778,536.137,302.639,491.233,323.486C446.329,344.333,425.897,361.167,415.681,369.583L405.464,378" id="d5m0-id_entity-cohort-1_entity-cohort_location-4_3" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-cohort_location-4_3" data-points="W3sieCI6Njc0Ljg4NjcxODc1LCJ5IjoyNTIuOTE3Njc1NTQ0Nzk0MTh9LHsieCI6NDY2Ljc2MTcxODc1LCJ5IjozMjcuNX0seyJ4Ijo0MDUuNDY0MzU4MTA4MTA4MSwieSI6Mzc4fV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M307.095,277L308.918,285.417C310.741,293.833,314.386,310.667,319.525,327.5C324.665,344.333,331.299,361.167,334.616,369.583L337.933,378" id="d5m0-id_entity-location-5_entity-cohort_location-4_4" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-location-5_entity-cohort_location-4_4" data-points="W3sieCI6MzA3LjA5NTI3MDI3MDI3MDI1LCJ5IjoyNzd9LHsieCI6MzE4LjAzMTI1LCJ5IjozMjcuNX0seyJ4IjozMzcuOTMyNjg1ODEwODEwOCwieSI6Mzc4fV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M674.887,267.613L659.585,277.595C644.283,287.576,613.678,307.538,598.376,332.936C583.074,358.333,583.074,389.167,583.074,420C583.074,450.833,583.074,481.667,571.08,505.5C559.087,529.333,535.099,546.167,523.105,554.583L511.112,563" id="d5m0-id_entity-cohort-1_entity-cohort_decade-6_5" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-cohort_decade-6_5" data-points="W3sieCI6Njc0Ljg4NjcxODc1LCJ5IjoyNjcuNjEzNDg2MTE3MjMyMjR9LHsieCI6NTgzLjA3NDIxODc1LCJ5IjozMjcuNX0seyJ4Ijo1ODMuMDc0MjE4NzUsInkiOjQyMH0seyJ4Ijo1ODMuMDc0MjE4NzUsInkiOjUxMi41fSx7IngiOjUxMS4xMTE3MTg3NSwieSI6NTYzfV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M354.484,462L354.484,470.417C354.484,478.833,354.484,495.667,363.29,512.5C372.096,529.333,389.708,546.167,398.514,554.583L407.32,563" id="d5m0-id_entity-cohort_location-4_entity-cohort_decade-6_6" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort_location-4_entity-cohort_decade-6_6" data-points="W3sieCI6MzU0LjQ4NDM3NSwieSI6NDYyfSx7IngiOjM1NC40ODQzNzUsInkiOjUxMi41fSx7IngiOjQwNy4zMTk1NzM0Nzk3Mjk3NCwieSI6NTYzfV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M761.172,277L768.443,285.417C775.715,293.833,790.258,310.667,797.529,334.5C804.801,358.333,804.801,389.167,804.801,420C804.801,450.833,804.801,481.667,798.439,505.5C792.078,529.333,779.355,546.167,772.993,554.583L766.631,563" id="d5m0-id_entity-cohort-1_entity-cohort_source-7_7" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-cohort_source-7_7" data-points="W3sieCI6NzYxLjE3MjAyMjgwNDA1NCwieSI6Mjc3fSx7IngiOjgwNC44MDA3ODEyNSwieSI6MzI3LjV9LHsieCI6ODA0LjgwMDc4MTI1LCJ5Ijo0MjB9LHsieCI6ODA0LjgwMDc4MTI1LCJ5Ijo1MTIuNX0seyJ4Ijo3NjYuNjMxNDgyMjYzNTEzNSwieSI6NTYzfV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M965.051,431.226L904.721,444.772C844.392,458.318,723.733,485.409,675.397,507.371C627.062,529.333,651.049,546.167,663.043,554.583L675.037,563" id="d5m0-id_entity-source-8_entity-cohort_source-7_8" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-source-8_entity-cohort_source-7_8" data-points="W3sieCI6OTY1LjA1MDc4MTI1LCJ5Ijo0MzEuMjI2MzY2NzkxMTkzMzZ9LHsieCI6NjAzLjA3NDIxODc1LCJ5Ijo1MTIuNX0seyJ4Ijo2NzUuMDM2NzE4NzUsInkiOjU2M31d" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M1069.633,277L1060.536,285.417C1051.439,293.833,1033.245,310.667,1024.148,327.5C1015.051,344.333,1015.051,361.167,1015.051,369.583L1015.051,378" id="d5m0-id_entity-raw_document-9_entity-source-8_9" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-raw_document-9_entity-source-8_9" data-points="W3sieCI6MTA2OS42MzI1ODAyMzY0ODY1LCJ5IjoyNzd9LHsieCI6MTAxNS4wNTA3ODEyNSwieSI6MzI3LjV9LHsieCI6MTAxNS4wNTA3ODEyNSwieSI6Mzc4fV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M774.887,240.807L899.29,255.256C1023.694,269.705,1272.501,298.602,1387.808,321.468C1503.115,344.333,1484.921,361.167,1475.824,369.583L1466.727,378" id="d5m0-id_entity-cohort-1_entity-connection-10_10" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-connection-10_10" data-points="W3sieCI6Nzc0Ljg4NjcxODc1LCJ5IjoyNDAuODA3MjIzNzE1NDQ2MDR9LHsieCI6MTUyMS4zMDg1OTM3NSwieSI6MzI3LjV9LHsieCI6MTQ2Ni43MjY3OTQ3NjM1MTM1LCJ5IjozNzh9XQ==" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M774.887,241.691L881.753,255.993C988.618,270.294,1202.35,298.897,1309.694,321.615C1417.037,344.333,1417.993,361.167,1418.471,369.583L1418.948,378" id="d5m0-id_entity-cohort-1_entity-connection-10_11" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-cohort-1_entity-connection-10_11" data-points="W3sieCI6Nzc0Ljg4NjcxODc1LCJ5IjoyNDEuNjkxMzA2OTUyNDAzNTV9LHsieCI6MTQxNi4wODIwMzEyNSwieSI6MzI3LjV9LHsieCI6MTQxOC45NDgyNDc0NjYyMTYxLCJ5IjozNzh9XQ==" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M1375.937,277L1366.84,285.417C1357.743,293.833,1339.549,310.667,1339.549,327.5C1339.549,344.333,1357.743,361.167,1366.84,369.583L1375.937,378" id="d5m0-id_entity-connection_category-11_entity-connection-10_12" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-connection_category-11_entity-connection-10_12" data-points="W3sieCI6MTM3NS45MzcyNjc3MzY0ODY1LCJ5IjoyNzd9LHsieCI6MTMyMS4zNTU0Njg3NSwieSI6MzI3LjV9LHsieCI6MTM3NS45MzcyNjc3MzY0ODY1LCJ5IjozNzh9XQ==" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M1421.332,462L1421.332,470.417C1421.332,478.833,1421.332,495.667,1387.543,514.865C1353.754,534.063,1286.176,555.626,1252.387,566.408L1218.598,577.19" id="d5m0-id_entity-connection-10_entity-connection_source-12_13" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-connection-10_entity-connection_source-12_13" data-points="W3sieCI6MTQyMS4zMzIwMzEyNSwieSI6NDYyfSx7IngiOjE0MjEuMzMyMDMxMjUsInkiOjUxMi41fSx7IngiOjEyMTguNTk3NjU2MjUsInkiOjU3Ny4xODk2NzI4MjkxOTIxfV0=" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path><path d="M1015.051,462L1015.051,470.417C1015.051,478.833,1015.051,495.667,1025.641,512.5C1036.232,529.333,1057.413,546.167,1068.003,554.583L1078.594,563" id="d5m0-id_entity-source-8_entity-connection_source-12_14" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-source-8_entity-connection_source-12_14" data-points="W3sieCI6MTAxNS4wNTA3ODEyNSwieSI6NDYyfSx7IngiOjEwMTUuMDUwNzgxMjUsInkiOjUxMi41fSx7IngiOjEwNzguNTkzNzcxMTE0ODY1LCJ5Ijo1NjN9XQ==" data-look="classic" marker-start="url(#d5m0_er-onlyOneStart)" marker-end="url(#d5m0_er-zeroOrMoreEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(724.88671875, 142.5)"><g class="label" data-id="id_entity-category-0_entity-cohort-1_0" transform="translate(-36.1953125, -10.5)"><foreignObject width="72.390625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>category_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(394.95024, 292.92694)"><g class="label" data-id="id_entity-cohort-1_entity-cohort_entity-2_1" transform="translate(-12.84375, -10.5)"><foreignObject width="25.6875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>who</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="id_entity-entity-3_entity-cohort_entity-2_2" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(533.44177, 303.60497)"><g class="label" data-id="id_entity-cohort-1_entity-cohort_location-4_3" transform="translate(-19.0703125, -10.5)"><foreignObject width="38.140625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>where</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="id_entity-location-5_entity-cohort_location-4_4" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(583.07421875, 420)"><g class="label" data-id="id_entity-cohort-1_entity-cohort_decade-6_5" transform="translate(-39.296875, -10.5)"><foreignObject width="78.59375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>time buckets</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(354.484375, 512.5)"><g class="label" data-id="id_entity-cohort_location-4_entity-cohort_decade-6_6" transform="translate(-28.796875, -10.5)"><foreignObject width="57.59375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>per place</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(804.80078125, 420)"><g class="label" data-id="id_entity-cohort-1_entity-cohort_source-7_7" transform="translate(-28.0234375, -10.5)"><foreignObject width="56.046875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>evidence</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="id_entity-source-8_entity-cohort_source-7_8" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1015.05078125, 327.5)"><g class="label" data-id="id_entity-raw_document-9_entity-source-8_9" transform="translate(-55.2578125, -10.5)"><foreignObject width="110.515625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>raw_document_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1185.02944, 288.44303)"><g class="label" data-id="id_entity-cohort-1_entity-connection-10_10" transform="translate(-46.6953125, -10.5)"><foreignObject width="93.390625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>from_cohort_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1120.55154, 287.9503)"><g class="label" data-id="id_entity-cohort-1_entity-connection-10_11" transform="translate(-38.53125, -10.5)"><foreignObject width="77.0625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>to_cohort_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1321.35546875, 327.5)"><g class="label" data-id="id_entity-connection_category-11_entity-connection-10_12" transform="translate(-36.1953125, -10.5)"><foreignObject width="72.390625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>category_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1421.33203125, 512.5)"><g class="label" data-id="id_entity-connection-10_entity-connection_source-12_13" transform="translate(-28.0234375, -10.5)"><foreignObject width="56.046875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>evidence</p></span></div></foreignObject></g></g><g class="edgeLabel"><g class="label" data-id="id_entity-source-8_entity-connection_source-12_14" transform="translate(0, 0)"><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default " id="d5m0-entity-category-0" data-look="classic" transform="translate(724.88671875, 50)"><rect class="basic label-container" style="" x="-50.6875" y="-42" width="101.375" height="84"></rect><g class="label" style="" transform="translate(-30.6875, -12)"><rect></rect><foreignObject width="61.375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>category</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-cohort-1" data-look="classic" transform="translate(724.88671875, 235)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-22.234375, -12)"><rect></rect><foreignObject width="44.46875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>cohort</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-cohort_entity-2" data-look="classic" transform="translate(74.421875, 420)"><rect class="basic label-container" style="" x="-65.8046875" y="-42" width="131.609375" height="84"></rect><g class="label" style="" transform="translate(-45.8046875, -12)"><rect></rect><foreignObject width="91.609375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>cohort_entity</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-entity-3" data-look="classic" transform="translate(58, 235)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-19.125, -12)"><rect></rect><foreignObject width="38.25" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>entity</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-cohort_location-4" data-look="classic" transform="translate(354.484375, 420)"><rect class="basic label-container" style="" x="-74.2578125" y="-42" width="148.515625" height="84"></rect><g class="label" style="" transform="translate(-54.2578125, -12)"><rect></rect><foreignObject width="108.515625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>cohort_location</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-location-5" data-look="classic" transform="translate(298, 235)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-27.578125, -12)"><rect></rect><foreignObject width="55.15625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>location</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-cohort_decade-6" data-look="classic" transform="translate(451.26171875, 605)"><rect class="basic label-container" style="" x="-72.9296875" y="-42" width="145.859375" height="84"></rect><g class="label" style="" transform="translate(-52.9296875, -12)"><rect></rect><foreignObject width="105.859375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>cohort_decade</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-cohort_source-7" data-look="classic" transform="translate(734.88671875, 605)"><rect class="basic label-container" style="" x="-70.6953125" y="-42" width="141.390625" height="84"></rect><g class="label" style="" transform="translate(-50.6953125, -12)"><rect></rect><foreignObject width="101.390625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>cohort_source</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-source-8" data-look="classic" transform="translate(1015.05078125, 420)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-24.015625, -12)"><rect></rect><foreignObject width="48.03125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>source</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-raw_document-9" data-look="classic" transform="translate(1115.02734375, 235)"><rect class="basic label-container" style="" x="-72.4765625" y="-42" width="144.953125" height="84"></rect><g class="label" style="" transform="translate(-52.4765625, -12)"><rect></rect><foreignObject width="104.953125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>raw_document</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-connection-10" data-look="classic" transform="translate(1421.33203125, 420)"><rect class="basic label-container" style="" x="-58.6953125" y="-42" width="117.390625" height="84"></rect><g class="label" style="" transform="translate(-38.6953125, -12)"><rect></rect><foreignObject width="77.390625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>connection</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-connection_category-11" data-look="classic" transform="translate(1421.33203125, 235)"><rect class="basic label-container" style="" x="-93.828125" y="-42" width="187.65625" height="84"></rect><g class="label" style="" transform="translate(-73.828125, -12)"><rect></rect><foreignObject width="147.65625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>connection_category</p></span></div></foreignObject></g></g><g class="node default " id="d5m0-entity-connection_source-12" data-look="classic" transform="translate(1131.44140625, 605)"><rect class="basic label-container" style="" x="-87.15625" y="-42" width="174.3125" height="84"></rect><g class="label" style="" transform="translate(-67.15625, -12)"><rect></rect><foreignObject width="134.3125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>connection_source</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="d5m0-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="d5m0-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg></figure>
+<h3 id="dictionaries-entities-and-locations">Dictionaries: entities and locations</h3>
+<figure class="diagram"><svg id="d5m1" width="100%" xmlns="http://www.w3.org/2000/svg" class="erDiagram" style="max-width: 1432.6890869140625px;" viewBox="0 0 1432.6890869140625 470" role="graphics-document document" aria-roledescription="er"><style>#d5m1{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d5m1 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d5m1 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d5m1 .error-icon{fill:#552222;}#d5m1 .error-text{fill:#552222;stroke:#552222;}#d5m1 .edge-thickness-normal{stroke-width:1px;}#d5m1 .edge-thickness-thick{stroke-width:3.5px;}#d5m1 .edge-pattern-solid{stroke-dasharray:0;}#d5m1 .edge-thickness-invisible{stroke-width:0;fill:none;}#d5m1 .edge-pattern-dashed{stroke-dasharray:3;}#d5m1 .edge-pattern-dotted{stroke-dasharray:2;}#d5m1 .marker{fill:#333333;stroke:#333333;}#d5m1 .marker.cross{stroke:#333333;}#d5m1 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d5m1 p{margin:0;}#d5m1 .entityBox{fill:#ECECFF;stroke:#9370DB;}#d5m1 .relationshipLabelBox{fill:hsl(80, 100%, 96.2745098039%);opacity:0.7;background-color:hsl(80, 100%, 96.2745098039%);}#d5m1 .relationshipLabelBox rect{opacity:0.5;}#d5m1 .labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m1 .edgeLabel{background-color:rgba(232,232,232, 0.8);}#d5m1 .edgeLabel .label rect{fill:rgba(232,232,232, 0.8);}#d5m1 .edgeLabel .label text{fill:#333;}#d5m1 .edgeLabel .label{fill:#9370DB;font-size:14px;}#d5m1 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#333;}#d5m1 .edge-pattern-dashed{stroke-dasharray:8,8;}#d5m1 .node rect,#d5m1 .node circle,#d5m1 .node ellipse,#d5m1 .node polygon{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#d5m1 .relationshipLine{stroke:#333333;stroke-width:1px;fill:none;}#d5m1 .marker{fill:none!important;stroke:#333333!important;stroke-width:1;}#d5m1 [data-look=neo].labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m1 .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d5m1 .cluster text{fill:#333;}#d5m1 .cluster-label text{fill:#333;}#d5m1 .node .neo-node{stroke:#9370DB;}#d5m1 [data-look="neo"].node rect,#d5m1 [data-look="neo"].cluster rect,#d5m1 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m1 [data-look="neo"].swimlane.cluster rect{filter:none;}#d5m1 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d5m1 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m1 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d5m1 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m1 [data-look="neo"].node circle .state-start{fill:#000000;}#d5m1 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m1 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m1 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><defs><marker id="d5m1_er-onlyOneStart" class="marker onlyOne er" refX="0" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M9,0 L9,18 M15,0 L15,18"></path></marker></defs><defs><marker id="d5m1_er-onlyOneEnd" class="marker onlyOne er" refX="18" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M3,0 L3,18 M9,0 L9,18"></path></marker></defs><defs><marker id="d5m1_er-zeroOrOneStart" class="marker zeroOrOne er" refX="0" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="21" cy="9" r="6"></circle><path d="M9,0 L9,18"></path></marker></defs><defs><marker id="d5m1_er-zeroOrOneEnd" class="marker zeroOrOne er" refX="30" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="9" cy="9" r="6"></circle><path d="M21,0 L21,18"></path></marker></defs><defs><marker id="d5m1_er-oneOrMoreStart" class="marker oneOrMore er" refX="18" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M0,18 Q 18,0 36,18 Q 18,36 0,18 M42,9 L42,27"></path></marker></defs><defs><marker id="d5m1_er-oneOrMoreEnd" class="marker oneOrMore er" refX="27" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M3,9 L3,27 M9,18 Q27,0 45,18 Q27,36 9,18"></path></marker></defs><defs><marker id="d5m1_er-zeroOrMoreStart" class="marker zeroOrMore er" refX="18" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="48" cy="18" r="6"></circle><path d="M0,18 Q18,0 36,18 Q18,36 0,18"></path></marker></defs><defs><marker id="d5m1_er-zeroOrMoreEnd" class="marker zeroOrMore er" refX="39" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="9" cy="18" r="6"></circle><path d="M21,18 Q39,0 57,18 Q39,36 21,18"></path></marker></defs><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M394.23,247.411L340.456,260.759C286.682,274.108,179.134,300.804,125.36,322.569C71.586,344.333,71.586,361.167,71.586,369.583L71.586,378" id="d5m1-id_entity-entity-0_entity-entity_name-1_0" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-0_entity-entity_name-1_0" data-points="W3sieCI6Mzk0LjIzMDQ2ODc1LCJ5IjoyNDcuNDExMjkxNzU5Njk4OTR9LHsieCI6NzEuNTg1OTM3NSwieSI6MzI3LjV9LHsieCI6NzEuNTg1OTM3NSwieSI6Mzc4fV0=" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M396.947,277L387.471,285.417C377.996,293.833,359.045,310.667,349.569,327.5C340.094,344.333,340.094,361.167,340.094,369.583L340.094,378" id="d5m1-id_entity-entity-0_entity-entity_ext_id-2_1" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-0_entity-entity_ext_id-2_1" data-points="W3sieCI6Mzk2Ljk0Njc2OTQyNTY3NTY1LCJ5IjoyNzd9LHsieCI6MzQwLjA5Mzc1LCJ5IjozMjcuNX0seyJ4IjozNDAuMDkzNzUsInkiOjM3OH1d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M459.759,277L462.871,285.417C465.982,293.833,472.206,310.667,487.729,327.5C503.252,344.333,528.074,361.167,540.485,369.583L552.896,378" id="d5m1-id_entity-entity-0_entity-entity_relation-3_2" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-0_entity-entity_relation-3_2" data-points="W3sieCI6NDU5Ljc1ODc2MjY2ODkxODksInkiOjI3N30seyJ4Ijo0NzguNDI5Njg3NSwieSI6MzI3LjV9LHsieCI6NTUyLjg5NTg2MTQ4NjQ4NjUsInkiOjM3OH1d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M494.23,269.522L508.226,279.185C522.221,288.848,550.212,308.174,567.54,326.254C584.868,344.333,591.533,361.167,594.866,369.583L598.198,378" id="d5m1-id_entity-entity-0_entity-entity_relation-3_3" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-0_entity-entity_relation-3_3" data-points="W3sieCI6NDk0LjIzMDQ2ODc1LCJ5IjoyNjkuNTIxOTY5ODUxNTkwNTR9LHsieCI6NTc4LjIwMzEyNSwieSI6MzI3LjV9LHsieCI6NTk4LjE5ODM5NTI3MDI3MDIsInkiOjM3OH1d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M828.574,277L828.574,285.417C828.574,293.833,828.574,310.667,804.585,329.465C780.596,348.263,732.618,369.025,708.63,379.407L684.641,389.788" id="d5m1-id_entity-source-4_entity-entity_relation-3_4" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-source-4_entity-entity_relation-3_4" data-points="W3sieCI6ODI4LjU3NDIxODc1LCJ5IjoyNzd9LHsieCI6ODI4LjU3NDIxODc1LCJ5IjozMjcuNX0seyJ4Ijo2ODQuNjQwNjI1LCJ5IjozODkuNzg4MTkwNTczNjU4MTR9XQ==" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M1181.357,55.876L1058.503,70.313C935.648,84.751,689.939,113.625,567.085,136.479C444.23,159.333,444.23,176.167,444.23,184.583L444.23,193" id="d5m1-id_entity-location-5_entity-entity-0_5" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-location-5_entity-entity-0_5" data-points="W3sieCI6MTE4MS4zNTcwMzEyNTAzNzI1LCJ5Ijo1NS44NzU4MDIyMTU3MzA0NzR9LHsieCI6NDQ0LjIzMDQ2ODc1LCJ5IjoxNDIuNX0seyJ4Ijo0NDQuMjMwNDY4NzUsInkiOjE5M31d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M1181.357,82.861L1166.233,92.801C1151.109,102.741,1120.861,122.62,1105.737,140.977C1090.613,159.333,1090.613,176.167,1090.613,184.583L1090.613,193" id="d5m1-id_entity-location-5_entity-location_name-6_6" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-location-5_entity-location_name-6_6" data-points="W3sieCI6MTE4MS4zNTcwMzEyNTAzNzI1LCJ5Ijo4Mi44NjExMzk0ODIxMjgwNH0seyJ4IjoxMDkwLjYxMzI4MTI1LCJ5IjoxNDIuNX0seyJ4IjoxMDkwLjYxMzI4MTI1LCJ5IjoxOTN9XQ==" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M1246.737,92L1249.82,100.417C1252.902,108.833,1259.066,125.667,1262.148,149.5C1265.23,173.333,1265.23,204.167,1265.23,235C1265.23,265.833,1265.23,296.667,1235.698,322.871C1206.165,349.075,1147.1,370.65,1117.568,381.437L1088.035,392.225" id="d5m1-id_entity-location-5_entity-location_control-7_7" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-location-5_entity-location_control-7_7" data-points="W3sieCI6MTI0Ni43Mzc0MDI4NzE4MjUsInkiOjkyfSx7IngiOjEyNjUuMjMwNDY4NzUsInkiOjE0Mi41fSx7IngiOjEyNjUuMjMwNDY4NzUsInkiOjIzNX0seyJ4IjoxMjY1LjIzMDQ2ODc1LCJ5IjozMjcuNX0seyJ4IjoxMDg4LjAzNTE1NjI1LCJ5IjozOTIuMjI0ODg3Mzk0MzM1OH1d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M494.23,249.704L538.319,262.67C582.408,275.636,670.585,301.568,744.206,325.322C817.827,349.075,876.892,370.65,906.424,381.437L935.957,392.225" id="d5m1-id_entity-entity-0_entity-location_control-7_8" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-entity-0_entity-location_control-7_8" data-points="W3sieCI6NDk0LjIzMDQ2ODc1LCJ5IjoyNDkuNzA0NDIxMjYxNzk4M30seyJ4Ijo3NTguNzYxNzE4NzUsInkiOjMyNy41fSx7IngiOjkzNS45NTcwMzEyNSwieSI6MzkyLjIyNDg4NzM5NDMzNTh9XQ==" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path><path d="M1215.991,92L1213.686,98.3C1211.381,104.6,1206.772,117.2,1214.198,123.5C1221.625,129.8,1241.089,129.8,1248.516,123.5C1255.943,117.2,1251.333,104.6,1249.028,98.3L1246.723,92" id="d5m1-id_entity-location-5_entity-location-5_9" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-location-5_entity-location-5_9" data-points="W3sieCI6MTIxNS45OTEwNzczMDMwMDQyLCJ5Ijo5Mn0seyJ4IjoxMjAyLjE2MTcxODc1MDM3MjUsInkiOjEyOS44fSx7IngiOjEyNjAuNTUyMzQzNzUwMzcyNSwieSI6MTI5Ljh9LHsieCI6MTI0Ni43MjI5ODUxOTc3NDA5LCJ5Ijo5Mn1d" data-look="classic" marker-start="url(#d5m1_er-onlyOneStart)" marker-end="url(#d5m1_er-zeroOrMoreEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(71.5859375, 327.5)"><g class="label" data-id="id_entity-entity-0_entity-entity_name-1_0" transform="translate(-21.796875, -10.5)"><foreignObject width="43.59375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>aliases</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(340.09375, 327.5)"><g class="label" data-id="id_entity-entity-0_entity-entity_ext_id-2_1" transform="translate(-37.7421875, -10.5)"><foreignObject width="75.484375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>authority ids</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(478.4296875, 327.5)"><g class="label" data-id="id_entity-entity-0_entity-entity_relation-3_2" transform="translate(-43.96875, -10.5)"><foreignObject width="87.9375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>from_entity_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(558.56478, 313.94091)"><g class="label" data-id="id_entity-entity-0_entity-entity_relation-3_3" transform="translate(-35.8046875, -10.5)"><foreignObject width="71.609375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>to_entity_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(828.57421875, 327.5)"><g class="label" data-id="id_entity-source-4_entity-entity_relation-3_4" transform="translate(-30.3515625, -10.5)"><foreignObject width="60.703125" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>source_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(444.23046875, 142.5)"><g class="label" data-id="id_entity-location-5_entity-entity-0_5" transform="translate(-54.875, -10.5)"><foreignObject width="109.75" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>home_location_id</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1090.61328125, 142.5)"><g class="label" data-id="id_entity-location-5_entity-location_name-6_6" transform="translate(-21.796875, -10.5)"><foreignObject width="43.59375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>aliases</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1265.23046875, 235)"><g class="label" data-id="id_entity-location-5_entity-location_control-7_7" transform="translate(-22.578125, -10.5)"><foreignObject width="45.15625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>held by</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(716.98727, 315.21462)"><g class="label" data-id="id_entity-entity-0_entity-location_control-7_8" transform="translate(-19.4609375, -10.5)"><foreignObject width="38.921875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>holder</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(1231.3570312503725, 144.3)"><g class="label" data-id="id_entity-location-5_entity-location-5_9" transform="translate(-29.1953125, -10.5)"><foreignObject width="58.390625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>parent_id</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default " id="d5m1-entity-entity-0" data-look="classic" transform="translate(444.23046875, 235)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-19.125, -12)"><rect></rect><foreignObject width="38.25" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>entity</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-entity_name-1" data-look="classic" transform="translate(71.5859375, 420)"><rect class="basic label-container" style="" x="-63.5859375" y="-42" width="127.171875" height="84"></rect><g class="label" style="" transform="translate(-43.5859375, -12)"><rect></rect><foreignObject width="87.171875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>entity_name</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-entity_ext_id-2" data-look="classic" transform="translate(340.09375, 420)"><rect class="basic label-container" style="" x="-64.921875" y="-42" width="129.84375" height="84"></rect><g class="label" style="" transform="translate(-44.921875, -12)"><rect></rect><foreignObject width="89.84375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>entity_ext_id</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-entity_relation-3" data-look="classic" transform="translate(614.828125, 420)"><rect class="basic label-container" style="" x="-69.8125" y="-42" width="139.625" height="84"></rect><g class="label" style="" transform="translate(-49.8125, -12)"><rect></rect><foreignObject width="99.625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>entity_relation</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-source-4" data-look="classic" transform="translate(828.57421875, 235)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-24.015625, -12)"><rect></rect><foreignObject width="48.03125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>source</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-location-5" data-look="classic" transform="translate(1231.3570312503725, 50)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-27.578125, -12)"><rect></rect><foreignObject width="55.15625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>location</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-location_name-6" data-look="classic" transform="translate(1090.61328125, 235)"><rect class="basic label-container" style="" x="-72.0390625" y="-42" width="144.078125" height="84"></rect><g class="label" style="" transform="translate(-52.0390625, -12)"><rect></rect><foreignObject width="104.078125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>location_name</p></span></div></foreignObject></g></g><g class="node default " id="d5m1-entity-location_control-7" data-look="classic" transform="translate(1011.99609375, 420)"><rect class="basic label-container" style="" x="-76.0390625" y="-42" width="152.078125" height="84"></rect><g class="label" style="" transform="translate(-56.0390625, -12)"><rect></rect><foreignObject width="112.078125" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>location_control</p></span></div></foreignObject></g></g><g class="label edgeLabel" id="entity-location-5---entity-location-5---1" transform="translate(1367.858593750745, 235)"><rect width="0.1" height="0.1"></rect><g class="label" style="" transform="translate(0, 0)"><rect></rect><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel "></span></div></foreignObject></g></g><g class="label edgeLabel" id="entity-location-5---entity-location-5---2" transform="translate(1424.589062500745, 420)"><rect width="0.1" height="0.1"></rect><g class="label" style="" transform="translate(0, 0)"><rect></rect><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel "></span></div></foreignObject></g></g></g></g></g><defs><filter id="d5m1-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="d5m1-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg></figure>
+<h3 id="jobs-reserved-for-agents">Jobs (reserved for agents)</h3>
+<figure class="diagram"><svg id="d5m2" width="100%" xmlns="http://www.w3.org/2000/svg" class="erDiagram" style="max-width: 554.9406127929688px;" viewBox="0 0 554.9406127929688 386.1499938964844" role="graphics-document document" aria-roledescription="er"><style>#d5m2{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d5m2 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d5m2 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d5m2 .error-icon{fill:#552222;}#d5m2 .error-text{fill:#552222;stroke:#552222;}#d5m2 .edge-thickness-normal{stroke-width:1px;}#d5m2 .edge-thickness-thick{stroke-width:3.5px;}#d5m2 .edge-pattern-solid{stroke-dasharray:0;}#d5m2 .edge-thickness-invisible{stroke-width:0;fill:none;}#d5m2 .edge-pattern-dashed{stroke-dasharray:3;}#d5m2 .edge-pattern-dotted{stroke-dasharray:2;}#d5m2 .marker{fill:#333333;stroke:#333333;}#d5m2 .marker.cross{stroke:#333333;}#d5m2 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d5m2 p{margin:0;}#d5m2 .entityBox{fill:#ECECFF;stroke:#9370DB;}#d5m2 .relationshipLabelBox{fill:hsl(80, 100%, 96.2745098039%);opacity:0.7;background-color:hsl(80, 100%, 96.2745098039%);}#d5m2 .relationshipLabelBox rect{opacity:0.5;}#d5m2 .labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m2 .edgeLabel{background-color:rgba(232,232,232, 0.8);}#d5m2 .edgeLabel .label rect{fill:rgba(232,232,232, 0.8);}#d5m2 .edgeLabel .label text{fill:#333;}#d5m2 .edgeLabel .label{fill:#9370DB;font-size:14px;}#d5m2 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#333;}#d5m2 .edge-pattern-dashed{stroke-dasharray:8,8;}#d5m2 .node rect,#d5m2 .node circle,#d5m2 .node ellipse,#d5m2 .node polygon{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#d5m2 .relationshipLine{stroke:#333333;stroke-width:1px;fill:none;}#d5m2 .marker{fill:none!important;stroke:#333333!important;stroke-width:1;}#d5m2 [data-look=neo].labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m2 .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d5m2 .cluster text{fill:#333;}#d5m2 .cluster-label text{fill:#333;}#d5m2 .node .neo-node{stroke:#9370DB;}#d5m2 [data-look="neo"].node rect,#d5m2 [data-look="neo"].cluster rect,#d5m2 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m2 [data-look="neo"].swimlane.cluster rect{filter:none;}#d5m2 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d5m2 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m2 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d5m2 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m2 [data-look="neo"].node circle .state-start{fill:#000000;}#d5m2 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m2 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m2 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><defs><marker id="d5m2_er-onlyOneStart" class="marker onlyOne er" refX="0" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M9,0 L9,18 M15,0 L15,18"></path></marker></defs><defs><marker id="d5m2_er-onlyOneEnd" class="marker onlyOne er" refX="18" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M3,0 L3,18 M9,0 L9,18"></path></marker></defs><defs><marker id="d5m2_er-zeroOrOneStart" class="marker zeroOrOne er" refX="0" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="21" cy="9" r="6"></circle><path d="M9,0 L9,18"></path></marker></defs><defs><marker id="d5m2_er-zeroOrOneEnd" class="marker zeroOrOne er" refX="30" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="9" cy="9" r="6"></circle><path d="M21,0 L21,18"></path></marker></defs><defs><marker id="d5m2_er-oneOrMoreStart" class="marker oneOrMore er" refX="18" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M0,18 Q 18,0 36,18 Q 18,36 0,18 M42,9 L42,27"></path></marker></defs><defs><marker id="d5m2_er-oneOrMoreEnd" class="marker oneOrMore er" refX="27" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M3,9 L3,27 M9,18 Q27,0 45,18 Q27,36 9,18"></path></marker></defs><defs><marker id="d5m2_er-zeroOrMoreStart" class="marker zeroOrMore er" refX="18" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="48" cy="18" r="6"></circle><path d="M0,18 Q18,0 36,18 Q18,36 0,18"></path></marker></defs><defs><marker id="d5m2_er-zeroOrMoreEnd" class="marker zeroOrMore er" refX="39" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="9" cy="18" r="6"></circle><path d="M21,18 Q39,0 57,18 Q39,36 21,18"></path></marker></defs><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M359.447,63.338L309.988,76.532C260.53,89.725,161.613,116.113,112.154,137.723C62.695,159.333,62.695,176.167,62.695,184.583L62.695,193" id="d5m2-id_entity-job-0_entity-job_event-1_0" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-job-0_entity-job_event-1_0" data-points="W3sieCI6MzU5LjQ0Njg3NTAwMDM3MjUzLCJ5Ijo2My4zMzgwNzk3NjcxMTAwMX0seyJ4Ijo2Mi42OTUzMTI1LCJ5IjoxNDIuNX0seyJ4Ijo2Mi42OTUzMTI1LCJ5IjoxOTN9XQ==" data-look="classic" marker-start="url(#d5m2_er-onlyOneStart)" marker-end="url(#d5m2_er-zeroOrMoreEnd)"></path><path d="M365.236,92L356.377,100.417C347.517,108.833,329.797,125.667,320.938,142.5C312.078,159.333,312.078,176.167,312.078,184.583L312.078,193" id="d5m2-id_entity-job-0_entity-job_result-2_1" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-job-0_entity-job_result-2_1" data-points="W3sieCI6MzY1LjIzNjE5OTMyNDUyNzcsInkiOjkyfSx7IngiOjMxMi4wNzgxMjUsInkiOjE0Mi41fSx7IngiOjMxMi4wNzgxMjUsInkiOjE5M31d" data-look="classic" marker-start="url(#d5m2_er-onlyOneStart)" marker-end="url(#d5m2_er-zeroOrMoreEnd)"></path><path d="M388.394,92L385.236,98.3C382.078,104.6,375.763,117.2,385.938,123.5C396.114,129.8,422.78,129.8,432.956,123.5C443.131,117.2,436.815,104.6,433.657,98.3L430.5,92" id="d5m2-id_entity-job-0_entity-job-0_2" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-job-0_entity-job-0_2" data-points="W3sieCI6Mzg4LjM5NDI0MzQyMTQyNTIsInkiOjkyfSx7IngiOjM2OS40NDY4NzUwMDAzNzI1MywieSI6MTI5Ljh9LHsieCI6NDQ5LjQ0Njg3NTAwMDM3MjUzLCJ5IjoxMjkuOH0seyJ4Ijo0MzAuNDk5NTA2NTc5MzE5ODcsInkiOjkyfV0=" data-look="classic" marker-start="url(#d5m2_er-onlyOneStart)" marker-end="url(#d5m2_er-zeroOrMoreEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(62.6953125, 142.5)"><g class="label" data-id="id_entity-job-0_entity-job_event-1_0" transform="translate(-9.34375, -10.5)"><foreignObject width="18.6875" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>log</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(312.078125, 142.5)"><g class="label" data-id="id_entity-job-0_entity-job_result-2_1" transform="translate(-29.1953125, -10.5)"><foreignObject width="58.390625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>produced</p></span></div></foreignObject></g></g><g class="edgeLabel" transform="translate(409.44687500037253, 144.3)"><g class="label" data-id="id_entity-job-0_entity-job-0_2" transform="translate(-42.4296875, -10.5)"><foreignObject width="84.859375" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>parent_job_id</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default " id="d5m2-entity-job-0" data-look="classic" transform="translate(409.44687500037253, 50)"><rect class="basic label-container" style="" x="-50" y="-42" width="100" height="84"></rect><g class="label" style="" transform="translate(-10.6796875, -12)"><rect></rect><foreignObject width="21.359375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 100px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>job</p></span></div></foreignObject></g></g><g class="node default " id="d5m2-entity-job_event-1" data-look="classic" transform="translate(62.6953125, 235)"><rect class="basic label-container" style="" x="-54.6953125" y="-42" width="109.390625" height="84"></rect><g class="label" style="" transform="translate(-34.6953125, -12)"><rect></rect><foreignObject width="69.390625" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>job_event</p></span></div></foreignObject></g></g><g class="node default " id="d5m2-entity-job_result-2" data-look="classic" transform="translate(312.078125, 235)"><rect class="basic label-container" style="" x="-54.6875" y="-42" width="109.375" height="84"></rect><g class="label" style="" transform="translate(-34.6875, -12)"><rect></rect><foreignObject width="69.375" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>job_result</p></span></div></foreignObject></g></g><g class="label edgeLabel" id="entity-job-0---entity-job-0---1" transform="translate(506.81562500074506, 235)"><rect width="0.1" height="0.1"></rect><g class="label" style="" transform="translate(0, 0)"><rect></rect><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel "></span></div></foreignObject></g></g><g class="label edgeLabel" id="entity-job-0---entity-job-0---2" transform="translate(546.8406250011176, 378.05000000074506)"><rect width="0.1" height="0.1"></rect><g class="label" style="" transform="translate(0, 0)"><rect></rect><foreignObject width="0" height="0"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 10px; text-align: center;"><span class="nodeLabel "></span></div></foreignObject></g></g></g></g></g><defs><filter id="d5m2-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="d5m2-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg></figure>
+<p>Self-references: <code>category</code> has <code>parent_id</code> and <code>merged_into_id</code>; <code>entity</code> and <code>location</code> have <code>merged_into_id</code>;
+<code>connection_category</code> has <code>merged_into_id</code>.</p>
+<p>Tables without foreign keys (<code>outbox</code>, <code>processed_message</code>, <code>authority_lookup</code>, <code>agent_status</code>, <code>setting</code>, <code>saved_view</code>)
+are described below.</p>
+<h2 id="enumerated-types">Enumerated types</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>entity_kind</code></td>
+<td><code>person country empire dynasty organisation people religion work other</code></td>
+</tr>
+<tr>
+<td><code>location_kind</code></td>
+<td><code>city site region country_area sea river mountain island route other</code></td>
+</tr>
+<tr>
+<td><code>cohort_status</code></td>
+<td><code>draft published rejected needs_review</code> (also used by <code>connection.status</code>)</td>
+</tr>
+<tr>
+<td><code>dict_status</code></td>
+<td><code>verified auto disputed</code></td>
+</tr>
+<tr>
+<td><code>precision_t</code></td>
+<td><code>day month year decade century millennium approximate</code></td>
+</tr>
+<tr>
+<td><code>connection_direction</code></td>
+<td><code>forward both</code></td>
+</tr>
+</tbody>
+</table>
+<h2 id="tables">Tables</h2>
+<h3 id="categories">Categories</h3>
+<p><strong><code>category</code></strong> - editable list (replaces a fixed enum, D12).</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>serial PK</td>
+<td></td>
+</tr>
+<tr>
+<td><code>slug</code></td>
+<td>text unique</td>
+<td>Stable; used in URLs and by the extractor</td>
+</tr>
+<tr>
+<td><code>name</code>, <code>description</code></td>
+<td>text</td>
+<td><code>description</code> is shown to the extractor in its prompt</td>
+</tr>
+<tr>
+<td><code>colour</code></td>
+<td>text</td>
+<td><code>#rrggbb</code>, default <code>#888888</code></td>
+</tr>
+<tr>
+<td><code>glyph</code></td>
+<td>text</td>
+<td>Default <code>circle</code></td>
+</tr>
+<tr>
+<td><code>sort_order</code></td>
+<td>int</td>
+<td></td>
+</tr>
+<tr>
+<td><code>parent_id</code></td>
+<td>int FK</td>
+<td>Optional, one level</td>
+</tr>
+<tr>
+<td><code>is_active</code></td>
+<td>bool</td>
+<td>False = archived</td>
+</tr>
+<tr>
+<td><code>merged_into_id</code></td>
+<td>int FK</td>
+<td>Redirect of an old slug after a merge</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>timestamptz</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Seeded with 12 rows (politics, war, science, technology, art, religion, economy, exploration, migration, disaster,
+society, other). <code>other</code> (sort 99) is the fallback.</p>
+<p><strong><code>connection_category</code></strong> - same idea for connections: <code>slug</code>, <code>name</code>, <code>description</code>, <code>is_directed</code>, <code>colour</code>,
+<code>sort_order</code>, <code>is_active</code>, <code>merged_into_id</code>. Not seeded by the migration; the mock data adds <code>cause</code>, <code>consequence</code>,
+<code>influence</code>, <code>parallel</code>, <code>continuation</code>.</p>
+<h3 id="dictionaries">Dictionaries</h3>
+<p><strong><code>entity</code></strong> - the <em>who</em>. <code>id</code> bigserial, <code>kind</code> entity_kind, <code>name</code>, <code>description</code>, <code>wikidata_id</code> (unique),
+<code>wikipedia_url</code>, <code>image_url</code>, <code>start_year/month/day</code>, <code>end_year/month/day</code>, <code>home_location_id</code> FK, <code>significance</code>
+(0..100), <code>status</code> dict_status, <code>merged_into_id</code> FK, <code>created_by_job</code>, <code>created_at</code>.
+Indexes: trigram on <code>name</code>; <code>(start_year, end_year)</code> to find the state alive in a year.</p>
+<ul>
+<li><strong><code>entity_name</code></strong> - aliases with <code>lang</code>, <code>valid_from_year</code>, <code>valid_to_year</code>, <code>is_primary</code>; trigram index.</li>
+<li><strong><code>entity_ext_id</code></strong> - authority ids <code>(scheme, value)</code> such as viaf or gnd, primary key <code>(scheme, value)</code>.</li>
+<li><strong><code>entity_relation</code></strong> - state lineages: <code>relation</code> in <code>successor_of part_of split_from merged_into ruler_of member_of
+  parent_of</code>, with <code>from_year</code>, <code>to_year</code>, <code>status</code>, <code>source_id</code>. Primary key <code>(from_entity_id, relation, to_entity_id)</code>.</li>
+</ul>
+<p><strong><code>location</code></strong> - the <em>where</em>. <code>id</code> bigserial, <code>kind</code> location_kind, <code>name</code>, <code>geom geometry(Geometry,4326)</code>,
+<code>geom_type</code> (<code>point line polygon</code>), <code>precision</code> (<code>exact approximate area</code>, default <code>approximate</code>), <code>parent_id</code> FK,
+<code>geonames_id</code>, <code>pleiades_id</code>, <code>wikidata_id</code> (each unique), <code>significance</code>, <code>status</code>, <code>merged_into_id</code>,
+<code>created_by_job</code>, <code>created_at</code>. Indexes: GiST on <code>geom</code>, trigram on <code>name</code>.</p>
+<ul>
+<li><strong><code>location_name</code></strong> - aliases (Byzantium / Constantinople / Istanbul) with validity years.</li>
+<li><strong><code>location_control</code></strong> - who held a place and when: <code>(location_id, entity_id, from_year)</code>, <code>to_year</code>, optional
+  <code>geom MultiPolygon</code> for a territory overlay.</li>
+</ul>
+<p><strong><code>authority_lookup</code></strong> - cache of authority lookups, primary key <code>(scheme, query)</code>, <code>result jsonb</code>, <code>fetched_at</code>.
+Not used by any Go code yet.</p>
+<h3 id="cohorts">Cohorts</h3>
+<p><strong><code>cohort</code></strong> - the central table.</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>bigserial PK</td>
+<td></td>
+</tr>
+<tr>
+<td><code>title</code>, <code>summary</code></td>
+<td>text not null</td>
+<td>No length limit</td>
+</tr>
+<tr>
+<td><code>category_id</code></td>
+<td>int FK not null</td>
+<td></td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>text[]</td>
+<td>GIN index</td>
+</tr>
+<tr>
+<td><code>year_from</code>, <code>year_to</code></td>
+<td>int not null</td>
+<td>Signed; <code>-44</code> = 44 BCE</td>
+</tr>
+<tr>
+<td><code>month_from</code>, <code>day_from</code>, <code>month_to</code>, <code>day_to</code></td>
+<td>smallint</td>
+<td>1..12 / 1..31</td>
+</tr>
+<tr>
+<td><code>calendar</code></td>
+<td>text</td>
+<td><code>gregorian</code> (default) or <code>julian</code></td>
+</tr>
+<tr>
+<td><code>calendar_inferred</code></td>
+<td>bool</td>
+<td>True when picked by the 1582 rule</td>
+</tr>
+<tr>
+<td><code>precision_from</code>, <code>precision_to</code></td>
+<td>precision_t</td>
+<td>Default <code>year</code></td>
+</tr>
+<tr>
+<td><code>display_date</code></td>
+<td>text</td>
+<td>As written: "c. 1495-1498"</td>
+</tr>
+<tr>
+<td><code>decade_from</code>, <code>decade_to</code></td>
+<td>int <strong>generated, stored</strong></td>
+<td><code>time_bucket(year_from / year_to)</code>; never typed in</td>
+</tr>
+<tr>
+<td><code>significance</code></td>
+<td>smallint</td>
+<td>0..100</td>
+</tr>
+<tr>
+<td><code>confidence</code></td>
+<td>real</td>
+<td>0..1</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>cohort_status</td>
+<td>Default <code>draft</code></td>
+</tr>
+<tr>
+<td><code>generated</code></td>
+<td>bool</td>
+<td>Proposed by an agent</td>
+</tr>
+<tr>
+<td><code>created_by_run</code></td>
+<td>bigint</td>
+<td>Reserved (extraction run)</td>
+</tr>
+<tr>
+<td><code>created_at</code></td>
+<td>timestamptz</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>Check constraints: neither year is 0; <code>year_from &lt;= year_to</code>; <code>year_from &gt;= -300000</code>; no month or day before 3000 BCE.
+Indexes: <code>(year_from, year_to)</code>, <code>category_id</code>, GIN on <code>tags</code>.</p>
+<ul>
+<li><strong><code>cohort_entity</code></strong> <code>(cohort_id, entity_id, role)</code> + <code>ordinal</code> - the <em>who</em>; PK includes the role.</li>
+<li><strong><code>cohort_location</code></strong> <code>id</code>, <code>cohort_id</code>, <code>location_id</code>, <code>role</code>, <code>ordinal</code>, optional <code>geom_override</code> (route or front line).</li>
+<li><strong><code>cohort_decade</code></strong> <code>(decade, cohort_id, cohort_location_id)</code> - which time buckets a cohort is visible in, see below.</li>
+<li><strong><code>cohort_source</code></strong> <code>(cohort_id, source_id)</code> + <code>quote</code>, <code>extraction_run_id</code>.</li>
+</ul>
+<h3 id="sources-and-connections">Sources and connections</h3>
+<ul>
+<li><strong><code>raw_document</code></strong> <code>id</code> (text, <strong>SHA-256</strong> of the cleaned text), <code>url</code>, <code>fetched_at</code>, <code>http_status</code>, <code>content_type</code>, <code>body</code>,
+  <code>content_hash</code> (unique).</li>
+<li><strong><code>source</code></strong> <code>id</code>, <code>url</code>, <code>title</code>, <code>publisher</code>, <code>license</code>, <code>retrieved_at</code>, <code>raw_document_id</code> FK. Matched by URL, not unique.</li>
+<li><strong><code>connection</code></strong> <code>id</code>, <code>from_cohort_id</code>, <code>to_cohort_id</code>, <code>direction</code>, <code>category_id</code>, <code>description</code>, <code>effect</code>,
+  <code>effect_reverse</code>, <code>status</code>, <code>confidence</code>, <code>generated</code>, <code>created_by_job</code>, <code>created_by_run</code>, <code>created_at</code>.
+  Constraints: <code>from &lt;&gt; to</code>; a two-way link has <code>from &lt; to</code> (stored once); <code>effect_reverse</code> only when <code>direction = 'both'</code>.
+  Unique <code>(from_cohort_id, to_cohort_id, category_id)</code>; indexes on from, to and category.</li>
+<li><strong><code>connection_source</code></strong> <code>(connection_id, source_id)</code> + <code>quote</code>, <code>extraction_run_id</code>.</li>
+</ul>
+<h3 id="job-projections-reserved-for-agents">Job projections (reserved for agents)</h3>
+<p>No Go code reads or writes these yet.</p>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>job</code></td>
+<td><code>id</code> (text, the envelope job id), <code>type</code>, <code>params jsonb</code>, <code>origin</code>, <code>requested_by</code>, <code>status</code> (default <code>queued</code>), <code>progress</code>, <code>last_error</code>, <code>parent_job_id</code>, timestamps, <code>last_event_offset</code></td>
+</tr>
+<tr>
+<td><code>job_event</code></td>
+<td>Log shown by a console: <code>job_id</code>, <code>message_id</code> (unique, makes the projection idempotent), <code>at</code>, <code>level</code>, <code>step</code>, <code>message</code>, <code>data jsonb</code></td>
+</tr>
+<tr>
+<td><code>job_result</code></td>
+<td>What a job produced: <code>job_id</code>, <code>kind</code> (cohort/entity/location/connection), <code>ref_id</code>, <code>action</code> (created/matched/merged/rejected), <code>note</code>, <code>decision</code></td>
+</tr>
+<tr>
+<td><code>agent_status</code></td>
+<td>Projection of <code>agent.heartbeat</code>: <code>agent_id</code>, <code>agent_type</code>, <code>last_seen</code>, <code>current_job_id</code>, <code>stats jsonb</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="messaging-bookkeeping-store-only">Messaging bookkeeping (store only)</h3>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>outbox</code></td>
+<td><code>id</code> bigserial, <code>topic</code>, <code>key</code>, <code>message_id</code> uuid unique, <code>payload jsonb</code> (a full envelope), <code>created_at</code>, <code>sent_at</code>. Partial index <code>outbox_unsent</code> on <code>id WHERE sent_at IS NULL</code></td>
+</tr>
+<tr>
+<td><code>processed_message</code></td>
+<td><code>(message_id, consumer)</code> PK, <code>processed_at</code>. The store uses consumer <code>store.commands</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="other">Other</h3>
+<ul>
+<li><strong><code>setting</code></strong> <code>key</code>, <code>value jsonb</code>, <code>updated_at</code>, <code>updated_by</code> - runtime configuration (LLM provider, model, budget); never secrets.</li>
+<li><strong><code>saved_view</code></strong> <code>slug</code>, <code>title</code>, <code>query</code>, <code>created_at</code> - saved searches. The snapshot feature was dropped from the design; the table remains.</li>
+</ul>
+<h2 id="time-buckets">Time buckets</h2>
+<p>The "decade" of a year is a bucket on a non-linear scale, so the time gauge can show 300,000 years of prehistory with
+modest storage.</p>
+<table>
+<thead>
+<tr>
+<th>Years</th>
+<th>Bucket width</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>y &gt;= -3000</code></td>
+<td>10</td>
+</tr>
+<tr>
+<td><code>-10000 &lt;= y &lt; -3000</code></td>
+<td>100</td>
+</tr>
+<tr>
+<td><code>-100000 &lt;= y &lt; -10000</code></td>
+<td>1000</td>
+</tr>
+<tr>
+<td><code>y &lt; -100000</code></td>
+<td>10000</td>
+</tr>
+</tbody>
+</table>
+<p>Examples: <code>1994 -&gt; 1990</code>, <code>-44 -&gt; -50</code>, <code>-3000 -&gt; -3000</code>, <code>-3001 -&gt; -3100</code>, <code>-10001 -&gt; -11000</code>, <code>-100001 -&gt; -110000</code>.
+Year 0 does not exist. The rule is implemented twice and must stay identical: the SQL function <code>time_bucket(int)</code> and the
+Go function <code>store.TimeBucket</code> (both tested).</p>
+<p><code>store.Buckets(from, to)</code> lists every bucket a cohort touches, so a cohort spanning 100,000 years costs about 100
+<code>cohort_decade</code> rows, not 100,000. After each cohort change the store deletes the cohort's <code>cohort_decade</code> rows and
+inserts one row per bucket <strong>and per cohort location</strong>.</p>
+<h2 id="roles-and-privileges">Roles and privileges</h2>
+<p>Created by <code>deployments/docker/db/00-roles.sh</code> (passwords from secret files) and <code>20-grants.sql</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Used by</th>
+<th>Rights</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>chronomap</code></td>
+<td>Database owner, init scripts, future <code>migrate</code></td>
+<td>Everything</td>
+</tr>
+<tr>
+<td><code>store_rw</code></td>
+<td><code>store</code></td>
+<td><code>SELECT/INSERT/UPDATE/DELETE</code> on all tables, sequence usage; no DDL</td>
+</tr>
+<tr>
+<td><code>companion_ro</code></td>
+<td>pgAdmin</td>
+<td><code>SELECT</code> only; <code>default_transaction_read_only = on</code>, <code>statement_timeout = 30s</code>, <code>idle_in_transaction_session_timeout = 60s</code>, connection limit 5</td>
+</tr>
+</tbody>
+</table>
+<p>Default privileges give tables created by later migrations the same grants. <code>PUBLIC</code> has no access to the database.</p>
+<h2 id="initialisation-and-mock-data">Initialisation and mock data</h2>
+<p>On the <strong>first start of an empty data volume</strong> the postgres image runs, in order:</p>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>00-roles.sh</code></td>
+<td>Creates <code>store_rw</code> and <code>companion_ro</code></td>
+</tr>
+<tr>
+<td><code>10-schema.sql</code></td>
+<td><code>migrations/0001_init.sql</code></td>
+</tr>
+<tr>
+<td><code>20-grants.sql</code></td>
+<td>Grants and role settings</td>
+</tr>
+<tr>
+<td><code>30-mock-data.sql</code></td>
+<td>19 locations (with aliases), 25 entities (with aliases and authority ids)</td>
+</tr>
+<tr>
+<td><code>31-mock-cohorts.sql</code></td>
+<td>18 cohorts with links, sources and raw documents, entity relations, location control, 5 connection categories, 6 connections, 4 jobs with events and results, an agent status, outbox and processed-message rows, authority lookups, settings, 2 saved views; then resets all sequences</td>
+</tr>
+</tbody>
+</table>
+<p>The mock data is for development only; a real installation should start with empty dictionaries (remove the two
+<code>3x</code> files from the init directory, or <code>make db-reset</code> and start without them). Note that the web UI in Kafka mode
+shows the 16 mock cohorts with status <code>published</code> on the map (all 19 mock locations have a geometry), and lists the 2
+generated ones (1 <code>needs_review</code>, 1 <code>rejected</code>) as candidates. It does <strong>not</strong> show the 75 cohorts of the in-memory mock.</p>
+<h2 id="queries-the-store-runs">Queries the store runs</h2>
+<table>
+<thead>
+<tr>
+<th>Purpose</th>
+<th>SQL shape</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Categories</td>
+<td><code>SELECT slug,name,colour,glyph FROM category WHERE is_active ORDER BY sort_order, id</code></td>
+</tr>
+<tr>
+<td>Cohorts for the map</td>
+<td><code>cohortSelect</code> joins category, first entity, a <code>LEFT JOIN LATERAL</code> for the first place with a geometry, the first source; point = <code>ST_PointOnSurface(geom)</code></td>
+</tr>
+<tr>
+<td>Connections of a cohort</td>
+<td><code>connection</code> joined to <code>connection_category</code>, <code>from = $1 OR to = $1</code>, optionally only <code>published</code></td>
+</tr>
+<tr>
+<td>Category resolution</td>
+<td>Recursive CTE that follows <code>merged_into_id</code> up to depth 10, fallback <code>other</code></td>
+</tr>
+<tr>
+<td>Outbox relay</td>
+<td><code>SELECT ... FROM outbox WHERE sent_at IS NULL ORDER BY id LIMIT 100 FOR UPDATE SKIP LOCKED</code></td>
+</tr>
+</tbody>
+</table>
+<p>All statements use bound parameters. The one exception is the <code>where</code> fragment of <code>queryCohorts</code>, which is assembled from
+constants and an integer id only, never from user text.</p>
+</main>
+<footer>Generated from doc/*.md by doc/build.py</footer>
+</body></html>

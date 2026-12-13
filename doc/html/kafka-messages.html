@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kafka messages - Chronomap documentation</title>
+<style>
+:root{--bg:#fff;--surface:#f7f8fa;--border:#e5e7eb;--text:#1f2328;--muted:#57606a;--accent:#3b82d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+header.site{background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header.site .in{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+header.site b{font-size:16px;margin-right:8px}
+header.site a{color:var(--muted);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
+header.site a:hover{color:var(--text)}
+header.site a.cur{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 48px}
+h1{font-size:30px;margin:28px 0 8px}
+h2{font-size:22px;margin:36px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:17px;margin:28px 0 6px}
+h4{font-size:15px;margin:20px 0 4px}
+a{color:var(--accent)}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:12.5px}
+table{border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto;max-width:100%}
+th,td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface)}
+tr:nth-child(even) td{background:#fcfcfd}
+figure.diagram{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:auto;text-align:center}
+figure.diagram svg{max-width:100%;height:auto}
+blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);color:var(--muted)}
+footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+@media print{header.site{position:static}}
+</style></head><body>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html" class="cur">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html">Web application</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
+<main>
+<h1 id="kafka-messages">Kafka messages</h1>
+<p>The Kafka contract lives in <code>internal/bus</code> (<code>envelope.go</code>, <code>topics.go</code>, <code>messages.go</code>, <code>kafka.go</code>,
+<code>request.go</code>). All services share these types, so the Go structs are the schema.</p>
+<h2 id="conventions">Conventions</h2>
+<ul>
+<li>Every record value is one JSON <strong>envelope</strong>. Consumers ignore unknown fields; changes are additive only.</li>
+<li>Message types are named <code>&lt;noun&gt;.&lt;verb&gt;.v&lt;N&gt;</code>, for example <code>cohort.upsert.v1</code>.</li>
+<li>The record <strong>key</strong> decides the partition. Messages that must stay in order share a key (see the tables).</li>
+<li>Optional payload fields are pointers or nil slices: <strong>absent means "leave unchanged"</strong> on an update.</li>
+<li>Text descriptions have no length limit (D22).</li>
+<li>Year numbers are signed: <code>-44</code> is 44 BCE; there is no year 0.</li>
+</ul>
+<h2 id="envelope">Envelope</h2>
+<p><code>bus.Envelope</code> wraps every payload.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>JSON</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>MessageID</code></td>
+<td><code>message_id</code></td>
+<td>string (UUID v4)</td>
+<td>Unique id and idempotency key. Required, validated on receipt</td>
+</tr>
+<tr>
+<td><code>CorrelationID</code></td>
+<td><code>correlation_id</code></td>
+<td>string</td>
+<td>Ties a reply to its request. Defaults to <code>message_id</code> of the first message</td>
+</tr>
+<tr>
+<td><code>CausationID</code></td>
+<td><code>causation_id</code></td>
+<td>string</td>
+<td><code>message_id</code> of the message that caused this one</td>
+</tr>
+<tr>
+<td><code>Type</code></td>
+<td><code>type</code></td>
+<td>string</td>
+<td>Message type, for example <code>cohort.upsert.v1</code>. Required</td>
+</tr>
+<tr>
+<td><code>SchemaVersion</code></td>
+<td><code>schema_version</code></td>
+<td>int</td>
+<td>Always <code>1</code> today</td>
+</tr>
+<tr>
+<td><code>CreatedAt</code></td>
+<td><code>created_at</code></td>
+<td>RFC 3339 time (UTC)</td>
+<td>Creation time</td>
+</tr>
+<tr>
+<td><code>Producer</code></td>
+<td><code>producer</code></td>
+<td>string</td>
+<td><code>web</code> or <code>store</code> today</td>
+</tr>
+<tr>
+<td><code>JobID</code></td>
+<td><code>job_id</code></td>
+<td>string</td>
+<td>Job a message belongs to, copied into replies</td>
+</tr>
+<tr>
+<td><code>ReplyTo</code></td>
+<td><code>reply_to</code></td>
+<td>string</td>
+<td>Topic for the answer. Empty means fire and forget</td>
+</tr>
+<tr>
+<td><code>Payload</code></td>
+<td><code>payload</code></td>
+<td>JSON</td>
+<td>The type-specific body</td>
+</tr>
+</tbody>
+</table>
+<p>Example:</p>
+<pre><code class="language-json">{
+  &quot;message_id&quot;: &quot;5b3c0a52-3f0e-4a6e-9c1f-0d2d5f0b7a11&quot;,
+  &quot;correlation_id&quot;: &quot;5b3c0a52-3f0e-4a6e-9c1f-0d2d5f0b7a11&quot;,
+  &quot;type&quot;: &quot;review.decide.v1&quot;,
+  &quot;schema_version&quot;: 1,
+  &quot;created_at&quot;: &quot;2026-12-13T05:32:23.652Z&quot;,
+  &quot;producer&quot;: &quot;web&quot;,
+  &quot;reply_to&quot;: &quot;query.replies&quot;,
+  &quot;payload&quot;: { &quot;target&quot;: &quot;cohort&quot;, &quot;id&quot;: 18, &quot;decision&quot;: &quot;approve&quot; }
+}
+</code></pre>
+<p>Helper functions:</p>
+<table>
+<thead>
+<tr>
+<th>Function</th>
+<th>Purpose</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>NewEnvelope(producer, type, payload)</code></td>
+<td>Marshals the payload, sets a new <code>message_id</code>, <code>correlation_id = message_id</code>, <code>schema_version = 1</code></td>
+</tr>
+<tr>
+<td><code>Envelope.Reply(producer, type, payload)</code></td>
+<td>Builds the answer: same <code>correlation_id</code>, <code>causation_id</code> = request id, same <code>job_id</code></td>
+</tr>
+<tr>
+<td><code>Envelope.Decode(&amp;v)</code></td>
+<td>Unmarshals the payload</td>
+</tr>
+<tr>
+<td><code>ParseEnvelope(bytes)</code></td>
+<td>Parses a record value; rejects a missing <code>type</code> or a <code>message_id</code> that is not a UUID</td>
+</tr>
+</tbody>
+</table>
+<h2 id="topics">Topics</h2>
+<p>Created by <code>kafka/create-topics.sh</code> (idempotent): 6 partitions, replication factor 1, broker retention 30 days,
+automatic topic creation disabled.</p>
+<table>
+<thead>
+<tr>
+<th>Topic</th>
+<th>Kind</th>
+<th>Config</th>
+<th>Producer</th>
+<th>Consumer</th>
+<th>Carries</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>store.commands</code></td>
+<td>command</td>
+<td>default</td>
+<td>web (agents planned)</td>
+<td>store (group <code>store</code>)</td>
+<td>The seven store commands</td>
+</tr>
+<tr>
+<td><code>query.requests</code></td>
+<td>request</td>
+<td>retention 1 day</td>
+<td>web</td>
+<td>store (group <code>store-query</code>)</td>
+<td><code>query.run.v1</code></td>
+</tr>
+<tr>
+<td><code>query.replies</code></td>
+<td>reply</td>
+<td>retention 1 day</td>
+<td>store</td>
+<td>web (<code>Listener</code>, no group)</td>
+<td><code>query.reply.v1</code>, <code>command.result.v1</code></td>
+</tr>
+<tr>
+<td><code>cohort.published</code></td>
+<td>event</td>
+<td>default</td>
+<td>store (outbox)</td>
+<td>web (<code>Listener</code>)</td>
+<td><code>cohort.published.v1</code>, <code>connection.changed.v1</code></td>
+</tr>
+<tr>
+<td><code>dictionary.changed</code></td>
+<td>event</td>
+<td><strong>compacted</strong>, key = dictionary row id</td>
+<td>store (outbox)</td>
+<td>nobody yet</td>
+<td><code>dictionary.changed.v1</code></td>
+</tr>
+<tr>
+<td><code>jobs.manual</code></td>
+<td>command</td>
+<td>default</td>
+<td>web</td>
+<td>nobody yet</td>
+<td><code>job.requested.v1</code></td>
+</tr>
+<tr>
+<td><code>jobs.scheduled</code></td>
+<td>command</td>
+<td>default</td>
+<td>planned</td>
+<td>planned</td>
+<td>job requests from a scheduler</td>
+</tr>
+<tr>
+<td><code>job.control</code></td>
+<td>command</td>
+<td>default</td>
+<td>planned</td>
+<td>planned</td>
+<td>job control (cancel, ...)</td>
+</tr>
+<tr>
+<td><code>job.events</code></td>
+<td>event</td>
+<td>default</td>
+<td>planned (agents)</td>
+<td>planned (store projection)</td>
+<td><code>job.progress/warning/finished.v1</code></td>
+</tr>
+<tr>
+<td><code>agent.heartbeat</code></td>
+<td>event</td>
+<td>default</td>
+<td>planned (agents)</td>
+<td>planned</td>
+<td><code>agent.heartbeat.v1</code></td>
+</tr>
+<tr>
+<td><code>doc.fetched</code></td>
+<td>command</td>
+<td>default</td>
+<td>planned</td>
+<td>planned</td>
+<td>fetched documents</td>
+</tr>
+<tr>
+<td><code>cohort.candidates</code></td>
+<td>command</td>
+<td>default</td>
+<td>planned</td>
+<td>planned</td>
+<td>candidate cohorts</td>
+</tr>
+<tr>
+<td><code>lookup.requests</code> / <code>lookup.replies</code></td>
+<td>request/reply</td>
+<td>retention 1 day</td>
+<td>planned</td>
+<td>planned</td>
+<td>authority lookups (Wikidata, GeoNames, Pleiades)</td>
+</tr>
+</tbody>
+</table>
+<p>Constants exist in Go only for the first ten topics of <code>topics.go</code>; <code>doc.fetched</code>, <code>cohort.candidates</code>,
+<code>lookup.requests</code> and <code>lookup.replies</code> are created by the script but have no Go constant yet.</p>
+<h3 id="retry-and-dead-letter-topics">Retry and dead-letter topics</h3>
+<p>For each consumed pipeline topic (<code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>store.commands</code>, <code>doc.fetched</code>,
+<code>cohort.candidates</code>) the script creates:</p>
+<pre><code class="language-text">&lt;topic&gt;.retry.1m    &lt;topic&gt;.retry.10m    &lt;topic&gt;.retry.1h    &lt;topic&gt;.dlq
+</code></pre>
+<p>Only <code>store.commands</code> is actually consumed with retry handling today. Rules (<code>bus.Consumer</code>):</p>
+<ol>
+<li>A record that cannot be parsed as an envelope (<strong>poison</strong>) goes straight to <code>&lt;topic&gt;.dlq</code>.</li>
+<li>A handler that returns an error moves the record, unchanged, to the next tier; after <code>retry.1h</code> it goes to <code>&lt;topic&gt;.dlq</code>.</li>
+<li>The mover adds two headers: <code>error</code> (the cause) and <code>failed_topic</code> (the topic it failed on).</li>
+<li>A record read from a retry tier waits until <code>record timestamp + delay</code> (1 m, 10 m, 1 h) before it is handled.</li>
+<li>Topics not listed as retry topics (<code>query.requests</code>) drop a failed message with a log line.</li>
+<li>If the move itself fails, the record is retried in place after one second; it is never skipped.</li>
+</ol>
+<h2 id="requestreply-mechanics">Request/reply mechanics</h2>
+<p><code>bus.Requester</code> implements request/reply on two topics.</p>
+<ol>
+<li>The caller creates an envelope with <code>reply_to</code> set to <code>query.replies</code> and registers a waiter for its <code>correlation_id</code>.</li>
+<li>It publishes the envelope and waits for a reply with the same <code>correlation_id</code>.</li>
+<li>The <code>Listener</code> on <code>query.replies</code> hands every parseable envelope to <code>Requester.Deliver</code>. Replies nobody waits for are dropped.</li>
+<li>Timeout: 5 s per page and per command (<code>remote.queryTimeout</code>, <code>remote.commandTimeout</code>); on expiry <code>bus.ErrTimeout</code> is returned and the waiter is removed.</li>
+</ol>
+<p><code>Requester.Query</code> follows pages automatically (<code>rep.Next &gt; offset</code> means another page) and merges all items.
+<code>Requester.Command</code> returns an error when <code>command.result.v1</code> has <code>ok: false</code>.</p>
+<p>Keys: queries use the query <code>kind</code>; commands use the message type; replies use the correlation id; events use
+the row id (connections: <code>"c"</code> + id).</p>
+<hr />
+<h2 id="commands-on-storecommands">Commands on <code>store.commands</code></h2>
+<p>Any command may set <code>reply_to</code>. The store then answers with <code>command.result.v1</code> carrying the same
+correlation id. Without <code>reply_to</code> the command is fire and forget. A redelivered command (same <code>message_id</code>)
+has no second effect and is answered <code>ok: true, duplicate: true</code>.</p>
+<p>Everything inside one command runs in <strong>one database transaction</strong>, including the outbox rows.</p>
+<h3 id="categoryeditv1"><code>category.edit.v1</code></h3>
+<p>Payload <code>CategoryEdit</code>. Creates or changes a category.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Req.</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>action</code></td>
+<td>string</td>
+<td>yes</td>
+<td><code>create</code>, <code>update</code>, <code>archive</code>, <code>restore</code>, <code>merge</code></td>
+</tr>
+<tr>
+<td><code>slug</code></td>
+<td>string</td>
+<td>yes</td>
+<td><code>^[a-z0-9][a-z0-9_-]{0,63}$</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string?</td>
+<td>create</td>
+<td>Not empty when given</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string?</td>
+<td></td>
+<td>Shown to the extractor</td>
+</tr>
+<tr>
+<td><code>colour</code></td>
+<td>string?</td>
+<td></td>
+<td><code>#rrggbb</code>; default <code>#888888</code></td>
+</tr>
+<tr>
+<td><code>glyph</code></td>
+<td>string?</td>
+<td></td>
+<td>One of <code>circle square diamond triangle cross star swords arrow book</code>; default <code>circle</code></td>
+</tr>
+<tr>
+<td><code>sort_order</code></td>
+<td>int?</td>
+<td></td>
+<td>Default 0</td>
+</tr>
+<tr>
+<td><code>merge_into</code></td>
+<td>string</td>
+<td>merge</td>
+<td>Slug of another <strong>active</strong> category</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour: <code>create</code> fails with <code>conflict</code> if the slug exists. <code>archive</code> hides the category from pickers (cohorts keep
+it). <code>merge</code> moves all cohorts to <code>merge_into</code>, archives the source and records <code>merged_into_id</code> (a redirect: later
+cohorts using the old slug resolve to the target, up to 10 hops). <code>other</code> can be neither archived nor merged away.
+Result: <code>id</code>, plus <code>created</code> on create and <code>count</code> (cohorts moved) on merge. <strong>No event is emitted.</strong></p>
+<h3 id="entityupsertv1"><code>entity.upsert.v1</code></h3>
+<p>Payload <code>EntityUpsert</code>. Creates or updates a dictionary row for <em>who</em>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>Optional. With id the row must exist (<code>not_found</code> otherwise)</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>string</td>
+<td>Required. <code>person country empire dynasty organisation people religion work other</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>Required</td>
+</tr>
+<tr>
+<td><code>description</code>, <code>wikipedia_url</code>, <code>image_url</code></td>
+<td>string?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>wikidata_id</code></td>
+<td>string?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>start_year</code>, <code>end_year</code></td>
+<td>int?</td>
+<td>Signed, not 0, not before -300000</td>
+</tr>
+<tr>
+<td><code>home_location_id</code></td>
+<td>int64?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>significance</code></td>
+<td>int?</td>
+<td>0..100</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td><code>verified</code>, <code>auto</code> (default), <code>disputed</code></td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>NameVariant[]</td>
+<td>If present, <strong>replaces</strong> all alias rows; absent leaves them</td>
+</tr>
+</tbody>
+</table>
+<p>Matching order: <code>id</code>, then <code>wikidata_id</code>, then <code>kind</code> + case-insensitive <code>name</code> (and <code>start_year</code> when both rows
+have one; merged rows are ignored). An agent that asks twice gets the same row. On update, absent fields keep their value.
+Result: <code>id</code>, <code>created</code>. Event: <code>dictionary.changed.v1</code> on <code>dictionary.changed</code>.</p>
+<h3 id="locationupsertv1"><code>location.upsert.v1</code></h3>
+<p>Payload <code>LocationUpsert</code>. Creates or updates a dictionary row for <em>where</em>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>Optional; must exist</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>string</td>
+<td>Required. <code>city site region country_area sea river mountain island route other</code></td>
+</tr>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>Required</td>
+</tr>
+<tr>
+<td><code>lon</code>, <code>lat</code></td>
+<td>float64?</td>
+<td>Must be given together; -180..180 and -90..90. Sets a PostGIS point (SRID 4326)</td>
+</tr>
+<tr>
+<td><code>precision</code></td>
+<td>string</td>
+<td><code>exact</code>, <code>approximate</code> (default), <code>area</code></td>
+</tr>
+<tr>
+<td><code>parent_id</code></td>
+<td>int64?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>geonames_id</code></td>
+<td>int64?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>pleiades_id</code>, <code>wikidata_id</code></td>
+<td>string?</td>
+<td></td>
+</tr>
+<tr>
+<td><code>significance</code></td>
+<td>int?</td>
+<td>0..100</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td><code>verified</code>, <code>auto</code>, <code>disputed</code></td>
+</tr>
+<tr>
+<td><code>names</code></td>
+<td>NameVariant[]</td>
+<td>Replaces alias rows when present</td>
+</tr>
+</tbody>
+</table>
+<p>Matching order: <code>id</code>, then any of <code>wikidata_id</code>/<code>geonames_id</code>/<code>pleiades_id</code>, then <code>kind</code> + case-insensitive <code>name</code>.
+Result: <code>id</code>, <code>created</code>. Event: <code>dictionary.changed.v1</code>.</p>
+<h3 id="cohortupsertv1"><code>cohort.upsert.v1</code></h3>
+<p>Payload <code>CohortUpsert</code>. Creates, merges or updates a cohort.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>With id: update that row (<code>not_found</code> if missing)</td>
+</tr>
+<tr>
+<td><code>title</code>, <code>summary</code></td>
+<td>string</td>
+<td>Required, not blank</td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>string</td>
+<td>Slug. An unknown slug is stored as <code>other</code> and kept as tag <code>proposed-category:&lt;slug&gt;</code></td>
+</tr>
+<tr>
+<td><code>tags</code></td>
+<td>string[]</td>
+<td></td>
+</tr>
+<tr>
+<td><code>year_from</code>, <code>year_to</code></td>
+<td>int</td>
+<td>Required, signed, not 0, <code>from &lt;= to</code>, <code>from &gt;= -300000</code></td>
+</tr>
+<tr>
+<td><code>month_from</code>, <code>day_from</code>, <code>month_to</code>, <code>day_to</code></td>
+<td>int?</td>
+<td>1..12 / 1..31; not allowed when <code>year_from &lt; -3000</code></td>
+</tr>
+<tr>
+<td><code>calendar</code></td>
+<td>string</td>
+<td><code>gregorian</code> (default) or <code>julian</code></td>
+</tr>
+<tr>
+<td><code>calendar_inferred</code></td>
+<td>bool</td>
+<td>True when the calendar was chosen by the 1582 rule, not stated</td>
+</tr>
+<tr>
+<td><code>precision_from</code>, <code>precision_to</code></td>
+<td>string</td>
+<td><code>day month year decade century millennium approximate</code>; default <code>year</code></td>
+</tr>
+<tr>
+<td><code>display_date</code></td>
+<td>string</td>
+<td>The date as written, e.g. <code>c. 1495-1498</code></td>
+</tr>
+<tr>
+<td><code>significance</code></td>
+<td>int?</td>
+<td>0..100, default 0</td>
+</tr>
+<tr>
+<td><code>confidence</code></td>
+<td>float</td>
+<td>0..1</td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td><code>draft published rejected needs_review</code>; empty applies the publish policy</td>
+</tr>
+<tr>
+<td><code>auto_publish</code></td>
+<td>bool</td>
+<td>Input to the publish policy only; not stored</td>
+</tr>
+<tr>
+<td><code>generated</code></td>
+<td>bool</td>
+<td>True when proposed by an agent</td>
+</tr>
+<tr>
+<td><code>entities</code></td>
+<td>EntityRef[]</td>
+<td><code>{id, role}</code>; role <code>actor</code> (default) <code>target ruler author participant</code></td>
+</tr>
+<tr>
+<td><code>locations</code></td>
+<td>LocationRef[]</td>
+<td><code>{id, role}</code>; role <code>where</code> (default) <code>from to via area</code></td>
+</tr>
+<tr>
+<td><code>sources</code></td>
+<td>SourceRef[]</td>
+<td>Matched by <code>url</code>, created if new</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour:</p>
+<ol>
+<li><strong>Update by id</strong>: the row is locked; <code>entities</code>/<code>locations</code> replace the links only when the slice is present.</li>
+<li><strong>Near-duplicate merge</strong> (no <code>id</code>): an existing cohort with the same title ignoring case, <code>year_from</code> within +-1 and
+   status not <code>rejected</code> absorbs the message. The higher confidence wins, sources and links are unioned. Result:
+   <code>duplicate: true</code>, <code>id</code> of the existing cohort.</li>
+<li><strong>New cohort</strong> needs at least one entity, one location and one source (<code>invalid</code> otherwise).</li>
+<li><strong>Publish policy</strong> when <code>status</code> is empty: confidence <code>&lt; 0.5</code> -&gt; <code>rejected</code>; <code>auto_publish</code> and confidence <code>&gt;= 0.8</code>
+   and <code>&gt;= 2</code> sources -&gt; <code>published</code>; otherwise <code>needs_review</code>.</li>
+<li>After every change the <code>cohort_decade</code> time buckets are rebuilt (see <a href="database.html#time-buckets">Database</a>).</li>
+</ol>
+<p>Result: <code>id</code>, <code>created</code>, <code>duplicate</code>. Event: <code>cohort.published.v1</code> with <code>change</code> = <code>created</code> or <code>updated</code>.</p>
+<h3 id="connectionupsertv1"><code>connection.upsert.v1</code></h3>
+<p>Payload <code>ConnectionUpsert</code>. Creates or updates a link between two cohorts.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>Optional; must exist</td>
+</tr>
+<tr>
+<td><code>from_cohort_id</code>, <code>to_cohort_id</code></td>
+<td>int64</td>
+<td>Both must exist, must differ, neither may be <code>rejected</code></td>
+</tr>
+<tr>
+<td><code>direction</code></td>
+<td>string</td>
+<td><code>forward</code> (default) or <code>both</code></td>
+</tr>
+<tr>
+<td><code>category</code></td>
+<td>string</td>
+<td>Slug of a <code>connection_category</code>; unknown -&gt; <code>invalid</code> (merged categories are followed)</td>
+</tr>
+<tr>
+<td><code>description</code>, <code>effect</code></td>
+<td>string</td>
+<td>Required, not blank</td>
+</tr>
+<tr>
+<td><code>effect_reverse</code></td>
+<td>string?</td>
+<td>Only with <code>direction = both</code></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td>Default <code>needs_review</code></td>
+</tr>
+<tr>
+<td><code>confidence</code></td>
+<td>float</td>
+<td>0..1</td>
+</tr>
+<tr>
+<td><code>generated</code></td>
+<td>bool</td>
+<td></td>
+</tr>
+<tr>
+<td><code>sources</code></td>
+<td>SourceRef[]</td>
+<td>Stored in <code>connection_source</code></td>
+</tr>
+</tbody>
+</table>
+<p>Rules: a two-way link is stored once with the <strong>lower cohort id as <code>from</code></strong>. The same pair and category exists once
+(a repeat updates it and keeps the greater confidence). A connection requested as <code>published</code> is downgraded to
+<code>needs_review</code> unless both cohorts are published.
+Result: <code>id</code>, <code>created</code>. Event: <code>connection.changed.v1</code> on <code>cohort.published</code> (key <code>c&lt;id&gt;</code>).</p>
+<h3 id="reviewdecidev1"><code>review.decide.v1</code></h3>
+<p>Payload <code>ReviewDecide</code>. Approves or rejects.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>target</code></td>
+<td>string</td>
+<td><code>cohort</code>, <code>connection</code> or <code>cohorts_above</code></td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>For <code>cohort</code> and <code>connection</code></td>
+</tr>
+<tr>
+<td><code>decision</code></td>
+<td>string</td>
+<td><code>approve</code> or <code>reject</code></td>
+</tr>
+<tr>
+<td><code>min_confidence</code></td>
+<td>float?</td>
+<td>Required 0..1 for <code>cohorts_above</code></td>
+</tr>
+<tr>
+<td><code>note</code></td>
+<td>string</td>
+<td>Accepted, currently unused</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour:</p>
+<ul>
+<li><code>cohort</code>: approve -&gt; <code>published</code>, reject -&gt; <code>rejected</code>. Rejecting also rejects every connection that touches the cohort.
+  No change when the status already equals the target. Result: <code>id</code>, <code>count</code> (0 or 1).</li>
+<li><code>cohorts_above</code>: batch over cohorts with <code>status = needs_review</code>, <code>generated = true</code> and <code>confidence &gt;= min_confidence</code>,
+  in id order. Result: <code>ids</code>, <code>count</code>.</li>
+<li><code>connection</code>: approve needs both cohorts <code>published</code> (<code>conflict</code> otherwise); reject always works.
+  Event: <code>connection.changed.v1</code> with <code>change = reviewed</code>.</li>
+</ul>
+<p>Event for each changed cohort: <code>cohort.published.v1</code> with <code>change = reviewed</code>.</p>
+<h3 id="raw_documentsavev1"><code>raw_document.save.v1</code></h3>
+<p>Payload <code>RawDocumentSave</code>. Stores a cleaned document under its SHA-256.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>string</td>
+<td>Must equal the hex SHA-256 of <code>body</code> (<code>invalid</code> otherwise)</td>
+</tr>
+<tr>
+<td><code>url</code></td>
+<td>string</td>
+<td>Required</td>
+</tr>
+<tr>
+<td><code>body</code></td>
+<td>string</td>
+<td>The cleaned text</td>
+</tr>
+<tr>
+<td><code>content_type</code></td>
+<td>string</td>
+<td></td>
+</tr>
+<tr>
+<td><code>http_status</code></td>
+<td>int</td>
+<td>0 is stored as NULL</td>
+</tr>
+</tbody>
+</table>
+<p><code>INSERT ... ON CONFLICT DO NOTHING</code>: saving the same document twice has no effect. Result: <code>created</code> is true only for
+a new row. No event.</p>
+<hr />
+<h2 id="command-result">Command result</h2>
+<h3 id="commandresultv1"><code>command.result.v1</code></h3>
+<p>Payload <code>CommandResult</code>, published by the store to the topic in <code>reply_to</code> (key = correlation id).</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ok</code></td>
+<td>bool</td>
+<td>False when the command was rejected on its merits</td>
+</tr>
+<tr>
+<td><code>code</code></td>
+<td>string</td>
+<td><code>invalid</code>, <code>not_found</code>, <code>conflict</code>, <code>duplicate</code>, <code>internal</code> (constants <code>ResultCode*</code>)</td>
+</tr>
+<tr>
+<td><code>error</code></td>
+<td>string</td>
+<td>Human text when <code>ok</code> is false</td>
+</tr>
+<tr>
+<td><code>duplicate</code></td>
+<td>bool</td>
+<td>The command was already processed, or a cohort was merged into a near-duplicate</td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>Row created or changed</td>
+</tr>
+<tr>
+<td><code>ids</code></td>
+<td>int64[]</td>
+<td>Batch decisions</td>
+</tr>
+<tr>
+<td><code>count</code></td>
+<td>int</td>
+<td>Rows affected</td>
+</tr>
+<tr>
+<td><code>created</code></td>
+<td>bool</td>
+<td>A new row was created</td>
+</tr>
+</tbody>
+</table>
+<p>Codes in use today: <code>invalid</code> (validation, SQLSTATE class 22/23), <code>not_found</code>, <code>conflict</code> (SQLSTATE 23505, rejected-cohort
+link, unpublished ends). <code>duplicate</code> and <code>internal</code> are defined but the store reports duplicates with the <code>duplicate</code>
+flag, not the code.</p>
+<p>Example of a rejected command:</p>
+<pre><code class="language-json">{ &quot;ok&quot;: false, &quot;code&quot;: &quot;invalid&quot;, &quot;error&quot;: &quot;years 5..3 are not valid (signed, no year 0, from &lt;= to, not before -300000)&quot; }
+</code></pre>
+<hr />
+<h2 id="queries">Queries</h2>
+<h3 id="queryrunv1"><code>query.run.v1</code></h3>
+<p>Sent on <code>query.requests</code> (key = kind). Payload <code>QueryRun</code>. <strong>Never SQL</strong>: <code>kind</code> selects a compiled query.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td>string</td>
+<td>See the table below</td>
+</tr>
+<tr>
+<td><code>params</code></td>
+<td>JSON</td>
+<td>Typed arguments of the kind</td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td>int</td>
+<td>First row of the page; must not be negative</td>
+</tr>
+<tr>
+<td><code>limit</code></td>
+<td>int</td>
+<td>Default and cap <strong>5000</strong></td>
+</tr>
+</tbody>
+</table>
+<table>
+<thead>
+<tr>
+<th>Kind</th>
+<th>Params</th>
+<th>Returns (<code>items</code>)</th>
+<th>Selects</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>ping</code></td>
+<td>none</td>
+<td><code>["pong"]</code></td>
+<td>Hello round trip; <code>web</code> pings until the store answers</td>
+</tr>
+<tr>
+<td><code>categories</code></td>
+<td>none</td>
+<td><code>CategoryView[]</code></td>
+<td>Active categories ordered by <code>sort_order, id</code></td>
+</tr>
+<tr>
+<td><code>cohorts</code></td>
+<td>none</td>
+<td><code>CohortView[]</code></td>
+<td>Cohorts with <code>status = published</code></td>
+</tr>
+<tr>
+<td><code>candidates</code></td>
+<td>none</td>
+<td><code>CohortView[]</code></td>
+<td>Cohorts with <code>generated = true</code>, any status</td>
+</tr>
+<tr>
+<td><code>cohort</code></td>
+<td><code>IDParams {id}</code></td>
+<td><code>CohortView[]</code> (0 or 1)</td>
+<td>One cohort of any status</td>
+</tr>
+<tr>
+<td><code>connections</code></td>
+<td><code>ConnectionsParams {cohort_id, published_only}</code></td>
+<td><code>ConnectionView[]</code></td>
+<td>Connections touching the cohort</td>
+</tr>
+</tbody>
+</table>
+<p>Cohort rows are ordered by id. An unknown kind or missing params gives <code>ok: false, code: invalid</code>.</p>
+<h3 id="queryreplyv1"><code>query.reply.v1</code></h3>
+<p>Published to <code>reply_to</code> (key = correlation id). Payload <code>QueryReply</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>kind</code></td>
+<td>string</td>
+<td>Echo of the query kind</td>
+</tr>
+<tr>
+<td><code>ok</code></td>
+<td>bool</td>
+<td>False with <code>code</code>/<code>error</code> for a bad query</td>
+</tr>
+<tr>
+<td><code>code</code>, <code>error</code></td>
+<td>string</td>
+<td></td>
+</tr>
+<tr>
+<td><code>offset</code></td>
+<td>int</td>
+<td>First row of this page</td>
+</tr>
+<tr>
+<td><code>next</code></td>
+<td>int</td>
+<td>Offset of the following page; 0 when this was the last</td>
+</tr>
+<tr>
+<td><code>total</code></td>
+<td>int</td>
+<td>Rows of the whole result</td>
+</tr>
+<tr>
+<td><code>items</code></td>
+<td>JSON array</td>
+<td>The rows of this page</td>
+</tr>
+</tbody>
+</table>
+<p>A page is cut when it would exceed <strong>900 KB</strong> (the Kafka limit is 1 MB), so it may hold fewer rows than <code>limit</code>.
+A page always holds at least one row. A database failure is not answered; the query is dropped with a log line
+because <code>query.requests</code> has no retry topics, and the caller times out after 5 s.</p>
+<hr />
+<h2 id="events-published-through-the-outbox">Events published through the outbox</h2>
+<p>The store writes events into the <code>outbox</code> table inside the command's transaction; the relay publishes them as
+envelopes (<code>producer: store</code>, <code>causation_id</code> = the command's <code>message_id</code>).</p>
+<h3 id="cohortpublishedv1"><code>cohort.published.v1</code></h3>
+<p>Topic <code>cohort.published</code>, key = cohort id. Payload <code>CohortPublished</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>cohort_id</code></td>
+<td>int64</td>
+<td></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td>Status after the change</td>
+</tr>
+<tr>
+<td><code>change</code></td>
+<td>string</td>
+<td><code>created</code>, <code>updated</code>, <code>reviewed</code></td>
+</tr>
+</tbody>
+</table>
+<p>Despite its name the event is sent for every cohort change, not only on publication. <code>web</code> listens and clears its cohort caches.</p>
+<h3 id="connectionchangedv1"><code>connection.changed.v1</code></h3>
+<p>Topic <code>cohort.published</code> (shared), key = <code>c</code> + connection id. Payload <code>ConnectionChanged</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>connection_id</code>, <code>from_cohort_id</code>, <code>to_cohort_id</code></td>
+<td>int64</td>
+<td></td>
+</tr>
+<tr>
+<td><code>status</code></td>
+<td>string</td>
+<td></td>
+</tr>
+<tr>
+<td><code>change</code></td>
+<td>string</td>
+<td><code>created</code>, <code>updated</code>, <code>reviewed</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="dictionarychangedv1"><code>dictionary.changed.v1</code></h3>
+<p>Topic <code>dictionary.changed</code> (compacted), key = row id. Payload <code>DictionaryChanged</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>dictionary</code></td>
+<td>string</td>
+<td><code>entity</code> or <code>location</code></td>
+</tr>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td></td>
+</tr>
+<tr>
+<td><code>change</code></td>
+<td>string</td>
+<td><code>created</code>, <code>updated</code></td>
+</tr>
+</tbody>
+</table>
+<p>Because the topic is compacted by key, entity 7 and location 7 share the key <code>7</code>; the latest of the two wins on
+compaction. This is a property of the current key choice (key = row id without the dictionary name).</p>
+<h3 id="outbox-relay-behaviour">Outbox relay behaviour</h3>
+<ul>
+<li>Polls every <code>OUTBOX_POLL_INTERVAL</code> (default 200 ms), 100 rows per batch, repeats at once while batches are full.</li>
+<li>A row whose payload is not an envelope (hand-written rows such as mock data) is wrapped: type from the topic
+  (<code>cohort.published</code> -&gt; <code>cohort.published.v1</code>, <code>dictionary.changed</code> -&gt; <code>dictionary.changed.v1</code>), else the topic name.</li>
+<li>A publish failure stops the batch to keep order; the row stays unsent.</li>
+</ul>
+<hr />
+<h2 id="job-and-agent-messages">Job and agent messages</h2>
+<h3 id="jobrequestedv1"><code>job.requested.v1</code></h3>
+<p>Topic <code>jobs.manual</code>, key = job id, <code>envelope.job_id</code> = <code>message_id</code>. Payload <code>JobRequested</code>. This is the <strong>only job
+message in use</strong>: <code>web</code> publishes it when the user sends a chat message on the Agents tab.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>type</code></td>
+<td>string</td>
+<td><code>research_topic</code> today</td>
+</tr>
+<tr>
+<td><code>params</code></td>
+<td>JSON</td>
+<td><code>{"topic": "&lt;text typed by the user&gt;"}</code></td>
+</tr>
+<tr>
+<td><code>origin</code></td>
+<td>string</td>
+<td><code>manual</code>, <code>scheduled</code>, <code>follow_up</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="defined-not-yet-produced">Defined, not yet produced</h3>
+<p><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code> (topic <code>job.events</code>) and <code>agent.heartbeat.v1</code> (topic
+<code>agent.heartbeat</code>) have type constants but no payload struct and no producer. They are reserved for the agents.</p>
+<h2 id="message-index">Message index</h2>
+<table>
+<thead>
+<tr>
+<th>Type</th>
+<th>Topic</th>
+<th>Direction</th>
+<th>Payload struct</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>category.edit.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>CategoryEdit</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>entity.upsert.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>EntityUpsert</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>location.upsert.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>LocationUpsert</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>cohort.upsert.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>CohortUpsert</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>connection.upsert.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>ConnectionUpsert</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>review.decide.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>ReviewDecide</code></td>
+<td>implemented, used by web</td>
+</tr>
+<tr>
+<td><code>raw_document.save.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>RawDocumentSave</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>command.result.v1</code></td>
+<td>reply topic</td>
+<td>from store</td>
+<td><code>CommandResult</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>query.run.v1</code></td>
+<td><code>query.requests</code></td>
+<td>to store</td>
+<td><code>QueryRun</code></td>
+<td>implemented, used by web</td>
+</tr>
+<tr>
+<td><code>query.reply.v1</code></td>
+<td>reply topic</td>
+<td>from store</td>
+<td><code>QueryReply</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>cohort.published.v1</code></td>
+<td><code>cohort.published</code></td>
+<td>from store</td>
+<td><code>CohortPublished</code></td>
+<td>implemented, consumed by web</td>
+</tr>
+<tr>
+<td><code>connection.changed.v1</code></td>
+<td><code>cohort.published</code></td>
+<td>from store</td>
+<td><code>ConnectionChanged</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>dictionary.changed.v1</code></td>
+<td><code>dictionary.changed</code></td>
+<td>from store</td>
+<td><code>DictionaryChanged</code></td>
+<td>implemented</td>
+</tr>
+<tr>
+<td><code>job.requested.v1</code></td>
+<td><code>jobs.manual</code></td>
+<td>from web</td>
+<td><code>JobRequested</code></td>
+<td>produced, not consumed</td>
+</tr>
+<tr>
+<td><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code></td>
+<td><code>job.events</code></td>
+<td>agents</td>
+<td>-</td>
+<td>type name only</td>
+</tr>
+<tr>
+<td><code>agent.heartbeat.v1</code></td>
+<td><code>agent.heartbeat</code></td>
+<td>agents</td>
+<td>-</td>
+<td>type name only</td>
+</tr>
+</tbody>
+</table>
+<h2 id="consumer-groups">Consumer groups</h2>
+<table>
+<thead>
+<tr>
+<th>Group</th>
+<th>Reads</th>
+<th>Retry handling</th>
+<th>Handler</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>store</code></td>
+<td><code>store.commands</code></td>
+<td>yes (moves to <code>retry.*</code>, <code>dlq</code>)</td>
+<td><code>Store.HandleCommand</code></td>
+</tr>
+<tr>
+<td><code>store-retry-1m</code></td>
+<td><code>store.commands.retry.1m</code></td>
+<td>yes</td>
+<td><code>Store.HandleCommand</code></td>
+</tr>
+<tr>
+<td><code>store-retry-10m</code></td>
+<td><code>store.commands.retry.10m</code></td>
+<td>yes</td>
+<td><code>Store.HandleCommand</code></td>
+</tr>
+<tr>
+<td><code>store-retry-1h</code></td>
+<td><code>store.commands.retry.1h</code></td>
+<td>yes</td>
+<td><code>Store.HandleCommand</code></td>
+</tr>
+<tr>
+<td><code>store-query</code></td>
+<td><code>query.requests</code></td>
+<td>no</td>
+<td><code>Store.HandleQuery</code></td>
+</tr>
+<tr>
+<td>(none, from end)</td>
+<td><code>query.replies</code></td>
+<td>no</td>
+<td><code>web</code>: <code>Requester.Deliver</code></td>
+</tr>
+<tr>
+<td>(none, from end)</td>
+<td><code>cohort.published</code></td>
+<td>no</td>
+<td><code>web</code>: cache invalidation</td>
+</tr>
+</tbody>
+</table>
+<p>Producers use idempotent, <code>acks=all</code> defaults of franz-go, a sticky key partitioner, a 1 MB batch limit and 5 retries,
+and <code>Publish</code> waits for the broker acknowledgement.</p>
+</main>
+<footer>Generated from doc/*.md by doc/build.py</footer>
+</body></html>

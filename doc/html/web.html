@@ -1,0 +1,267 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web application - Chronomap documentation</title>
+<style>
+:root{--bg:#fff;--surface:#f7f8fa;--border:#e5e7eb;--text:#1f2328;--muted:#57606a;--accent:#3b82d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+header.site{background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header.site .in{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+header.site b{font-size:16px;margin-right:8px}
+header.site a{color:var(--muted);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
+header.site a:hover{color:var(--text)}
+header.site a.cur{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 48px}
+h1{font-size:30px;margin:28px 0 8px}
+h2{font-size:22px;margin:36px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:17px;margin:28px 0 6px}
+h4{font-size:15px;margin:20px 0 4px}
+a{color:var(--accent)}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:12.5px}
+table{border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto;max-width:100%}
+th,td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface)}
+tr:nth-child(even) td{background:#fcfcfd}
+figure.diagram{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:auto;text-align:center}
+figure.diagram svg{max-width:100%;height:auto}
+blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);color:var(--muted)}
+footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+@media print{header.site{position:static}}
+</style></head><body>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html" class="cur">Web application</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
+<main>
+<h1 id="web-application">Web application</h1>
+<p><code>cmd/web</code> + <code>internal/web</code> + <code>internal/remote</code> + <code>internal/mapsvg</code>. The <code>web</code> container is the presentation layer: it renders HTML
+on the server, draws the map as inline SVG, and talks to the rest of the system only through the <code>Backend</code> interface.</p>
+<h2 id="start-up">Start-up</h2>
+<p><code>cmd/web/main.go</code>:</p>
+<ol>
+<li><code>HTTP_ADDR</code> (default <code>:8080</code>). With <code>-healthcheck</code> the binary probes <code>http://127.0.0.1:&lt;port&gt;/healthz</code> and exits 0 or 1 (the image is distroless, so
+   the container health check runs the binary itself).</li>
+<li><code>KAFKA_BROKERS</code> set -&gt; <code>remote.Start</code> (Kafka-backed backend, logs <code>backend: store over kafka</code>). Not set -&gt; <code>mock.New()</code>
+   (in-memory, logs <code>backend: in-memory mock</code>).</li>
+<li><code>web.New(backend, naturalearth.Countries)</code> builds the base map path from the embedded GeoJSON and parses the templates.</li>
+<li>HTTP server timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s. Graceful shutdown 5 s on SIGINT/SIGTERM.</li>
+</ol>
+<p><code>remote.Start</code> returns at once. It opens a producer, a <code>Listener</code> on <code>query.replies</code>, a <code>Listener</code> on <code>cohort.published</code>, and
+starts <code>warm</code>, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
+page needs data. <strong><code>web</code> serves pages even when Kafka or the store is down</strong>; failed fetches return the last good data.</p>
+<h2 id="routes">Routes</h2>
+<table>
+<thead>
+<tr>
+<th>Method and path</th>
+<th>Handler</th>
+<th>Description</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /</code></td>
+<td>redirect</td>
+<td>303 to <code>/map</code></td>
+</tr>
+<tr>
+<td><code>GET /map</code></td>
+<td><code>mapPage</code></td>
+<td>Map tab: query panel, map, result list, selected cohort</td>
+</tr>
+<tr>
+<td><code>GET /agents</code></td>
+<td><code>agentsPage</code></td>
+<td>Agents tab: map with published cohorts and pending candidates, chat, review list</td>
+</tr>
+<tr>
+<td><code>POST /agents/chat</code></td>
+<td><code>chat</code></td>
+<td>Sends the user's text to the agents (<code>Backend.Say</code>), redirects to <code>/agents#chat-end</code>. Body limit 8 KB</td>
+</tr>
+<tr>
+<td><code>POST /agents/review</code></td>
+<td><code>review</code></td>
+<td><code>action</code> = <code>approve</code>, <code>reject</code> (with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). Redirects to <code>/agents#review</code>. Body limit 8 KB</td>
+</tr>
+<tr>
+<td><code>GET /healthz</code></td>
+<td>inline</td>
+<td><code>200 ok</code> (does <strong>not</strong> check Kafka or the store)</td>
+</tr>
+<tr>
+<td><code>GET /static/...</code></td>
+<td>file server</td>
+<td>Embedded <code>app.js</code>, <code>map.js</code>, <code>gauge.js</code>, <code>style.css</code></td>
+</tr>
+</tbody>
+</table>
+<p>Every page works with plain links and forms. The scripts only enhance (rule R1 of the specification).</p>
+<h2 id="map-tab-map">Map tab (<code>/map</code>)</h2>
+<p>Query parameters (<code>model.ParseQuery</code>):</p>
+<table>
+<thead>
+<tr>
+<th>Parameter</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f=1</code></td>
+<td>The category list was submitted; absent means every category selected</td>
+</tr>
+<tr>
+<td><code>cat</code> (repeated)</td>
+<td>Selected category slugs</td>
+</tr>
+<tr>
+<td><code>ent</code>, <code>loc</code> (repeated)</td>
+<td>Selected entity / place names; none selected means no filter</td>
+</tr>
+<tr>
+<td><code>cs</code>, <code>es</code>, <code>ls</code></td>
+<td>Search text of the category, entity and location lists</td>
+</tr>
+<tr>
+<td><code>from</code>, <code>to</code></td>
+<td>Year range, signed integers</td>
+</tr>
+<tr>
+<td><code>q</code></td>
+<td>Free text; every word must occur in title, entity, place or summary</td>
+</tr>
+<tr>
+<td><code>sel</code></td>
+<td>Id of the selected cohort (shows its card)</td>
+</tr>
+</tbody>
+</table>
+<p>Page content (<code>pageData</code>):</p>
+<ul>
+<li><strong>Map</strong>: an inline SVG. Matching cohorts become markers, drawn largest significance last so small markers stay clickable.
+  Each marker links to <code>/map?...&amp;sel=&lt;id&gt;</code>.</li>
+<li><strong>Facet lists</strong> for categories, entities and locations. Counts are <em>faceted</em>: each list's counts ignore that list's own filter
+  (<code>Skip</code> flags), so choosing one value does not zero the others. Entities and locations are ordered by count, then name.</li>
+<li><strong>Chips</strong> for the active filters; each is a link that removes one filter.</li>
+<li><strong>Result list</strong>: the first 200 matches ordered by year then significance.</li>
+<li><strong>Selected card</strong>: if <code>sel</code> is not in the matches, <code>Backend.Cohort(id)</code> looks it up whatever its status.</li>
+<li><strong>Legend</strong>: category swatches plus the dashed "Candidate (awaiting review)" swatch.</li>
+</ul>
+<h2 id="agents-tab-agents">Agents tab (<code>/agents</code>)</h2>
+<ul>
+<li>Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
+  Only <code>from</code>/<code>to</code> of the query are used here (they come from the time gauge).</li>
+<li><strong>Chat</strong>: the dialog with the agent. <code>Say</code> records the message and publishes <code>job.requested.v1</code> on <code>jobs.manual</code> (see
+  <a href="kafka-messages.html#jobrequestedv1">Kafka messages</a>). The reply text is honest: "No agent has picked it up yet".
+  The chat history is kept in memory in <code>web</code> and is not shared between instances or restarts.</li>
+<li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
+  candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.</li>
+<li>A badge on the tab shows the pending count.</li>
+</ul>
+<h2 id="backends">Backends</h2>
+<table>
+<thead>
+<tr>
+<th>Method</th>
+<th><code>mock.Backend</code></th>
+<th><code>remote.Backend</code></th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Categories</code></td>
+<td>12 starter + 3 Russian categories</td>
+<td><code>query.run.v1</code> kind <code>categories</code>, cached 60 s</td>
+</tr>
+<tr>
+<td><code>Cohorts</code></td>
+<td>75 seed cohorts (60 world + 15 Russian) plus approved candidates</td>
+<td>kind <code>cohorts</code>, cached 30 s</td>
+</tr>
+<tr>
+<td><code>Cohort(id)</code></td>
+<td>looks in cohorts then candidates</td>
+<td>kind <code>cohort</code> (not cached)</td>
+</tr>
+<tr>
+<td><code>Candidates</code></td>
+<td>pending/approved/rejected, newest first</td>
+<td>kind <code>candidates</code>, cached 30 s, reversed, status mapped</td>
+</tr>
+<tr>
+<td><code>Chat</code> / <code>Say</code></td>
+<td><code>Say</code> runs a pretend agent: matches a topic pool and queues candidates with confidence</td>
+<td><code>Say</code> publishes a job; the agent reply is a fixed text</td>
+</tr>
+<tr>
+<td><code>Review</code></td>
+<td>changes the candidate's status; approved ones become published cohorts</td>
+<td><code>review.decide.v1</code> target <code>cohort</code>; clears caches</td>
+</tr>
+<tr>
+<td><code>ApproveAbove</code></td>
+<td>approves pending candidates <code>&gt;= min</code></td>
+<td><code>review.decide.v1</code> target <code>cohorts_above</code>; returns <code>count</code></td>
+</tr>
+</tbody>
+</table>
+<h3 id="caching-in-remotebackend">Caching in <code>remote.Backend</code></h3>
+<p>A generic <code>cache[T]</code> holds one value with a fetch time. The mutex is held <strong>during</strong> the fetch, so concurrent page loads wait for a
+single request. A failed fetch returns the last good value (the zero value if nothing was ever fetched) and logs an error.
+Events on <code>cohort.published</code> clear the cohort and candidate caches at once; the 30 s TTL is only a safety net for lost events.
+After a review command <code>web</code> clears the caches itself without waiting for the event, so the next page already shows the decision.
+Categories are not cleared by events (no category event exists); they expire after 60 s.</p>
+<h2 id="map-rendering-internalmapsvg">Map rendering (<code>internal/mapsvg</code>)</h2>
+<ul>
+<li><strong>Projection</strong>: Equal Earth (Savric, Patterson, Jenny 2018) computed in Go (<code>Project(lon, lat)</code>), canvas 1000 x 487 user units.</li>
+<li><strong>Base map</strong>: <code>BasePath</code> converts the embedded Natural Earth 110m country GeoJSON into one SVG path.</li>
+<li><strong>Markers</strong>: <code>Shape</code> draws <code>circle</code> (default), <code>square</code>, <code>diamond</code>, <code>triangle</code>, <code>cross</code>, <code>star</code>. Radius = <code>4 + significance/25</code>.
+  Published markers are filled with a white outline; pending candidates are white with a dashed coloured outline; the selected one gets a ring.
+  The glyph names <code>swords</code>, <code>arrow</code> and <code>book</code> are allowed by the store but fall back to a circle.</li>
+<li>Each marker is a <code>&lt;g class="pt" data-x data-y transform=translate(...)&gt;</code> so the script can keep it a constant size while zooming.
+  The map has an <code>aria-label</code> and per-marker <code>&lt;title&gt;</code> tooltips.</li>
+</ul>
+<h2 id="front-end-scripts-internalwebstatic">Front-end scripts (<code>internal/web/static</code>)</h2>
+<table>
+<thead>
+<tr>
+<th>File</th>
+<th>Lines</th>
+<th>Role</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>app.js</code></td>
+<td>62</td>
+<td>Live filtering of the three lists while typing (same folding rule as <code>model.Fold</code>); without it the <strong>Find</strong> button filters on the server</td>
+</tr>
+<tr>
+<td><code>map.js</code></td>
+<td>225</td>
+<td>Wheel and button zoom (max 12x), drag to pan, double-click zoom, in-place page updates (fetch + swap) so the view survives filtering, hover highlighting between marker and row, zoom to a chosen row, <code>popstate</code> reload</td>
+</tr>
+<tr>
+<td><code>gauge.js</code></td>
+<td>132</td>
+<td>Two-thumb <strong>time gauge</strong> in the header that mirrors the <code>from</code>/<code>to</code> boxes in both directions. Piecewise-linear scale from 20000 BCE to 2025: segments 20000-3000 BCE (step 100), 3000 BCE-1 (step 10), 1-1500 (step 5), 1500-2025 (step 1) so recent history is not crushed</td>
+</tr>
+</tbody>
+</table>
+<p><code>style.css</code> (197 lines) is the single stylesheet. Templates: <code>layout.html</code> (head, legend, foot), <code>map.html</code>, <code>agents.html</code>.</p>
+<h2 id="security-headers">Security headers</h2>
+<p>Set on every response by <code>Server.Handler</code>:</p>
+<pre><code class="language-text">Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'
+X-Content-Type-Options: nosniff
+Referrer-Policy: same-origin
+Cache-Control: no-store            (only for /map and /agents)
+</code></pre>
+<p>No inline scripts or styles are used, which the CSP requires. Templates use <code>html/template</code> (contextual escaping); the SVG and swatches
+are built by <code>mapsvg</code>, which escapes titles and hrefs with <code>html.EscapeString</code>.</p>
+<h2 id="accessibility">Accessibility</h2>
+<p>Forms use real labels (<code>sr</code> class for screen-reader-only labels), lists are <code>fieldset</code>/<code>legend</code>, the map has an accessible name, the tab bar uses
+<code>aria-current="page"</code>, and live regions mark the selected-cohort card. Everything is usable without a pointer-only gesture because markers are links.</p>
+</main>
+<footer>Generated from doc/*.md by doc/build.py</footer>
+</body></html>
