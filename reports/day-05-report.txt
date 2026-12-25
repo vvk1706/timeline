@@ -1,0 +1,142 @@
+DAY 05 REPORT - 2026-12-25
+Project: timeline
+Release: no new commit yet. HEAD is e5646e1 (v0.4.2); all day-05 work (v0.5,
+         manual editing) is uncommitted on top of it.
+
+SUMMARY
+Built the Edit tab (v0.5): a person can create, change and delete cohorts,
+connections, entities and locations from the web, and the change goes web ->
+Kafka -> store -> database. Every manually edited row carries edited_by and
+edited_at. The user then reported that the Save button was not visible; the
+cause was a CSS rule that hid every ".actions" block when scripts run. It is
+fixed, the images were rebuilt and web was relaunched. The Edit forms were also
+made easier to use.
+
+ACTIVITIES
+
+1. Edit tab (internal/web/edit.go ~600 lines, templates/edit.html, panel.html)
+   - Route GET /edit; POST /edit/{kind}/save and /edit/{kind}/delete, kind =
+     cohort | connection | entity | location.
+   - Same layout as the Map tab: map and legend on the left, the editor under
+     the map, the query panel and the list of matching cohorts on the right
+     (the query panel was moved out of map.html into the shared panel.html and
+     takes a Base path, so Map and Edit both use it).
+   - Sub tabs: Cohort, New cohort, Entities, Locations. Connections are listed
+     and edited from the selected cohort.
+   - A refused save shows "Not saved: <the store's reason>" and keeps what the
+     person typed; a saved row redirects back with "Saved ... (by <editor>)".
+   - Dictionary lists (entities, locations) have a search box and show how many
+     cohorts use each row.
+   - Cross-site posts are refused (Origin check) and the body is capped (64 KB).
+   - No login (D11): the editor id comes from EDITOR_ID (default local-editor)
+     and is shown as "Editing as ...".
+
+2. Messages (internal/bus/messages.go, topics.go)
+   - EditedBy on entity.upsert, location.upsert, cohort.upsert and
+     connection.upsert marks a command as typed by a person. The store then
+     stamps edited_by / edited_at, refuses a create that matches an existing row
+     (conflict, a person who asks for a new row wants a new row), and on an
+     update by id replaces the form fields (an empty optional field is cleared)
+     and leaves every other column alone.
+   - New commands entity.delete, location.delete, cohort.delete and
+     connection.delete (payload RowDelete: id, edited_by, with_connections).
+   - New queries: entities, locations, connection_categories, usage (what still
+     points at a row). The cohort query now also returns year_to, edited_by,
+     edited_at and all entity and location links with roles.
+
+3. Store (internal/store: commands_delete.go new, commands_cohort.go,
+   commands_connection.go, commands_dict.go, query.go, store.go)
+   - Deletes check what still points at the row and refuse with "conflict":
+     entity or location used by cohorts, location with child places, cohort
+     with connections (allowed with with_connections).
+   - Manual cohorts and connections are published at once (no review).
+
+4. Database (migrations/0002_manual_edit.sql)
+   - Adds edited_by and edited_at to entity, location, cohort and connection.
+     Idempotent. Mounted into the db init (docker, k8s kustomization) and
+     applied to the running database with make db-migrate (all columns were
+     already present, "skipping").
+
+5. Backends (internal/remote/edit.go, internal/mock/edit.go, model.go)
+   - web.Backend got the Edit methods: AllCohorts, Entities, Locations,
+     ConnCategories, Connections, Usage, SaveEntity, SaveLocation, SaveCohort,
+     SaveConnection, Delete. remote sends them as commands and queries; mock
+     keeps the same rules in memory, so web without Kafka behaves the same.
+   - remote clears its dictionary cache after its own write, so the next page
+     shows the change without waiting for the event.
+
+6. Deployment
+   - docker-compose.yml: web gets EDITOR_ID; db gets the 0002 migration;
+     Makefile target db-migrate. k8s: EDITOR_ID in web.yaml and the migration in
+     the db kustomization.
+
+7. Save button not visible (reported by the user)
+   - Cause: style.css had ".js .actions { display: none; }", written to hide the
+     query panel's "Show me" button, but it also hid Save, Create and Delete in
+     every edit form when scripts run. Now ".js .query .actions".
+   - Friendlier forms: the button bar sticks to the bottom of the editor, the
+     Saved / Not saved message sticks to the top, bigger primary button, blue
+     border on focus, red border on a field that is invalid after the person
+     touched it. Delete forms keep their normal layout.
+   - The test TestShowMeHiddenOnlyWhenScriptsRun was updated to the new rule.
+   - The first fix did not reach the user because static files are embedded in
+     the web binary; I had not rebuilt. Then: docker compose up -d --build web
+     store. Checked over HTTP that /static/style.css has the new rule and that
+     /edit?do=new contains "Create cohort"; timeline-web is healthy. A hard
+     refresh (Ctrl+Shift+R) may be needed in the browser.
+
+8. Tests
+   - go vet ./... clean; gofmt -l . prints nothing; go test ./... passes (bus,
+     mapsvg, mock, model, remote, store, web).
+   - New tests: internal/web/edit_test.go (8: layout and tab, select shows form
+     with tag, create tags and shows editor, duplicate refused and form kept,
+     cohort delete checks connections, connection create/edit/delete, entity and
+     location CRUD with usage check, configured editor and cross-site refusal),
+     internal/mock/edit_test.go (3), internal/store/store_manual_test.go (5
+     database tests).
+   - The database tests are selected by TEST_DB_URL and skip without it. I did
+     not run them in this final check, so their result today is not confirmed
+     here.
+   - I did not open the Edit tab in a browser after the CSS fix; the check was
+     over HTTP only.
+
+9. Specification (projects/src, projects/spec)
+   - Sources updated for the manual edit (web, web-ui, store, apis, data-model,
+     event-driven-design, topics, quality-roadmap and others) and the generated
+     HTML and text under projects/spec changed with them.
+
+ISSUES AND FIXES
+   - Hidden Save button: see 7. A CSS rule written for one button hid another
+     group; the old test checked the rule's text, so it could not catch this.
+   - A CSS or template change needs an image rebuild; editing the files is not
+     enough because they are embedded with go:embed.
+   - First draft of the red border used :invalid, which marks empty required
+     fields red on page load; changed to :user-invalid.
+
+CURRENT STATE
+   - Docker: timeline-web, timeline-store, timeline-db, timeline-kafka-1,
+     timeline-db-companion, timeline-kafka-companion up; web, store, db, kafka
+     and db-companion healthy. web at http://127.0.0.1:8086, Edit tab at
+     /edit.
+   - Git: branch main, HEAD e5646e1. Uncommitted: v0.5 changes in cmd/web,
+     deployments, internal/bus, internal/mock, internal/model, internal/remote,
+     internal/store, internal/web, projects, plus new files (internal/mock/
+     edit.go, edit_test.go; internal/remote/edit.go; internal/store/
+     commands_delete.go, store_manual_test.go; internal/web/edit.go,
+     edit_test.go, templates/edit.html, panel.html;
+     migrations/0002_manual_edit.sql) and this report. Nothing pushed.
+
+OPEN POINTS
+   - Confirm in the browser that the Save and Create buttons now show.
+   - Run the database tests against a prepared database (TEST_DB_URL) and
+     record the result.
+   - No login: every edit is stamped with the configured EDITOR_ID (D11).
+   - No history of changes: edited_by / edited_at show only the last edit, and
+     a delete cannot be undone.
+   - Possible further interface work: two-column form layout, inline messages
+     per field, a confirmation step before saving.
+   - Carried over from day 04: no agents, so jobs.manual messages are not
+     consumed; web filters in memory over the full cohort list; Kubernetes has
+     no store manifest and no KAFKA_BROKERS for web; web does not use
+     dictionary.changed (its caches expire by TTL, except after its own
+     writes); snapshot feature dropped for now; no database backup.

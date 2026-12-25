@@ -64,17 +64,18 @@ CONTENTS
       5.2  Rules
       5.3  Where they appear
       5.4  Who creates them
-  6  Time
-      6.1  Time buckets
-      6.2  WHEN: three levels
-      6.3  Calendar policy
-  7  Categories
-  8  Sources and licences
-  9  Jobs and agent bookkeeping
-  10  Messaging bookkeeping
-  11  Indexes, deduplication
-  12  What is built today
-  13  SQL schema
+  6  Manual editing
+  7  Time
+      7.1  Time buckets
+      7.2  WHEN: three levels
+      7.3  Calendar policy
+  8  Categories
+  9  Sources and licences
+  10  Jobs and agent bookkeeping
+  11  Messaging bookkeeping
+  12  Indexes, deduplication
+  13  What is built today
+  14  SQL schema
 
 
 -------------------------------------------------------------------------------
@@ -92,11 +93,11 @@ only; other containers see this data as Kafka messages (APIs [apis.txt, section
 7]).
 
   | Implementation status. The PostgreSQL schema in the SQL appendix [section
-  | 13] is the target. migrations/0001_init.sql creates it and the db container
+  | 14] is the target. migrations/0001_init.sql creates it and the db container
   | applies it; the store container reads and writes it (store [store.txt]).
   | web shows the database content through the store when KAFKA_BROKERS is set,
   | otherwise it runs on an in-memory model, internal/model, with a reduced
-  | cohort (see what is built [section 12]).
+  | cohort (see what is built [section 13]).
 
 
 -------------------------------------------------------------------------------
@@ -187,20 +188,27 @@ Where it happens. One row per place or area.
      1200, "Istanbul" for 2000); filters always work on the stable id.
   6. D6. Dictionaries have their own pages and APIs (APIs [apis.txt, section
      2]) and are the source of the facets in the query panel.
-  7. D7. Dictionaries grow only through agent runs. There is no bulk import of
-     Wikidata or GeoNames and no shipped seed data; a fresh installation starts
-     with empty dictionaries (only the Natural Earth base map exists). Every
-     row is created by the Resolver [agents.txt, section 3.5] while it
-     processes a job, always with its authority id and a link to the job.
+  7. D7. Dictionaries can grow or decrease by agents or user. The user can edit
+     dictionaries (create/edit/delete). Both ways go through the store as
+     commands (entity.upsert, location.upsert, entity.delete, location.delete).
      Consequences:
+      - Agents: there is no bulk import of Wikidata or GeoNames; a fresh
+        installation starts with empty dictionaries (only the Natural Earth
+        base map exists) unless the optional mock data of the db init scripts
+        is loaded. Every agent row is created by the Resolver [agents.txt,
+        section 3.5] while it processes a job, with its authority id and a link
+        to the job.
       - Exactness comes from authority ids, not from a local copy. When the
         local dictionary has no match, the Resolver asks the authority
         (Wikidata, GeoNames, Pleiades) and creates the row with that id.
       - Hierarchies are built lazily: when a cohort needs a location, the
         Resolver also creates its missing parents up to country level.
-      - Pickers, facets and dictionary browsers show only what the agents have
-        collected so far. A name that is not found offers "Research this name",
-        a manual job.
+      - User: rows created or edited by hand have no created_by_job and carry
+        edited_by and edited_at (manual editing [section 6]). The Edit tab and
+        the delete commands are built (0.5).
+      - Pickers, facets and dictionary browsers show what the agents and the
+        user have stored so far. A name that is not found offers "Research this
+        name", a manual job.
       - /about shows dictionary size and coverage per bucket, so users see how
         complete the data is.
   8. D8. Historical countries are separate entity rows. "Roman Republic",
@@ -315,8 +323,13 @@ parallels) without copying facts. This section fixes the concept and the data
 shape; the technology, the vocabularies and the way connections are queried and
 drawn are decided later (Q19 to Q21).
 
-  | Implementation status. Not built. The shape below is the draft in the SQL
-  | schema [section 13].
+  | Implementation status. Partly built. The tables connection,
+  | connection_category and connection_source exist in the schema, the store
+  | handles connection.upsert and the review of connections, and the query kind
+  | connections returns the connections of a cohort. The database holds mock
+  | connections (5 categories, 6 connections). Not built: the connection
+  | builder agent, the connection part of the cohort card in web, the
+  | connection browser and connection.category.edit.
 
 
 5.1 Shape
@@ -410,11 +423,76 @@ section 3.2]). None of this is built or decided.
 
 
 -------------------------------------------------------------------------------
-6. TIME
+6. MANUAL EDITING
+-------------------------------------------------------------------------------
+
+Since 0.5 a person can create, change and delete the four data entities by hand
+(G3, D7, D27). The rows say who did it.
+
+  +-----------+-------------------------------+-------------------------------+
+  | Column    | Table                         | Meaning                       |
+  +===========+===============================+===============================+
+  | edited_by | entity, location, cohort,     | The user id of the person who |
+  |           | connection                    | last changed the row by hand. |
+  |           |                               | Null: no person has touched   |
+  |           |                               | it.                           |
+  +-----------+-------------------------------+-------------------------------+
+  | edited_at | the same four                 | When that edit was committed  |
+  |           |                               | (database time). Null         |
+  |           |                               | together with edited_by.      |
+  +-----------+-------------------------------+-------------------------------+
+
+Rules:
+
+  1. Only a person sets the tag. The store writes edited_by and edited_at when
+     the command carries edited_by (a manual command) and never when it does
+     not (an agent). An agent that updates a row afterwards leaves the tag as
+     it is, so the tag always names the last human editor.
+  2. One tag, no history. Only the last manual edit is kept. The outbox events
+     carry edited_by as well, so Kafka keeps the trail within its retention
+     (Q25).
+  3. A create does not merge. An agent that finds a near-duplicate merges into
+     it (D3, connection rule 3). A person who asks for a new row gets conflict
+     with the id of the row that exists.
+  4. A person's cohort and connection are published at once; a connection
+     becomes needs_review while one of its ends is not published, as for
+     agents.
+  5. An update by id replaces the fields of the Edit form (so an optional field
+     can be cleared) and leaves the agent bookkeeping alone: tags, generated,
+     confidence, and the review status of a connection.
+  6. Delete is checked against what still points at the row:
+
+  +------------+---------------------------+----------------------------------+
+  | Delete of  | Refused while             | The person may                   |
+  +============+===========================+==================================+
+  | entity     | a cohort uses it, or it   | change those first               |
+  |            | was merged into this row  |                                  |
+  +------------+---------------------------+----------------------------------+
+  | location   | a cohort uses it, a child | change those first               |
+  |            | place has it as parent,   |                                  |
+  |            | an entity has it as home, |                                  |
+  |            | or it was merged into     |                                  |
+  |            | this row                  |                                  |
+  +------------+---------------------------+----------------------------------+
+  | cohort     | it has connections        | confirm deleting its connections |
+  |            |                           | with it (with_connections)       |
+  +------------+---------------------------+----------------------------------+
+  | connection | never                     | delete it                        |
+  +------------+---------------------------+----------------------------------+
+
+A cohort delete removes its entity, location, decade and source links (they
+cascade). Sources and dictionary rows stay.
+
+The user id is a short label (EDITOR_ID); see D27 and Q25 for why it is not an
+account.
+
+
+-------------------------------------------------------------------------------
+7. TIME
 -------------------------------------------------------------------------------
 
 
-6.1 Time buckets
+7.1 Time buckets
 
 The step width of the gauge depends on the era. In this set "decade" means
 "time bucket" unless 10 years is stated.
@@ -435,10 +513,10 @@ bucket(year) = floor(year / w) * w, where w is the width of the era the year
 falls in. Examples: 1994 gives 1990, -44 gives -50, -3000 gives -3000, -3001
 gives -3100, -10001 gives -11000, -100001 gives -110000. These edge conventions
 are fixed and tested. The function exists as time_bucket(y) in the SQL appendix
-[section 13].
+[section 14].
 
 
-6.2 WHEN: three levels
+7.2 WHEN: three levels
 
   +------------------------+--------------------------------------------------+
   | Field                  | Meaning                                          |
@@ -480,7 +558,7 @@ Rules:
     "July 1969" over "1969" over "1960s".
 
 
-6.3 Calendar policy
+7.3 Calendar policy
 
 Dates are kept as written in the source. Nothing is converted to the proleptic
 Gregorian calendar.
@@ -501,7 +579,7 @@ Gregorian calendar.
 
 
 -------------------------------------------------------------------------------
-7. CATEGORIES
+8. CATEGORIES
 -------------------------------------------------------------------------------
 
 Categories are an editable table (D12), not a fixed list.
@@ -550,7 +628,7 @@ the proposal is kept in cohort.tags.
 
 
 -------------------------------------------------------------------------------
-8. SOURCES AND LICENCES
+9. SOURCES AND LICENCES
 -------------------------------------------------------------------------------
 
 Every cohort has at least one source. A source row keeps URL, title, publisher,
@@ -584,7 +662,7 @@ LLM-generated summaries carry the flag generated and the UI marks them
 
 
 -------------------------------------------------------------------------------
-9. JOBS AND AGENT BOOKKEEPING
+10. JOBS AND AGENT BOOKKEEPING
 -------------------------------------------------------------------------------
 
 Jobs are no longer a work queue in the database. The queue is Kafka. The store
@@ -621,7 +699,7 @@ groups) and are not stored here.
 
 
 -------------------------------------------------------------------------------
-10. MESSAGING BOOKKEEPING
+11. MESSAGING BOOKKEEPING
 -------------------------------------------------------------------------------
 
 Two tables exist only because of the bus (event-driven design
@@ -638,7 +716,7 @@ it never holds secrets. saved_view holds bookmarked query states.
 
 
 -------------------------------------------------------------------------------
-11. INDEXES, DEDUPLICATION
+12. INDEXES, DEDUPLICATION
 -------------------------------------------------------------------------------
 
 Key indexes:
@@ -669,42 +747,67 @@ Resolution keys:
 
 
 -------------------------------------------------------------------------------
-12. WHAT IS BUILT TODAY
+13. WHAT IS BUILT TODAY
 -------------------------------------------------------------------------------
 
-The web container maps the store's replies into internal/model
-(internal/remote), or reads internal/mock when no bus is configured. This is a
-deliberately reduced shape behind the seam (web [web.txt, section 3]). The mock
-rows below exist only in the mock; the database holds its own mock data from
-the db init scripts.
+The database is built: migrations/0001_init.sql creates 27 tables, the db
+container applies it on the first start together with two roles (store_rw,
+companion_ro) and mock data, and the store container reads and writes it. The
+web container maps the store's replies into internal/model (internal/remote),
+or reads internal/mock when no bus is configured. This is a deliberately
+reduced shape behind the seam (web [web.txt, section 3]).
 
-  +-----------------------------------+---------------------------------------+
-  | Real model                        | Built today (internal/model)          |
-  +===================================+=======================================+
-  | Cohort with entity_id,            | Cohort with Entity and Place as plain |
-  | location_id                       | strings, Lon, Lat, Year,              |
-  |                                   | Significance, Source. No month, day,  |
-  |                                   | calendar, bucket or confidence.       |
-  +-----------------------------------+---------------------------------------+
-  | Editable category table           | Category {slug, name, colour, glyph}. |
-  |                                   | Starter set plus three Russian        |
-  |                                   | categories (Literature, Music,        |
-  |                                   | Architecture): 15 in total.           |
-  +-----------------------------------+---------------------------------------+
-  | Candidate from an agent           | Candidate = cohort + confidence +     |
-  |                                   | status + job. The mock agent answers  |
-  |                                   | five fixed topics.                    |
-  +-----------------------------------+---------------------------------------+
-  | Query parameters (section 11 of   | Query: f, cat, ent, loc, from, to, q, |
-  | the old spec)                     | cs, es, ls. Fields are AND, values in |
-  |                                   | a field are OR.                       |
-  +-----------------------------------+---------------------------------------+
-  | 12 categories, empty dictionaries | 75 cohorts, 73 entity names and 57    |
-  |                                   | place names as seed data, 15 of the   |
-  |                                   | cohorts Russian. This seed exists     |
-  |                                   | only in the mock and breaks D7 on     |
-  |                                   | purpose until the agents exist.       |
-  +-----------------------------------+---------------------------------------+
+  +---------------------------------+-----------------------------------------+
+  | Real model                      | Built today                             |
+  +=================================+=========================================+
+  | Full schema (section SQL schema | Created in the database by              |
+  | [section 14])                   | migrations/0001_init.sql (27 tables,    |
+  |                                 | PostGIS, pg_trgm). Applied by the db    |
+  |                                 | init scripts, not yet by a migrate job. |
+  +---------------------------------+-----------------------------------------+
+  | Dictionaries and cohorts        | Written through the store commands      |
+  |                                 | entity.upsert, location.upsert,         |
+  |                                 | cohort.upsert and category.edit.        |
+  |                                 | Deleting a dictionary row, entity.merge |
+  |                                 | and relation edits are not built. No    |
+  |                                 | web page edits them yet.                |
+  +---------------------------------+-----------------------------------------+
+  | Cohort with entity_id,          | In the database: the full shape (dates, |
+  | location_id                     | calendar, precision, confidence, time   |
+  |                                 | buckets in cohort_decade). In web:      |
+  |                                 | Cohort with Entity and Place as plain   |
+  |                                 | strings, Lon, Lat, Year, Significance,  |
+  |                                 | Source. No month, day, calendar, bucket |
+  |                                 | or confidence.                          |
+  +---------------------------------+-----------------------------------------+
+  | Editable category table         | Database: the 12 starter categories     |
+  |                                 | from the migration, editable through    |
+  |                                 | category.edit. Web mock: Category       |
+  |                                 | {slug, name, colour, glyph}, starter    |
+  |                                 | set plus three Russian categories: 15   |
+  |                                 | in total.                               |
+  +---------------------------------+-----------------------------------------+
+  | Candidate from an agent         | Candidate = cohort + confidence +       |
+  |                                 | status + job. Database: cohorts with    |
+  |                                 | status needs_review or rejected. The    |
+  |                                 | mock agent answers five fixed topics;   |
+  |                                 | no real agent exists.                   |
+  +---------------------------------+-----------------------------------------+
+  | Query parameters                | Query: f, cat, ent, loc, from, to, q,   |
+  |                                 | cs, es, ls. Fields are AND, values in a |
+  |                                 | field are OR. Filters run in web over   |
+  |                                 | the list returned by the store.         |
+  +---------------------------------+-----------------------------------------+
+  | Data                            | Database (mock data from                |
+  |                                 | deployments/docker/db): 19 locations,   |
+  |                                 | 25 entities, 18 cohorts (16 published   |
+  |                                 | on the map, 1 needs review, 1           |
+  |                                 | rejected), 5 connection categories, 6   |
+  |                                 | connections, 4 jobs. Web mock (only     |
+  |                                 | without KAFKA_BROKERS): 75 cohorts, 73  |
+  |                                 | entity names, 57 place names, 15 of the |
+  |                                 | cohorts Russian.                        |
+  +---------------------------------+-----------------------------------------+
 
 Search folding (model.Fold) lower-cases and treats "e with diaeresis" as "e",
 so "петр" finds "Пётр". The same rule runs in app.js. Transliteration is not
@@ -712,11 +815,11 @@ supported.
 
 
 -------------------------------------------------------------------------------
-13. SQL SCHEMA
+14. SQL SCHEMA
 -------------------------------------------------------------------------------
 
-The full target schema (PostgreSQL 16, PostGIS 3, pg_trgm). Not yet created; it
-is the input of the first store migration.
+The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by
+migrations/0001_init.sql; the listing below is the design copy.
 
     -- Owned and written by the store container only (G12). web and agents have
     -- no connection to this database.
@@ -789,7 +892,9 @@ is the input of the first store migration.
       status          dict_status NOT NULL DEFAULT 'auto',
       merged_into_id  bigint REFERENCES entity(id),
       created_by_job  bigint,                                          -- job that created the row (D7)
-      created_at      timestamptz NOT NULL DEFAULT now()
+      created_at      timestamptz NOT NULL DEFAULT now(),
+      edited_by       text,                                            -- v0.5 (0002): person who last edited it by hand
+      edited_at       timestamptz                                      -- v0.5 (0002): when; NULL = never edited by hand
     );
     CREATE INDEX entity_name_trgm ON entity USING gin (name gin_trgm_ops);
     CREATE INDEX entity_lifespan  ON entity (start_year, end_year);   -- pick the state alive in a year (D8)
@@ -852,7 +957,9 @@ is the input of the first store migration.
       status         dict_status NOT NULL DEFAULT 'auto',
       merged_into_id bigint REFERENCES location(id),
       created_by_job bigint,                                           -- job that created the row (D7)
-      created_at     timestamptz NOT NULL DEFAULT now()
+      created_at     timestamptz NOT NULL DEFAULT now(),
+      edited_by      text,                                             -- v0.5 (0002)
+      edited_at      timestamptz
     );
     CREATE INDEX location_geom     ON location USING gist (geom);
     CREATE INDEX location_name_trgm ON location USING gin (name gin_trgm_ops);
@@ -909,6 +1016,8 @@ is the input of the first store migration.
       generated       boolean NOT NULL DEFAULT false,
       created_by_run  bigint,                    -- extraction_run.id
       created_at      timestamptz NOT NULL DEFAULT now(),
+      edited_by       text,                      -- v0.5 (0002): person who last edited it by hand
+      edited_at       timestamptz,
       CHECK (year_from <> 0 AND year_to <> 0),
       CHECK (year_from <= year_to),
       CHECK (year_from >= -300000),                              -- start of prehistory (D10)
@@ -1013,6 +1122,8 @@ is the input of the first store migration.
       created_by_job  text,
       created_by_run  bigint,                                  -- extraction_run.id
       created_at      timestamptz NOT NULL DEFAULT now(),
+      edited_by       text,                                    -- v0.5 (0002)
+      edited_at       timestamptz,
       CHECK (from_cohort_id <> to_cohort_id),
       CHECK (direction = 'forward' OR from_cohort_id < to_cohort_id),   -- a two-way link is stored once
       CHECK (direction = 'both' OR effect_reverse IS NULL)

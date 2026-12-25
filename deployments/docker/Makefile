@@ -1,6 +1,6 @@
 COMPOSE = docker compose
 
-.PHONY: up down topics debug logs ui-logs ps reset secrets db db-psql db-reset
+.PHONY: up down topics debug logs ui-logs ps reset secrets db db-psql db-migrate db-reset
 
 up:            ## start Kafka, create topics, start Kafka UI (http://127.0.0.1:8081)
 	$(COMPOSE) up -d --wait kafka
@@ -42,6 +42,9 @@ db: secrets    ## start the database and the pgAdmin companion (http://127.0.0.1
 
 db-psql:       ## psql as the owner inside the db container
 	$(COMPOSE) exec db psql -U chronomap chronomap
+
+db-migrate:    ## apply migrations/0002_manual_edit.sql to an EXISTING database (v0.5; idempotent)
+	$(COMPOSE) exec -T db psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0002_manual_edit.sql
 
 db-reset:      ## stop db + companion and DELETE pgdata/pgadmindata (schema and mock data are re-applied on next `make db`)
 	$(COMPOSE) rm -sf db-companion db

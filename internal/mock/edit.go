@@ -1,0 +1,438 @@
+package mock
+
+import (
+	"errors"
+	"fmt"
+	"sort"
+	"strings"
+	"time"
+
+	"chronomap/internal/model"
+)
+
+// The Edit tab on the mock. It follows the rules of the store (spec: manual
+// editing): a create never merges into an existing row, a delete is refused
+// while something points at the row, every change is tagged with the person
+// and the time.
+
+// initDictionary derives the entity and location rows from the seed cohorts and
+// links each cohort to them by id.
+func (b *Backend) initDictionary() {
+	for i := range b.cohorts {
+		b.linkByName(&b.cohorts[i])
+	}
+	b.conCats = []model.ConnCategory{{Slug: "cause", Name: "Cause", Directed: true}, {Slug: "parallel", Name: "Parallel", Directed: false}}
+}
+
+// linkByName links a cohort that only has an entity and a place name (seed
+// data, an approved candidate) to dictionary rows, adding the rows it lacks.
+// The caller holds the lock.
+func (b *Backend) linkByName(c *model.Cohort) {
+	ent, loc := 0, 0
+	for _, e := range b.ents {
+		if e.Name == c.Entity {
+			ent = e.ID
+		}
+	}
+	for _, l := range b.locs {
+		if l.Name == c.Place {
+			loc = l.ID
+		}
+	}
+	if ent == 0 {
+		b.nextEnt++
+		ent = b.nextEnt
+		b.ents = append(b.ents, model.Entity{ID: ent, Kind: "other", Name: c.Entity})
+	}
+	if loc == 0 {
+		b.nextLoc++
+		loc = b.nextLoc
+		b.locs = append(b.locs, model.Location{ID: loc, Kind: "other", Name: c.Place,
+			Lon: c.Lon, Lat: c.Lat, HasGeo: true, Precision: "approximate"})
+	}
+	c.Entities = []model.Ref{{ID: ent}}
+	c.Locations = []model.Ref{{ID: loc}}
+}
+
+func (b *Backend) entIdx(id int) int {
+	for i := range b.ents {
+		if b.ents[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (b *Backend) locIdx(id int) int {
+	for i := range b.locs {
+		if b.locs[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (b *Backend) cohortIdx(id int) int {
+	for i := range b.cohorts {
+		if b.cohorts[i].ID == id {
+			return i
+		}
+	}
+	return -1
+}
+
+func (b *Backend) cohortCount(refs func(model.Cohort) []model.Ref, id int) int {
+	n := 0
+	for _, c := range b.cohorts {
+		for _, r := range refs(c) {
+			if r.ID == id {
+				n++
+				break
+			}
+		}
+	}
+	return n
+}
+
+func entRefs(c model.Cohort) []model.Ref { return c.Entities }
+func locRefs(c model.Cohort) []model.Ref { return c.Locations }
+
+func (b *Backend) connCount(cohortID int) int {
+	n := 0
+	for _, k := range b.conns {
+		if k.From == cohortID || k.To == cohortID {
+			n++
+		}
+	}
+	return n
+}
+
+// AllCohorts returns the cohorts of every status.
+func (b *Backend) AllCohorts() []model.Cohort {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := append([]model.Cohort(nil), b.cohorts...)
+	for _, c := range b.cands {
+		if c.Status == "approved" {
+			continue
+		}
+		cc := c.Cohort
+		cc.Status = map[string]string{"pending": "needs_review", "rejected": "rejected"}[c.Status]
+		out = append(out, cc)
+	}
+	return out
+}
+
+// Entities returns the entity rows, with how many cohorts use each.
+func (b *Backend) Entities() []model.Entity {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := append([]model.Entity(nil), b.ents...)
+	for i := range out {
+		out[i].Cohorts = b.cohortCount(entRefs, out[i].ID)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return model.Fold(out[i].Name) < model.Fold(out[j].Name) })
+	return out
+}
+
+// Locations returns the location rows, with how many cohorts use each.
+func (b *Backend) Locations() []model.Location {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := append([]model.Location(nil), b.locs...)
+	for i := range out {
+		out[i].Cohorts = b.cohortCount(locRefs, out[i].ID)
+	}
+	sort.SliceStable(out, func(i, j int) bool { return model.Fold(out[i].Name) < model.Fold(out[j].Name) })
+	return out
+}
+
+// ConnCategories returns the connection categories.
+func (b *Backend) ConnCategories() []model.ConnCategory {
+	return append([]model.ConnCategory(nil), b.conCats...)
+}
+
+// Connections returns the connections that touch a cohort.
+func (b *Backend) Connections(cohortID int) []model.Connection {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var out []model.Connection
+	for _, k := range b.conns {
+		if k.From == cohortID || k.To == cohortID {
+			out = append(out, k)
+		}
+	}
+	return out
+}
+
+// Usage counts what still points at a row.
+func (b *Backend) Usage(target string, id int) model.Usage {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch target {
+	case "entity":
+		return model.Usage{Cohorts: b.cohortCount(entRefs, id)}
+	case "location":
+		return model.Usage{Cohorts: b.cohortCount(locRefs, id)}
+	case "cohort":
+		return model.Usage{Connections: b.connCount(id)}
+	}
+	return model.Usage{}
+}
+
+func tag(by string) (string, time.Time) { return by, time.Now() }
+
+// SaveEntity creates (ID 0) or updates an entity as the person by.
+func (b *Backend) SaveEntity(by string, e model.Entity) (int, error) {
+	e.Name = strings.TrimSpace(e.Name)
+	if e.Name == "" || e.Kind == "" {
+		return 0, errors.New("entity needs a kind and a name")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := b.entIdx(e.ID)
+	if e.ID != 0 && i < 0 {
+		return 0, fmt.Errorf("entity %d does not exist", e.ID)
+	}
+	for _, o := range b.ents {
+		if o.ID != e.ID && o.Kind == e.Kind && strings.EqualFold(o.Name, e.Name) {
+			return 0, fmt.Errorf("entity %d (%s) already exists; edit it instead of creating a second one", o.ID, o.Name)
+		}
+	}
+	e.EditedBy, e.EditedAt = tag(by)
+	if i < 0 {
+		b.nextEnt++
+		e.ID = b.nextEnt
+		b.ents = append(b.ents, e)
+		return e.ID, nil
+	}
+	b.ents[i] = e
+	for k := range b.cohorts { // the map and lists show the first entity by name
+		if len(b.cohorts[k].Entities) > 0 && b.cohorts[k].Entities[0].ID == e.ID {
+			b.cohorts[k].Entity = e.Name
+		}
+	}
+	return e.ID, nil
+}
+
+// SaveLocation creates (ID 0) or updates a location as the person by.
+func (b *Backend) SaveLocation(by string, l model.Location) (int, error) {
+	l.Name = strings.TrimSpace(l.Name)
+	if l.Name == "" || l.Kind == "" {
+		return 0, errors.New("location needs a kind and a name")
+	}
+	if l.HasGeo && (l.Lon < -180 || l.Lon > 180 || l.Lat < -90 || l.Lat > 90) {
+		return 0, errors.New("lon/lat out of range")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := b.locIdx(l.ID)
+	if l.ID != 0 && i < 0 {
+		return 0, fmt.Errorf("location %d does not exist", l.ID)
+	}
+	for _, o := range b.locs {
+		if o.ID != l.ID && o.Kind == l.Kind && strings.EqualFold(o.Name, l.Name) {
+			return 0, fmt.Errorf("location %d (%s) already exists; edit it instead of creating a second one", o.ID, o.Name)
+		}
+	}
+	l.EditedBy, l.EditedAt = tag(by)
+	if i < 0 {
+		b.nextLoc++
+		l.ID = b.nextLoc
+		b.locs = append(b.locs, l)
+		return l.ID, nil
+	}
+	b.locs[i] = l
+	for k := range b.cohorts {
+		b.placeCohort(&b.cohorts[k])
+	}
+	return l.ID, nil
+}
+
+// placeCohort sets the first entity name and the first place with a point,
+// which is what the map and the lists show.
+func (b *Backend) placeCohort(c *model.Cohort) {
+	c.Entity, c.Place, c.Lon, c.Lat = "", "", 0, 0
+	if len(c.Entities) > 0 {
+		if i := b.entIdx(c.Entities[0].ID); i >= 0 {
+			c.Entity = b.ents[i].Name
+		}
+	}
+	for _, r := range c.Locations {
+		if i := b.locIdx(r.ID); i >= 0 && b.locs[i].HasGeo {
+			c.Place, c.Lon, c.Lat = b.locs[i].Name, b.locs[i].Lon, b.locs[i].Lat
+			return
+		}
+	}
+}
+
+// SaveCohort creates (ID 0) or updates a cohort as the person by.
+func (b *Backend) SaveCohort(by string, c model.Cohort) (int, error) {
+	c.Title, c.Summary = strings.TrimSpace(c.Title), strings.TrimSpace(c.Summary)
+	if c.Title == "" || c.Summary == "" {
+		return 0, errors.New("a cohort needs a title and a summary")
+	}
+	if c.YearTo == 0 {
+		c.YearTo = c.Year
+	}
+	if c.Year == 0 || c.Year > c.YearTo {
+		return 0, fmt.Errorf("years %d..%d are not valid (signed, no year 0, from <= to)", c.Year, c.YearTo)
+	}
+	if c.Significance < 0 || c.Significance > 100 {
+		return 0, errors.New("significance must be 0..100")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	i := b.cohortIdx(c.ID)
+	if c.ID == 0 {
+		if len(c.Entities) == 0 || len(c.Locations) == 0 || c.Source == "" {
+			return 0, errors.New("a new cohort needs at least one entity, one location and one source")
+		}
+		for _, o := range b.cohorts {
+			if strings.EqualFold(o.Title, c.Title) && o.Year >= c.Year-1 && o.Year <= c.Year+1 {
+				return 0, fmt.Errorf("cohort %d already has this title and year; edit it instead of creating a second one", o.ID)
+			}
+		}
+	} else if i < 0 {
+		return 0, fmt.Errorf("cohort %d does not exist", c.ID)
+	}
+	for _, r := range c.Entities {
+		if b.entIdx(r.ID) < 0 {
+			return 0, fmt.Errorf("entity %d does not exist", r.ID)
+		}
+	}
+	for _, r := range c.Locations {
+		if b.locIdx(r.ID) < 0 {
+			return 0, fmt.Errorf("location %d does not exist", r.ID)
+		}
+	}
+	c.Status = "published"
+	c.EditedBy, c.EditedAt = tag(by)
+	if i >= 0 {
+		old := b.cohorts[i]
+		if c.Source == "" {
+			c.Source = old.Source
+		}
+		c.Lon, c.Lat = old.Lon, old.Lat
+		b.placeCohort(&c)
+		b.cohorts[i] = c
+		return c.ID, nil
+	}
+	b.nextID++
+	c.ID = b.nextID
+	b.placeCohort(&c)
+	b.cohorts = append(b.cohorts, c)
+	return c.ID, nil
+}
+
+// SaveConnection creates (ID 0) or updates a connection as the person by.
+func (b *Backend) SaveConnection(by string, k model.Connection) (int, error) {
+	if k.Direction == "" {
+		k.Direction = "forward"
+	}
+	if k.From == k.To {
+		return 0, errors.New("a connection never connects a cohort to itself")
+	}
+	if strings.TrimSpace(k.Description) == "" || strings.TrimSpace(k.Effect) == "" {
+		return 0, errors.New("a connection needs a description and an effect")
+	}
+	if k.Direction != "both" {
+		k.EffectReverse = ""
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	known := false
+	for _, c := range b.conCats {
+		known = known || c.Slug == k.Category
+	}
+	if !known {
+		return 0, fmt.Errorf("connection category %q does not exist", k.Category)
+	}
+	fi, ti := b.cohortIdx(k.From), b.cohortIdx(k.To)
+	if fi < 0 || ti < 0 {
+		return 0, errors.New("both ends must be published cohorts")
+	}
+	if k.Direction == "both" && k.From > k.To {
+		k.From, k.To = k.To, k.From
+	}
+	k.FromTitle, k.ToTitle = b.cohorts[b.cohortIdx(k.From)].Title, b.cohorts[b.cohortIdx(k.To)].Title
+	k.Status = "published"
+	k.EditedBy, k.EditedAt = tag(by)
+	at := -1
+	for j, o := range b.conns {
+		if o.ID == k.ID && k.ID != 0 {
+			at = j
+		} else if o.From == k.From && o.To == k.To && o.Category == k.Category {
+			return 0, fmt.Errorf("connection %d already links these cohorts in this category; edit it instead of creating a second one", o.ID)
+		}
+	}
+	if k.ID != 0 && at < 0 {
+		return 0, fmt.Errorf("connection %d does not exist", k.ID)
+	}
+	if at >= 0 {
+		b.conns[at] = k
+		return k.ID, nil
+	}
+	b.nextConn++
+	k.ID = b.nextConn
+	b.conns = append(b.conns, k)
+	return k.ID, nil
+}
+
+// Delete removes a row as the person by (spec: the delete checks).
+func (b *Backend) Delete(by, target string, id int, withConnections bool) error {
+	if by == "" {
+		return errors.New("a delete needs the person who makes it")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	switch target {
+	case "entity":
+		i := b.entIdx(id)
+		if i < 0 {
+			return fmt.Errorf("entity %d does not exist", id)
+		}
+		if n := b.cohortCount(entRefs, id); n > 0 {
+			return fmt.Errorf("entity %d is used by %d cohorts and 0 other rows; change or delete those first", id, n)
+		}
+		b.ents = append(b.ents[:i], b.ents[i+1:]...)
+	case "location":
+		i := b.locIdx(id)
+		if i < 0 {
+			return fmt.Errorf("location %d does not exist", id)
+		}
+		if n := b.cohortCount(locRefs, id); n > 0 {
+			return fmt.Errorf("location %d is used by %d cohorts and 0 other rows; change or delete those first", id, n)
+		}
+		b.locs = append(b.locs[:i], b.locs[i+1:]...)
+	case "cohort":
+		i := b.cohortIdx(id)
+		if i < 0 {
+			return fmt.Errorf("cohort %d does not exist", id)
+		}
+		if n := b.connCount(id); n > 0 {
+			if !withConnections {
+				return fmt.Errorf("cohort %d has %d connections; delete them first or confirm deleting them with the cohort", id, n)
+			}
+			kept := b.conns[:0]
+			for _, k := range b.conns {
+				if k.From != id && k.To != id {
+					kept = append(kept, k)
+				}
+			}
+			b.conns = kept
+		}
+		b.cohorts = append(b.cohorts[:i], b.cohorts[i+1:]...)
+	case "connection":
+		for j, k := range b.conns {
+			if k.ID == id {
+				b.conns = append(b.conns[:j], b.conns[j+1:]...)
+				return nil
+			}
+		}
+		return fmt.Errorf("connection %d does not exist", id)
+	default:
+		return errors.New("unknown row kind " + target)
+	}
+	return nil
+}

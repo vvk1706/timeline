@@ -8,7 +8,7 @@ commands and events. Image, listeners, limits, retention, the differences
 between Compose and Kubernetes, the topic script and the build Makefile.
 
 Status: built Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker
-Compose and Kubernetes. No container uses it yet.
+Compose and Kubernetes. Used by web and store; agents are not built.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -191,9 +191,12 @@ Only two variables differ and are set by the descriptors, not by the image:
   | Storage    | volume kafkadata             | volumeClaimTemplate           |
   |            |                              | kafkadata, 5 Gi               |
   +------------+------------------------------+-------------------------------+
-  | Health     | kafka-broker-api-versions.sh | the same command as startup   |
-  |            | every 10 s, start period 20  | probe (12 x 10 s) and         |
-  |            | s, 12 retries                | readiness probe               |
+  | Health     | nc -z 127.0.0.1:9092 every   | kafka-broker-api-versions.sh  |
+  |            | 30 s, start period 20 s, 12  | as startup probe (12 x 10 s)  |
+  |            | retries (the heavier         | and readiness probe           |
+  |            | kafka-broker-api-versions.sh |                               |
+  |            | check is commented out in    |                               |
+  |            | the file)                    |                               |
   +------------+------------------------------+-------------------------------+
   | Resources  | none set                     | request 250m CPU and 768 Mi,  |
   |            |                              | limit 1536 Mi                 |

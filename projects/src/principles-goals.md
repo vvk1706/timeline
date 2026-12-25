@@ -11,7 +11,7 @@ Show the history of humankind on one world map. The user moves a time gauge to a
 
 1. **G1.** One map of the Earth is the main and only canvas.
 2. **G2.** Time is navigated through a time gauge. The target gauge steps one decade at a time from 3000 BCE to now and uses wider steps (100 / 1,000 / 10,000 years) in prehistory (see [time buckets](data-model#time-buckets)).
-3. **G3.** Information is collected from the internet automatically by agents.
+3. **G3.** Information can be obtained from internet with help of AI agents as well as created/edited/deleted manually.
 4. **G4.** Every fact is normalised into the shape ENTITY / FIGURE, then WHAT HAPPENED, then WHERE, then WHEN, and stored in a database. This record is called a **cohort** ([data model](data-model#cohort)).
 5. **G5.** Every fact keeps its source, so the user can verify it.
 6. **G6.** Separate containers: web, agents, store, kafka, db, plus helpers, the operator companions and the command-center (see [building blocks](building-blocks#catalogue)).
@@ -27,8 +27,7 @@ Show the history of humankind on one world map. The user moves a time gauge to a
 
 ## Non-goals (v1) {#non-goals}
 
-- No user accounts, comments or social features. There is one local user (D11).
-- No editing of history by end users; review is done by the single local user.
+- No user accounts, comments or social features. There is one local user (D11); manual edits carry that user's configured id (D27).
 - No 3D globe and no native mobile app.
 - No attempt to be a complete encyclopaedia; coverage grows over time.
 
@@ -73,7 +72,7 @@ Every decision has a short id. "Where" points to the document that holds the det
 | Id | Decision | Where |
 |---|---|---|
 | D1-D6 | Dictionary rules: cohorts hold ids only, provenance and status on every row, alias lookup before creation, admin merge with redirects, names valid for the cohort date, dictionaries feed the facets. | [data model](data-model#dictionary-rules) |
-| D7 | Dictionaries grow only through agent runs. No bulk import and no seed data. | [data model](data-model#dictionary-rules), [agents](agents#resolver) |
+| D7 | Dictionaries can grow or decrease by agents or user. User can edit dictionaries (create/edit/delete). | [data model](data-model#dictionary-rules), [agents](agents#resolver) |
 | D8 | Historical countries are separate entity rows linked by `successor_of` / `part_of`. | [data model](data-model#dictionary-rules) |
 | D9 | LLM provider, model and budget are configuration. The control UI is the command-center container (D24). | [agents](agents#llm), [command-center](command-center#settings) |
 | D10 | Prehistory is in v1; the gauge uses time buckets of 10 / 100 / 1,000 / 10,000 years. | [data model](data-model#time-buckets) |
@@ -93,6 +92,7 @@ Every decision has a short id. "Where" points to the document that holds the det
 | D24 | (0.4+) **A command-center container** is the control plane: agent control, settings, budgets, job oversight, dead letters, data administration, audit. It replaces the "Command Center page" idea of D9 stage 2 and is the only container that issues control commands. Packaging and technology are decided later. | [command-center](command-center) |
 | D25 | (0.4+) **Connections** link two cohorts one-way or two-way, with a category from an editable list, a free description and an effect. They are data, not part of the cohort. Shape fixed, vocabularies and technology open. | [data model](data-model#connections) |
 | D26 | (0.4+) **A connection builder agent** proposes candidate connections from stored cohorts; a person reviews them; nothing is published automatically. | [agents](agents#connections) |
+| D27 | (0.5) **Manual edits are tagged with a user id.** A person can create, change and delete cohorts, entities, locations and connections in the Edit tab. Every row changed by hand carries `edited_by` (the user id) and `edited_at` (the time). The user id is a configured value (`EDITOR_ID`, default `local-editor`) because D11 means there is no login; it is a label, not proof of identity. A manual create never merges into an existing row, and a delete is refused while something still points at the row. | [data model](data-model#manual-edit), [store](store#manual-edit), [web UI](web-ui#edit-tab) |
 
 ## Glossary {#glossary}
 

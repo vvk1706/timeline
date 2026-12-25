@@ -1,7 +1,7 @@
 title: Container: kafka
 group: container
 order: 40
-status: built Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. No container uses it yet.
+status: built Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. Used by web and store; agents are not built.
 summary: The message broker: one Apache Kafka node in KRaft mode, the durable log of all commands and events. Image, listeners, limits, retention, the differences between Compose and Kubernetes, the topic script and the build Makefile.
 ---
 ## Role {#role}
@@ -53,7 +53,7 @@ Only two variables differ and are set by the descriptors, not by the image:
 | Workload | one container, `restart: unless-stopped` | StatefulSet, 1 replica |
 | Network | `busnet` (internal) | headless Service `kafka`, `publishNotReadyAddresses: true`; NetworkPolicy allows only pods labelled `timeline/bus-client=true` |
 | Storage | volume `kafkadata` | volumeClaimTemplate `kafkadata`, 5 Gi |
-| Health | `kafka-broker-api-versions.sh` every 10 s, start period 20 s, 12 retries | the same command as startup probe (12 x 10 s) and readiness probe |
+| Health | `nc -z 127.0.0.1:9092` every 30 s, start period 20 s, 12 retries (the heavier `kafka-broker-api-versions.sh` check is commented out in the file) | `kafka-broker-api-versions.sh` as startup probe (12 x 10 s) and readiness probe |
 | Resources | none set | request 250m CPU and 768 Mi, limit 1536 Mi |
 | User | image default | 1000, `fsGroup` 1000, `enableServiceLinks: false` (a Service named `kafka` would inject a bogus `KAFKA_PORT`), capabilities dropped, `RuntimeDefault` seccomp |
 

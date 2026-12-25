@@ -39,6 +39,12 @@ type Backend struct {
 	cohort cache[[]model.Cohort]
 	cands  cache[[]model.Candidate]
 
+	// Edit tab (v0.5)
+	allCohorts cache[[]model.Cohort]
+	ents       cache[[]model.Entity]
+	locs       cache[[]model.Location]
+	connCats   cache[[]model.ConnCategory]
+
 	mu   sync.Mutex
 	chat []model.ChatMsg
 }
@@ -77,13 +83,21 @@ func Start(ctx context.Context, brokers string, log *slog.Logger) (*Backend, fun
 		replies.Close()
 		return nil, nil, err
 	}
+	dict, err := bus.NewListener(brokers, bus.TopicDictionaryChange)
+	if err != nil {
+		prod.Close()
+		replies.Close()
+		events.Close()
+		return nil, nil, err
+	}
 	req := bus.NewRequester(prod, "web", bus.TopicQueryReplies)
 	b := New(prod, req, log)
 
 	go replies.Run(ctx, req.Deliver)
 	go events.Run(ctx, func(bus.Envelope) { b.invalidateCohorts() })
+	go dict.Run(ctx, func(bus.Envelope) { b.invalidateDictionary() })
 	go b.warm(ctx)
-	return b, func() { replies.Close(); events.Close(); prod.Close() }, nil
+	return b, func() { replies.Close(); events.Close(); dict.Close(); prod.Close() }, nil
 }
 
 // warm sends pings until the store answers, so that the reply listener has its
@@ -104,6 +118,15 @@ func (b *Backend) warm(ctx context.Context) {
 func (b *Backend) invalidateCohorts() {
 	b.cohort.clear()
 	b.cands.clear()
+	b.allCohorts.clear()
+}
+
+// invalidateDictionary drops the entity and location lists (and the cohort
+// lists, whose first entity and place come from them).
+func (b *Backend) invalidateDictionary() {
+	b.ents.clear()
+	b.locs.clear()
+	b.invalidateCohorts()
 }
 
 // Categories returns the active categories, ordered.
@@ -122,10 +145,21 @@ func (b *Backend) Categories() []model.Category {
 }
 
 func toCohort(v bus.CohortView) model.Cohort {
-	return model.Cohort{
+	c := model.Cohort{
 		ID: int(v.ID), Title: v.Title, Entity: v.Entity, Place: v.Place, Summary: v.Summary,
 		Category: v.Category, Lon: v.Lon, Lat: v.Lat, Year: v.Year, Significance: v.Significance, Source: v.Source,
+		YearTo: v.YearTo, Status: v.Status, EditedBy: v.EditedBy,
 	}
+	if v.EditedAt != nil {
+		c.EditedAt = *v.EditedAt
+	}
+	for _, e := range v.Entities {
+		c.Entities = append(c.Entities, model.Ref{ID: int(e.ID), Role: e.Role})
+	}
+	for _, l := range v.Locations {
+		c.Locations = append(c.Locations, model.Ref{ID: int(l.ID), Role: l.Role})
+	}
+	return c
 }
 
 // Cohorts returns the published cohorts that have a place on the map.

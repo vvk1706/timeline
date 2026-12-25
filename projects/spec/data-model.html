@@ -85,17 +85,18 @@
 <li class="l2"><a href="#connection-rules">5.2 Rules</a></li>
 <li class="l2"><a href="#connection-ui">5.3 Where they appear</a></li>
 <li class="l2"><a href="#connection-sources">5.4 Who creates them</a></li>
-<li><a href="#time">6 Time</a></li>
-<li class="l2"><a href="#time-buckets">6.1 Time buckets</a></li>
-<li class="l2"><a href="#when">6.2 WHEN: three levels</a></li>
-<li class="l2"><a href="#calendar">6.3 Calendar policy</a></li>
-<li><a href="#categories">7 Categories</a></li>
-<li><a href="#sources">8 Sources and licences</a></li>
-<li><a href="#jobs">9 Jobs and agent bookkeeping</a></li>
-<li><a href="#bookkeeping">10 Messaging bookkeeping</a></li>
-<li><a href="#indexes">11 Indexes, deduplication</a></li>
-<li><a href="#built">12 What is built today</a></li>
-<li><a href="#sql">13 SQL schema</a></li>
+<li><a href="#manual-edit">6 Manual editing</a></li>
+<li><a href="#time">7 Time</a></li>
+<li class="l2"><a href="#time-buckets">7.1 Time buckets</a></li>
+<li class="l2"><a href="#when">7.2 WHEN: three levels</a></li>
+<li class="l2"><a href="#calendar">7.3 Calendar policy</a></li>
+<li><a href="#categories">8 Categories</a></li>
+<li><a href="#sources">9 Sources and licences</a></li>
+<li><a href="#jobs">10 Jobs and agent bookkeeping</a></li>
+<li><a href="#bookkeeping">11 Messaging bookkeeping</a></li>
+<li><a href="#indexes">12 Indexes, deduplication</a></li>
+<li><a href="#built">13 What is built today</a></li>
+<li><a href="#sql">14 SQL schema</a></li>
 </ol></nav>
 <h2 id="overview"><span class="n">1</span>Overview</h2>
 <p>Everything in Chronomap is a <strong>cohort</strong>: one source-backed statement of the form ENTITY, what happened, WHERE, WHEN. Entity and location are rows of two <strong>key dictionaries</strong>; a cohort holds ids, never names. Cohorts are tied together by <strong>connections</strong> (cause, influence, parallel, ...), which carry their own category, description and effect (<a href="data-model.html#connections">connections</a>). Time is stored at three levels (precise year, optional date, time bucket). The cohort and dictionary tables are owned and written by the <a href="store.html#boundary">store</a> container only; other containers see this data as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
@@ -141,13 +142,17 @@
 </li>
 <li><strong>D6.</strong> Dictionaries have their own pages and APIs (<a href="apis.html#web-routes">APIs</a>) and are the source of the facets in the query panel.
 </li>
-<li><strong>D7.</strong> Dictionaries grow <strong>only</strong> through agent runs. There is no bulk import of Wikidata or GeoNames and no shipped seed data; a fresh installation starts with empty dictionaries (only the Natural Earth base map exists). Every row is created by the <a href="agents.html#resolver">Resolver</a> while it processes a job, always with its authority id and a link to the job. Consequences:
+<li><strong>D7.</strong> Dictionaries can grow or decrease by agents or user. The user can edit dictionaries (create/edit/delete). Both ways go through the store as commands (<code>entity.upsert</code>, <code>location.upsert</code>, <code>entity.delete</code>, <code>location.delete</code>). Consequences:
 <ul>
+<li>Agents: there is no bulk import of Wikidata or GeoNames; a fresh installation starts with empty dictionaries (only the Natural Earth base map exists) unless the optional mock data of the db init scripts is loaded. Every agent row is created by the <a href="agents.html#resolver">Resolver</a> while it processes a job, with its authority id and a link to the job.
+</li>
 <li>Exactness comes from authority ids, not from a local copy. When the local dictionary has no match, the Resolver asks the authority (Wikidata, GeoNames, Pleiades) and creates the row with that id.
 </li>
 <li>Hierarchies are built lazily: when a cohort needs a location, the Resolver also creates its missing parents up to country level.
 </li>
-<li>Pickers, facets and dictionary browsers show only what the agents have collected so far. A name that is not found offers "Research this name", a manual job.
+<li>User: rows created or edited by hand have no <code>created_by_job</code> and carry <code>edited_by</code> and <code>edited_at</code> (<a href="data-model.html#manual-edit">manual editing</a>). The Edit tab and the delete commands are built (0.5).
+</li>
+<li>Pickers, facets and dictionary browsers show what the agents and the user have stored so far. A name that is not found offers "Research this name", a manual job.
 </li>
 <li><code>/about</code> shows dictionary size and coverage per bucket, so users see how complete the data is.
 </li></ul>
@@ -214,7 +219,7 @@
 </li></ul>
 <h2 id="connections"><span class="n">5</span>Connections</h2>
 <p>D25. A <strong>connection</strong> is a link between two cohorts: "this event is connected to that event, in this way, with this effect". Cohorts stay atomic statements; connections add the story between them (causes, consequences, influence, parallels) without copying facts. This section fixes the <strong>concept and the data shape</strong>; the technology, the vocabularies and the way connections are queried and drawn are decided later (Q19 to Q21).</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built. The shape below is the draft in <a href="data-model.html#sql">the SQL schema</a>.</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Partly built. The tables <code>connection</code>, <code>connection_category</code> and <code>connection_source</code> exist in the schema, the store handles <code>connection.upsert</code> and the review of connections, and the query kind <code>connections</code> returns the connections of a cohort. The database holds mock connections (5 categories, 6 connections). Not built: the connection builder agent, the connection part of the cohort card in web, the connection browser and <code>connection.category.edit</code>.</p></div>
 <h3 id="connection-shape"><span class="n">5.1</span>Shape</h3>
 <table><thead><tr><th>Part</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>ends</td><td>Two cohorts, <code>from</code> and <code>to</code>. A cohort may have many connections, and a pair may be connected in more than one way (one per category).</td></tr>
@@ -252,8 +257,36 @@
 </li>
 <li>A source that states a link outright (a Wikipedia sentence "as a result of ...") can be extracted together with the cohort. This is a possible later extension of the extractor and is not specified.
 </li></ul>
-<h2 id="time"><span class="n">6</span>Time</h2>
-<h3 id="time-buckets"><span class="n">6.1</span>Time buckets</h3>
+<h2 id="manual-edit"><span class="n">6</span>Manual editing</h2>
+<p>Since 0.5 a person can create, change and delete the four data entities by hand (G3, D7, D27). The rows say who did it.</p>
+<table><thead><tr><th>Column</th><th>Table</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>edited_by</code></td><td><code>entity</code>, <code>location</code>, <code>cohort</code>, <code>connection</code></td><td>The user id of the person who last changed the row by hand. Null: no person has touched it.</td></tr>
+<tr><td><code>edited_at</code></td><td>the same four</td><td>When that edit was committed (database time). Null together with <code>edited_by</code>.</td></tr>
+</tbody></table>
+<p>Rules:</p>
+<ol>
+<li><strong>Only a person sets the tag.</strong> The store writes <code>edited_by</code> and <code>edited_at</code> when the command carries <code>edited_by</code> (a manual command) and never when it does not (an agent). An agent that updates a row afterwards leaves the tag as it is, so the tag always names the last <strong>human</strong> editor.
+</li>
+<li><strong>One tag, no history.</strong> Only the last manual edit is kept. The outbox events carry <code>edited_by</code> as well, so Kafka keeps the trail within its retention (Q25).
+</li>
+<li><strong>A create does not merge.</strong> An agent that finds a near-duplicate merges into it (D3, connection rule 3). A person who asks for a new row gets <code>conflict</code> with the id of the row that exists.
+</li>
+<li><strong>A person's cohort and connection are published at once</strong>; a connection becomes <code>needs_review</code> while one of its ends is not published, as for agents.
+</li>
+<li><strong>An update by id replaces the fields of the Edit form</strong> (so an optional field can be cleared) and leaves the agent bookkeeping alone: tags, <code>generated</code>, <code>confidence</code>, and the review status of a connection.
+</li>
+<li><strong>Delete is checked</strong> against what still points at the row:
+</li></ol>
+<table><thead><tr><th>Delete of</th><th>Refused while</th><th>The person may</th></tr></thead><tbody>
+<tr><td>entity</td><td>a cohort uses it, or it was merged into this row</td><td>change those first</td></tr>
+<tr><td>location</td><td>a cohort uses it, a child place has it as parent, an entity has it as home, or it was merged into this row</td><td>change those first</td></tr>
+<tr><td>cohort</td><td>it has connections</td><td>confirm deleting its connections with it (<code>with_connections</code>)</td></tr>
+<tr><td>connection</td><td>never</td><td>delete it</td></tr>
+</tbody></table>
+<p>A cohort delete removes its entity, location, decade and source links (they cascade). Sources and dictionary rows stay.</p>
+<p>The user id is a short label (<code>EDITOR_ID</code>); see D27 and Q25 for why it is not an account.</p>
+<h2 id="time"><span class="n">7</span>Time</h2>
+<h3 id="time-buckets"><span class="n">7.1</span>Time buckets</h3>
 <p>The step width of the gauge depends on the era. In this set "decade" means "time bucket" unless 10 years is stated.</p>
 <table><thead><tr><th>Era</th><th>Bucket width</th><th>Steps</th></tr></thead><tbody>
 <tr><td>3000 BCE to now</td><td>10 years</td><td>about 500</td></tr>
@@ -262,7 +295,7 @@
 <tr><td>300,000 BCE to 100,001 BCE</td><td>10,000 years</td><td>20</td></tr>
 </tbody></table>
 <p><code>bucket(year) = floor(year / w) * w</code>, where w is the width of the era the year falls in. Examples: 1994 gives 1990, -44 gives -50, -3000 gives -3000, -3001 gives -3100, -10001 gives -11000, -100001 gives -110000. These edge conventions are fixed and tested. The function exists as <code>time_bucket(y)</code> in <a href="data-model.html#sql">the SQL appendix</a>.</p>
-<h3 id="when"><span class="n">6.2</span>WHEN: three levels</h3>
+<h3 id="when"><span class="n">7.2</span>WHEN: three levels</h3>
 <table><thead><tr><th>Field</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>year_from, year_to</td><td>Signed integers, always filled: the precise year or range, for example 1495..1498.</td></tr>
 <tr><td>month / day (from, to)</td><td>Optional. Stored as integers because SQL date types do not cover BCE and the Julian switch. Empty before 3000 BCE.</td></tr>
@@ -284,7 +317,7 @@
 </li>
 <li>The UI shows the most precise statement available: "20 July 1969" over "July 1969" over "1969" over "1960s".
 </li></ul>
-<h3 id="calendar"><span class="n">6.3</span>Calendar policy</h3>
+<h3 id="calendar"><span class="n">7.3</span>Calendar policy</h3>
 <p>Dates are kept as written in the source. Nothing is converted to the proleptic Gregorian calendar.</p>
 <ol>
 <li>If the source states the calendar ("Old Style", "O.S.", "Julian", "Gregorian"), use that.
@@ -299,7 +332,7 @@
 </li>
 <li>A display-time conversion is not part of v1; the stored data keeps it possible.
 </li></ol>
-<h2 id="categories"><span class="n">7</span>Categories</h2>
+<h2 id="categories"><span class="n">8</span>Categories</h2>
 <p>Categories are an editable table (D12), not a fixed list.</p>
 <table><thead><tr><th>Column</th><th>Meaning</th></tr></thead><tbody>
 <tr><td>slug</td><td>Unique, stable. Used in URLs and by the extractor.</td></tr>
@@ -315,7 +348,7 @@
 <tr><td>Delete</td><td>Only for a category with no cohorts.</td></tr>
 </tbody></table>
 <p>The extractor receives the active categories (slug and description) in its prompt and must answer with a slug. An unknown slug is stored as "other" and the proposal is kept in <code>cohort.tags</code>.</p>
-<h2 id="sources"><span class="n">8</span>Sources and licences</h2>
+<h2 id="sources"><span class="n">9</span>Sources and licences</h2>
 <p>Every cohort has at least one source. A <code>source</code> row keeps URL, title, publisher, licence and retrieval time; <code>cohort_source</code> links them and keeps a short quote. <code>raw_document</code> stores the cleaned fetched text under the id <code>sha256(cleaned text)</code>, so the id is known without asking the store (<a href="event-driven-design.html#large-content">event-driven design</a>).</p>
 <table><thead><tr><th>Source</th><th>Licence</th><th>Rule</th></tr></thead><tbody>
 <tr><td>Wikidata</td><td>CC0</td><td>Free to use.</td></tr>
@@ -325,7 +358,7 @@
 <tr><td>User-pasted text</td><td>The user's responsibility</td><td>Stored with the note "provided by the user".</td></tr>
 </tbody></table>
 <p>Agents respect robots.txt and terms of use and reach only allow-listed domains. LLM-generated summaries carry the flag <code>generated</code> and the UI marks them "generated from sources".</p>
-<h2 id="jobs"><span class="n">9</span>Jobs and agent bookkeeping</h2>
+<h2 id="jobs"><span class="n">10</span>Jobs and agent bookkeeping</h2>
 <p>Jobs are no longer a work queue in the database. The queue is Kafka. The store consumes the job topics and keeps these <strong>projections</strong> so the Agent Console can list and review jobs through query requests:</p>
 <table><thead><tr><th>Table</th><th>Content</th></tr></thead><tbody>
 <tr><td>job</td><td>Projection of the job life cycle: id (= job_id of the message), type, params, origin (manual, scheduled, follow_up), status, progress, last_error, timestamps.</td></tr>
@@ -335,7 +368,7 @@
 <tr><td>extraction_run</td><td>One LLM run: model, prompt version, stats. Also used by the connection builder.</td></tr>
 </tbody></table>
 <p>Job statuses: queued, running, paused, cancel_requested, done, failed, dead, cancelled. Job types: research_topic, research_entity, research_location, research_decade, fetch_url, extract_text, geocode, dedupe, validate, enrich_entity, refresh_source, build_connections (planned, D26). Priority, attempts and locking are Kafka concerns (topic choice, retry topics, consumer groups) and are not stored here.</p>
-<h2 id="bookkeeping"><span class="n">10</span>Messaging bookkeeping</h2>
+<h2 id="bookkeeping"><span class="n">11</span>Messaging bookkeeping</h2>
 <p>Two tables exist only because of the bus (<a href="event-driven-design.html#reliability">event-driven design</a>):</p>
 <ul>
 <li><code>outbox</code>: events written in the same transaction as the change they announce. A relay publishes them and sets <code>sent_at</code>.
@@ -343,7 +376,7 @@
 <li><code>processed_message</code>: <code>(message_id, consumer)</code>; a redelivered command finds its id here and has no second effect.
 </li></ul>
 <p><code>setting</code> holds runtime configuration (LLM provider, model, budget, agent switches), written through the <a href="command-center.html#settings">command-center</a>; it never holds secrets. <code>saved_view</code> holds bookmarked query states.</p>
-<h2 id="indexes"><span class="n">11</span>Indexes, deduplication</h2>
+<h2 id="indexes"><span class="n">12</span>Indexes, deduplication</h2>
 <p>Key indexes:</p>
 <ul>
 <li><code>cohort_decade (decade)</code> including <code>cohort_id</code>; <code>cohort (year_from, year_to)</code>; <code>cohort (category_id)</code>; GIN on <code>cohort.tags</code>.
@@ -370,18 +403,20 @@
 </li>
 <li>Connection: the pair of cohorts plus the category; the pair is unordered for a two-way link.
 </li></ul>
-<h2 id="built"><span class="n">12</span>What is built today</h2>
-<p>The web container maps the store's replies into <code>internal/model</code> (<code>internal/remote</code>), or reads <code>internal/mock</code> when no bus is configured. This is a deliberately reduced shape behind the seam (<a href="web.html#backend">web</a>). The mock rows below exist only in the mock; the database holds its own mock data from the db init scripts.</p>
-<table><thead><tr><th>Real model</th><th>Built today (<code>internal/model</code>)</th></tr></thead><tbody>
-<tr><td>Cohort with <code>entity_id</code>, <code>location_id</code></td><td><code>Cohort</code> with <code>Entity</code> and <code>Place</code> as plain strings, <code>Lon</code>, <code>Lat</code>, <code>Year</code>, <code>Significance</code>, <code>Source</code>. No month, day, calendar, bucket or confidence.</td></tr>
-<tr><td>Editable category table</td><td><code>Category</code> {slug, name, colour, glyph}. Starter set plus three Russian categories (Literature, Music, Architecture): 15 in total.</td></tr>
-<tr><td>Candidate from an agent</td><td><code>Candidate</code> = cohort + confidence + status + job. The mock agent answers five fixed topics.</td></tr>
-<tr><td>Query parameters (section 11 of the old spec)</td><td><code>Query</code>: <code>f</code>, <code>cat</code>, <code>ent</code>, <code>loc</code>, <code>from</code>, <code>to</code>, <code>q</code>, <code>cs</code>, <code>es</code>, <code>ls</code>. Fields are AND, values in a field are OR.</td></tr>
-<tr><td>12 categories, empty dictionaries</td><td>75 cohorts, 73 entity names and 57 place names as seed data, 15 of the cohorts Russian. This seed exists only in the mock and breaks D7 on purpose until the agents exist.</td></tr>
+<h2 id="built"><span class="n">13</span>What is built today</h2>
+<p>The database is built: <code>migrations/0001_init.sql</code> creates 27 tables, the <code>db</code> container applies it on the first start together with two roles (<code>store_rw</code>, <code>companion_ro</code>) and mock data, and the <code>store</code> container reads and writes it. The web container maps the store's replies into <code>internal/model</code> (<code>internal/remote</code>), or reads <code>internal/mock</code> when no bus is configured. This is a deliberately reduced shape behind the seam (<a href="web.html#backend">web</a>).</p>
+<table><thead><tr><th>Real model</th><th>Built today</th></tr></thead><tbody>
+<tr><td>Full schema (section <a href="data-model.html#sql">SQL schema</a>)</td><td>Created in the database by <code>migrations/0001_init.sql</code> (27 tables, PostGIS, pg_trgm). Applied by the db init scripts, not yet by a <code>migrate</code> job.</td></tr>
+<tr><td>Dictionaries and cohorts</td><td>Written through the store commands <code>entity.upsert</code>, <code>location.upsert</code>, <code>cohort.upsert</code> and <code>category.edit</code>. Deleting a dictionary row, <code>entity.merge</code> and relation edits are not built. No web page edits them yet.</td></tr>
+<tr><td>Cohort with <code>entity_id</code>, <code>location_id</code></td><td>In the database: the full shape (dates, calendar, precision, confidence, time buckets in <code>cohort_decade</code>). In web: <code>Cohort</code> with <code>Entity</code> and <code>Place</code> as plain strings, <code>Lon</code>, <code>Lat</code>, <code>Year</code>, <code>Significance</code>, <code>Source</code>. No month, day, calendar, bucket or confidence.</td></tr>
+<tr><td>Editable category table</td><td>Database: the 12 starter categories from the migration, editable through <code>category.edit</code>. Web mock: <code>Category</code> {slug, name, colour, glyph}, starter set plus three Russian categories: 15 in total.</td></tr>
+<tr><td>Candidate from an agent</td><td><code>Candidate</code> = cohort + confidence + status + job. Database: cohorts with status <code>needs_review</code> or <code>rejected</code>. The mock agent answers five fixed topics; no real agent exists.</td></tr>
+<tr><td>Query parameters</td><td><code>Query</code>: <code>f</code>, <code>cat</code>, <code>ent</code>, <code>loc</code>, <code>from</code>, <code>to</code>, <code>q</code>, <code>cs</code>, <code>es</code>, <code>ls</code>. Fields are AND, values in a field are OR. Filters run in web over the list returned by the store.</td></tr>
+<tr><td>Data</td><td>Database (mock data from <code>deployments/docker/db</code>): 19 locations, 25 entities, 18 cohorts (16 published on the map, 1 needs review, 1 rejected), 5 connection categories, 6 connections, 4 jobs. Web mock (only without <code>KAFKA_BROKERS</code>): 75 cohorts, 73 entity names, 57 place names, 15 of the cohorts Russian.</td></tr>
 </tbody></table>
 <p>Search folding (<code>model.Fold</code>) lower-cases and treats "e with diaeresis" as "e", so "петр" finds "Пётр". The same rule runs in <code>app.js</code>. Transliteration is not supported.</p>
-<h2 id="sql"><span class="n">13</span>SQL schema</h2>
-<p>The full target schema (PostgreSQL 16, PostGIS 3, pg_trgm). Not yet created; it is the input of the first store migration.</p>
+<h2 id="sql"><span class="n">14</span>SQL schema</h2>
+<p>The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by <code>migrations/0001_init.sql</code>; the listing below is the design copy.</p>
 <pre><code>-- Owned and written by the store container only (G12). web and agents have
 -- no connection to this database.
 CREATE EXTENSION IF NOT EXISTS postgis;
@@ -453,7 +488,9 @@ CREATE TABLE entity (
   status          dict_status NOT NULL DEFAULT &#x27;auto&#x27;,
   merged_into_id  bigint REFERENCES entity(id),
   created_by_job  bigint,                                          -- job that created the row (D7)
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                                            -- v0.5 (0002): person who last edited it by hand
+  edited_at       timestamptz                                      -- v0.5 (0002): when; NULL = never edited by hand
 );
 CREATE INDEX entity_name_trgm ON entity USING gin (name gin_trgm_ops);
 CREATE INDEX entity_lifespan  ON entity (start_year, end_year);   -- pick the state alive in a year (D8)
@@ -516,7 +553,9 @@ CREATE TABLE location (
   status         dict_status NOT NULL DEFAULT &#x27;auto&#x27;,
   merged_into_id bigint REFERENCES location(id),
   created_by_job bigint,                                           -- job that created the row (D7)
-  created_at     timestamptz NOT NULL DEFAULT now()
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  edited_by      text,                                             -- v0.5 (0002)
+  edited_at      timestamptz
 );
 CREATE INDEX location_geom     ON location USING gist (geom);
 CREATE INDEX location_name_trgm ON location USING gin (name gin_trgm_ops);
@@ -573,6 +612,8 @@ CREATE TABLE cohort (
   generated       boolean NOT NULL DEFAULT false,
   created_by_run  bigint,                    -- extraction_run.id
   created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                      -- v0.5 (0002): person who last edited it by hand
+  edited_at       timestamptz,
   CHECK (year_from &lt;&gt; 0 AND year_to &lt;&gt; 0),
   CHECK (year_from &lt;= year_to),
   CHECK (year_from &gt;= -300000),                              -- start of prehistory (D10)
@@ -677,6 +718,8 @@ CREATE TABLE connection (
   created_by_job  text,
   created_by_run  bigint,                                  -- extraction_run.id
   created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                                    -- v0.5 (0002)
+  edited_at       timestamptz,
   CHECK (from_cohort_id &lt;&gt; to_cohort_id),
   CHECK (direction = &#x27;forward&#x27; OR from_cohort_id &lt; to_cohort_id),   -- a two-way link is stored once
   CHECK (direction = &#x27;both&#x27; OR effect_reverse IS NULL)

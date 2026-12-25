@@ -10,10 +10,11 @@ Agents collect the data and propose connections between cohorts, Kafka carries
 everything, a store owns the database, companions let the operator look inside
 and one command-center steers.
 
-Status: partial Version 0.4 draft. Platform (Kafka, topics, Kafka UI,
-Kubernetes) and the web container on a mock are built; store, db, agents, the
-bus code, the companions, the command-center and connections are specified
-only.
+Status: partial Version 0.5 draft. Built: platform (Kafka, topics, Kafka UI,
+Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db,
+db-companion, the bus code, connection storage, manual create, edit and delete
+of all four data entities (D27). Not built: agents, agents-companion,
+command-center, migrate job, the store on Kubernetes.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -63,16 +64,17 @@ CONTENTS
   2  Documents
       2.1  General part
       2.2  Containers
-  3  Changes in 0.4
-      3.1  Structure
-      3.2  Architecture decisions added
-      3.3  Containers and platform
-      3.4  Product changes seen in the web container
-      3.5  Open questions added
-      3.6  Later changes D22 to D26
-      3.7  Decided later
-  4  Not built yet
-  5  Version 0.3
+  3  Changes in 0.5
+  4  Changes in 0.4
+      4.1  Structure
+      4.2  Architecture decisions added
+      4.3  Containers and platform
+      4.4  Product changes seen in the web container
+      4.5  Open questions added
+      4.6  Later changes D22 to D26
+      4.7  Decided later
+  5  Not built yet
+  6  Version 0.3
 
 
 -------------------------------------------------------------------------------
@@ -105,108 +107,162 @@ else describes what exists in the repository.
 
 2.1 General part
 
-  +------------------------------+-------------------------+------------------+
-  | Document                     | Content                 | Status           |
-  +==============================+=========================+==================+
-  | Principles, goals and        | Vision, goals,          | current          |
-  | decisions                    | principles P1-P13,      |                  |
-  | [spec/principles-goals.txt]  | scope, decisions        |                  |
-  |                              | D1-D26, glossary.       |                  |
-  +------------------------------+-------------------------+------------------+
-  | Data model                   | Dictionaries, cohort,   | target; mock     |
-  | [spec/data-model.txt]        | description fields,     | built            |
-  |                              | connections, time,      |                  |
-  |                              | categories, sources,    |                  |
-  |                              | jobs, the SQL schema,   |                  |
-  |                              | what is built today.    |                  |
-  +------------------------------+-------------------------+------------------+
-  | Event-driven design [spec/ev | Why Kafka only, the 34  | topics built, no |
-  | ent-driven-design.txt]       | topics, the envelope,   | traffic yet      |
-  |                              | patterns, reliability,  |                  |
-  |                              | rules.                  |                  |
-  +------------------------------+-------------------------+------------------+
-  | APIs [spec/apis.txt]         | HTTP routes, query      | routes built     |
-  |                              | string, SSE, JSON API,  |                  |
-  |                              | bus API, headers.       |                  |
-  +------------------------------+-------------------------+------------------+
-  | Building blocks              | Containers, diagram,    | current          |
-  | [spec/building-blocks.txt]   | networks, ports,        |                  |
-  |                              | images, hardening,      |                  |
-  |                              | Compose, Kubernetes,    |                  |
-  |                              | build order.            |                  |
-  +------------------------------+-------------------------+------------------+
-  | Quality, roadmap and risks   | Non-functional targets, | current          |
-  | [spec/quality-roadmap.txt]   | tests, milestones,      |                  |
-  |                              | risks, open questions.  |                  |
-  +------------------------------+-------------------------+------------------+
+  +------------------------------+------------------------+-------------------+
+  | Document                     | Content                | Status            |
+  +==============================+========================+===================+
+  | Principles, goals and        | Vision, goals,         | current           |
+  | decisions                    | principles P1-P13,     |                   |
+  | [spec/principles-goals.txt]  | scope, decisions       |                   |
+  |                              | D1-D27, glossary.      |                   |
+  +------------------------------+------------------------+-------------------+
+  | Data model                   | Dictionaries, cohort,  | schema built,     |
+  | [spec/data-model.txt]        | description fields,    | manual editing    |
+  |                              | connections, time,     | built (0.5);      |
+  |                              | categories, sources,   | agents not        |
+  |                              | jobs, the SQL schema,  |                   |
+  |                              | what is built today.   |                   |
+  +------------------------------+------------------------+-------------------+
+  | Event-driven design [spec/ev | Why Kafka only, the 34 | topics and bus    |
+  | ent-driven-design.txt]       | topics, the envelope,  | code built;       |
+  |                              | patterns, reliability, | carries web and   |
+  |                              | rules.                 | store traffic     |
+  +------------------------------+------------------------+-------------------+
+  | APIs [spec/apis.txt]         | HTTP routes, query     | routes and store  |
+  |                              | string, SSE, JSON API, | messages built    |
+  |                              | bus API, headers.      |                   |
+  +------------------------------+------------------------+-------------------+
+  | Building blocks              | Containers, diagram,   | current           |
+  | [spec/building-blocks.txt]   | networks, ports,       |                   |
+  |                              | images, hardening,     |                   |
+  |                              | Compose, Kubernetes,   |                   |
+  |                              | build order.           |                   |
+  +------------------------------+------------------------+-------------------+
+  | Quality, roadmap and risks   | Non-functional         | current           |
+  | [spec/quality-roadmap.txt]   | targets, tests,        |                   |
+  |                              | milestones, risks,     |                   |
+  |                              | open questions.        |                   |
+  +------------------------------+------------------------+-------------------+
 
 
 2.2 Containers
 
-  +-------------------------------+-------------------------+-----------------+
-  | Document                      | Role                    | Status          |
-  +===============================+=========================+=================+
-  | web [spec/web.txt]            | Presentation server,    | built (mock)    |
-  |                               | mock backend seam,      |                 |
-  |                               | security, process.      |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | Web UI [spec/web-ui.txt]      | Pages, map, query       | built (stage 1) |
-  |                               | panel, time gauge,      |                 |
-  |                               | scripts, HTML rules.    |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | command-center                | Control plane: agents,  | planned (D24)   |
-  | [spec/command-center.txt]     | settings, budgets,      |                 |
-  |                               | jobs, dead letters,     |                 |
-  |                               | audit.                  |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | agents [spec/agents.txt]      | Research pipeline,      | planned         |
-  |                               | connection builder,     |                 |
-  |                               | publishing policy, LLM  |                 |
-  |                               | configuration, Agent    |                 |
-  |                               | Console behaviour.      |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | agents-companion              | Read-only view of the   | planned (D23)   |
-  | [spec/agents-companion.txt]   | agents.                 |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | store [spec/store.txt]        | Command handlers,       | planned         |
-  |                               | projections, query      |                 |
-  |                               | executor, outbox.       |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | kafka [spec/kafka.txt]        | Broker image,           | built           |
-  |                               | listeners,              |                 |
-  |                               | per-deployment          |                 |
-  |                               | settings, topic script, |                 |
-  |                               | build.                  |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | kafka-companion               | Kafka UI image and      | built           |
-  | [spec/kafka-ui.txt]           | deployment.             |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | db [spec/db.txt]              | PostgreSQL and PostGIS, | planned         |
-  |                               | access rules, backup.   |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | db-companion                  | Read-only view of the   | planned (D23)   |
-  | [spec/db-companion.txt]       | database.               |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | topics [spec/topics.txt]      | One-shot job that       | built           |
-  |                               | creates the topics.     |                 |
-  +-------------------------------+-------------------------+-----------------+
-  | migrate [spec/migrate.txt]    | One-shot job that       | planned         |
-  |                               | creates the schema.     |                 |
-  +-------------------------------+-------------------------+-----------------+
+  +-----------------------------+-----------------------+---------------------+
+  | Document                    | Role                  | Status              |
+  +=============================+=======================+=====================+
+  | web [spec/web.txt]          | Presentation server,  | built               |
+  |                             | backend seam (store   |                     |
+  |                             | over Kafka or mock),  |                     |
+  |                             | security, process.    |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | Web UI [spec/web-ui.txt]    | Pages (Map, Agents,   | built (stage 1)     |
+  |                             | Edit), map, query     |                     |
+  |                             | panel, time gauge,    |                     |
+  |                             | scripts, HTML rules.  |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | command-center              | Control plane:        | planned (D24)       |
+  | [spec/command-center.txt]   | agents, settings,     |                     |
+  |                             | budgets, jobs, dead   |                     |
+  |                             | letters, audit.       |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | agents [spec/agents.txt]    | Research pipeline,    | planned             |
+  |                             | connection builder,   |                     |
+  |                             | publishing policy,    |                     |
+  |                             | LLM configuration,    |                     |
+  |                             | Agent Console         |                     |
+  |                             | behaviour.            |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | agents-companion            | Read-only view of the | planned (D23)       |
+  | [spec/agents-companion.txt] | agents.               |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | store [spec/store.txt]      | Command handlers,     | partial (no         |
+  |                             | projections, query    | projections,        |
+  |                             | executor, outbox.     | lookups or AST      |
+  |                             |                       | compiler)           |
+  +-----------------------------+-----------------------+---------------------+
+  | kafka [spec/kafka.txt]      | Broker image,         | built               |
+  |                             | listeners,            |                     |
+  |                             | per-deployment        |                     |
+  |                             | settings, topic       |                     |
+  |                             | script, build.        |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | kafka-companion             | Kafka UI image and    | built               |
+  | [spec/kafka-ui.txt]         | deployment.           |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | db [spec/db.txt]            | PostgreSQL and        | built (no backup)   |
+  |                             | PostGIS, access       |                     |
+  |                             | rules, backup.        |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | db-companion                | Read-only view of the | built (pgAdmin 4)   |
+  | [spec/db-companion.txt]     | database.             |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | topics [spec/topics.txt]    | One-shot job that     | built               |
+  |                             | creates the topics.   |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | migrate [spec/migrate.txt]  | One-shot job that     | planned (init       |
+  |                             | creates the schema.   | scripts do it       |
+  |                             |                       | today)              |
+  +-----------------------------+-----------------------+---------------------+
 
 
 -------------------------------------------------------------------------------
-3. CHANGES IN 0.4
+3. CHANGES IN 0.5
+-------------------------------------------------------------------------------
+
+Version 0.5 adds human editing of the data (goal G3, decision D7, now also
+D27). Everything below is built and tested; the notes say where it is
+specified.
+
+  - A fourth tab, Edit, with the same layout as Map: the map, the query panel
+    and the results list, plus an editor under the map (Edit tab
+    [spec/web-ui.txt, section 6]). One page edits all four data entities:
+    cohort, entity, location and connection. Each can be created, changed and
+    deleted.
+  - Delete checks the connections. A cohort that still has connections is
+    refused unless the person also confirms deleting them; an entity or a
+    location that cohorts use, or a location that has child places or is the
+    home of an entity, is refused. The page shows the counts before the person
+    asks (usage query) and the store enforces the same rule (store
+    [spec/store.txt, section 4.1]).
+  - Every manually changed row is tagged with the id of the person and the time
+    of the edit: edited_by and edited_at on entity, location, cohort and
+    connection, written by the store in the same transaction. The tag is shown
+    on the card, in the editor and in the lists, and carried in the change
+    events (data model [spec/data-model.txt, section 6]).
+  - Rules that differ from agents: a manual create never merges into an
+    existing row but answers conflict; a cohort or connection a person creates
+    is published at once (a connection is held back as needs_review while an
+    end is not published); an update by id leaves the agent bookkeeping alone
+    (store [spec/store.txt, section 4.1]).
+  - The user id is a configured value (EDITOR_ID, default local-editor), not a
+    login: D11 still holds (decision D27 [spec/principles-goals.txt, section
+    6], Q25).
+  - Bus: four delete commands, edited_by on the four upserts, five new query
+    kinds (cohorts_all, entities, locations, connection_categories, usage) and
+    the change deleted on the events (APIs [spec/apis.txt, section 7]).
+  - Database: migration migrations/0002_manual_edit.sql adds the two columns. A
+    new database gets it from the init scripts; an existing one needs make
+    db-migrate once (db [spec/db.txt, section 4]).
+  - Scripts: unchanged in number (three) and within budget; map.js grew by one
+    line (9.2 KB of 10 KB) so that the Edit tab opens a row with a normal page
+    load.
+
+Not part of 0.5: categories and connection categories are still edited by
+command only (the Edit tab has no category form), merging rows, undo and a
+history of edits (only the last edit is kept), and any login (Q25, Q14).
+
+
+-------------------------------------------------------------------------------
+4. CHANGES IN 0.4
 -------------------------------------------------------------------------------
 
 Version 0.3 was one file of 19 sections and three appendices. Version 0.4 is
 rebuilt around what was done in the first four days. Five further changes (D22
 to D26) were added afterwards and are described in the section below [section
-3.6]; they are specification only and the technology and architecture of each
+4.6]; they are specification only and the technology and architecture of each
 is decided later.
 
 
-3.1 Structure
+4.1 Structure
 
   - One file became a constellation: six general documents and nine container
     documents. The old sections map as follows: 1-2 to principles; 3 and 6 to
@@ -219,7 +275,7 @@ is decided later.
     generated by projects/build.py.
 
 
-3.2 Architecture decisions added
+4.2 Architecture decisions added
 
   +-----+---------------------------------------------------------------------+
   | Id  | Decision                                                            |
@@ -248,19 +304,21 @@ Also new: goal G13 and principles P1-P11 (principles
 [spec/principles-goals.txt, section 4]).
 
 
-3.3 Containers and platform
+4.3 Containers and platform
 
   - New and built: web (image chronomap-web:0.1, 11 MB), kafka-companion
     (timeline-kafka-companion:0.1), the thin broker image timeline-kafka:0.1,
     the topics one-shot job, and the Kubernetes manifests with a NetworkPolicy.
-    Networks busnet and uinet exist; dbnet and internet are planned.
+    Built since: db, db-companion (timeline-db-companion:0.1) and store
+    (chronomap-store:0.1). Networks busnet, dbnet and uinet exist; internet is
+    planned.
   - The topic list is now 34 topics: 6 commands, 3 events plus the compacted
     dictionary.changed, 4 request/reply, and 20 retry and dead-letter topics.
   - topics is a container in its own right; later it becomes store topics.
     migrate is specified as store migrate.
 
 
-3.4 Product changes seen in the web container
+4.4 Product changes seen in the web container
 
   - Map tab and Agents tab, both server-rendered with an inline SVG map; zoom,
     pan, live in-place query, hover link between list and map.
@@ -276,7 +334,7 @@ Also new: goal G13 and principles P1-P11 (principles
     uncompressed.
 
 
-3.5 Open questions added
+4.5 Open questions added
 
 Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep
 the mock seed as a demo dataset, which conflicts with D7). Q4 is answered in
@@ -284,10 +342,13 @@ practice by D17. Q19 to Q24 belong to the later changes below. The full list is
 in quality and roadmap [spec/quality-roadmap.txt, section 5].
 
 
-3.6 Later changes D22 to D26
+4.6 Later changes D22 to D26
 
-All five are specification only. Nothing is built, and the choice of
-technology, packaging and vocabulary is deferred on purpose.
+Status at the time of writing: D22 is built (no limits in the store and the
+schema); D23 is half built (db-companion exists, agents-companion does not);
+D25 is partly built (tables, connection.upsert, review); D24 and D26 are
+specification only. The choice of technology, packaging and vocabulary of the
+unbuilt parts is deferred on purpose.
 
   +-----+----------------------------------+----------------------------------+
   | Id  | Change                           | Where                            |
@@ -303,8 +364,9 @@ technology, packaging and vocabulary is deferred on purpose.
   +-----+----------------------------------+----------------------------------+
   | D23 | Two new read-only operator       | db-companion                     |
   |     | containers beside the Kafka UI:  | [spec/db-companion.txt],         |
-  |     | db-companion and                 | agents-companion                 |
-  |     | agents-companion.                | [spec/agents-companion.txt]      |
+  |     | db-companion (built, pgAdmin 4)  | agents-companion                 |
+  |     | and agents-companion (not        | [spec/agents-companion.txt]      |
+  |     | built).                          |                                  |
   +-----+----------------------------------+----------------------------------+
   | D24 | A command-center container for   | command-center                   |
   |     | command and control: agents,     | [spec/command-center.txt]        |
@@ -333,7 +395,7 @@ agent.control) in event-driven design [spec/event-driven-design.txt, section
 section 3].
 
 
-3.7 Decided later
+4.7 Decided later
 
   +-----------------------------------------------------------+---------------+
   | Topic                                                     | Question      |
@@ -351,24 +413,31 @@ section 3].
 
 
 -------------------------------------------------------------------------------
-4. NOT BUILT YET
+5. NOT BUILT YET
 -------------------------------------------------------------------------------
 
-For orientation, the work that separates the current state from the target:
+For orientation, the work that separates the current state from the target.
+Built since the first draft: internal/bus, the round trip web, Kafka, store,
+and the db and db-companion containers.
 
-  1. internal/bus and a hello round trip web, Kafka, store (build order
-     [spec/building-blocks.txt, section 10]).
-  2. store and db with migrations (store [spec/store.txt], db [spec/db.txt],
-     migrate [spec/migrate.txt]).
+  1. The migrate job (store migrate) in place of the db init scripts (migrate
+     [spec/migrate.txt]), and the store on Kubernetes (store [spec/store.txt,
+     section 9]).
+  2. Job projections, lookup requests and the query AST in the store (store
+     [spec/store.txt]).
   3. agents, starting with the Wikidata path (agents [spec/agents.txt, section
      11]).
-  4. Removing the mock from web (web [spec/web.txt, section 10]).
-  5. A script and CSS budget decision for the map size (quality
+  4. Manual edit of categories and connection categories, merging rows, and a
+     history of edits (G3, D7) (quality [spec/quality-roadmap.txt, section 3],
+     M10). Manual create, edit and delete of the four data entities is built in
+     0.5.
+  5. Removing the mock from web (web [spec/web.txt, section 10]).
+  6. A script and CSS budget decision for the map size (quality
      [spec/quality-roadmap.txt, section 1.1]).
 
 
 -------------------------------------------------------------------------------
-5. VERSION 0.3
+6. VERSION 0.3
 -------------------------------------------------------------------------------
 
 The previous single-file specification (137 KB, sections 1-19 and appendices

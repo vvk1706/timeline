@@ -72,7 +72,7 @@
 <h1>Job: migrate</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The one-shot job that creates and upgrades the database schema and inserts the starter categories, then exits.</p>
-<p><span class="st planned">planned</span>Not built. Runs as <code>store migrate</code> once db exists (M0).</p>
+<p><span class="st planned">planned</span>Not built. The schema is applied today by the db init scripts; <code>store migrate</code> is the target.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#steps">2 What it does</a></li>
@@ -82,7 +82,7 @@
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>migrate brings the database to the schema version the current store expects, inserts the starter categories (D12) on first run, and exits. The store starts only after it completed successfully. It is the only container besides store that holds the database password, and it is the only one that runs DDL.</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built. There is no <code>migrations/</code> directory and no <code>cmd/store</code>.</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Not built as a job. <code>migrations/0001_init.sql</code> exists and <code>cmd/store</code> exists, but <code>cmd/store</code> only runs the service; it has no <code>migrate</code> subcommand, no <code>schema_migration</code> table and no advisory lock. Today the <code>db</code> container applies the schema, the roles, the grants and the mock data from its init scripts on the first start of an empty volume (<a href="db.html#role">db</a>); the starter categories are part of the schema file. A later migration needs a volume reset.</p></div>
 <h2 id="steps"><span class="n">2</span>What it does</h2>
 <ol>
 <li>Wait for the database (health check).

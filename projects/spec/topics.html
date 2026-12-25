@@ -101,7 +101,7 @@
 </tbody></table>
 <p>Kubernetes Jobs are immutable, so <code>make up</code> deletes the old Job before applying. To run it again by hand: <code>make topics</code> in <code>deployments/docker</code>, or <code>make up</code> in <code>deployments/k8s</code>.</p>
 <h2 id="dependencies"><span class="n">5</span>Dependencies</h2>
-<p>Later containers wait for it: store starts only after <code>topics</code> completed successfully (<a href="building-blocks.html#compose">start order</a>).</p>
+<p>In the target, later containers wait for it. Today the compose service <code>store</code> waits only for a healthy kafka and db; <code>make up</code> runs <code>topics</code> right after kafka is healthy (<a href="building-blocks.html#compose">start order</a>).</p>
 <h2 id="planned"><span class="n">6</span>Planned</h2>
 <p>The job moves into the store image as <code>store topics</code>, so there is one image for all one-shot database and bus setup (<a href="store.html#image">store</a>). The topic list then lives in Go next to the message types in <code>internal/bus</code>.</p>
 <div class="pn"><span>

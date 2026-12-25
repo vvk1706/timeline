@@ -60,6 +60,7 @@ CONTENTS
   2  The boundary
   3  Responsibilities
   4  Command handlers
+      4.1  Manual edits
   5  Projections
   6  Query executor
   7  Outbox relay
@@ -79,12 +80,15 @@ database and can be scaled by partition. web and agents see data only as Kafka
 messages (APIs [apis.txt, section 7]).
 
   | Implementation status. Built in cmd/store and internal/store on top of
-  | internal/bus; it runs as the store compose service. Web uses it when
-  | KAFKA_BROKERS is set and falls back to the mock otherwise (web [web.txt,
-  | section 3]). Not yet built: job projections, lookup.requests, the AST
-  | compiler (queries are fixed kinds for now), setting.set, entity.merge, and
-  | the migrate and topics subcommands. Migrations and topics are still applied
-  | by the db image and kafka/create-topics.sh.
+  | internal/bus; it runs as the store compose service against the built db
+  | [db.txt]. Web uses it when KAFKA_BROKERS is set and falls back to the mock
+  | otherwise (web [web.txt, section 3]). Since 0.5 it also handles manual
+  | edits and the four delete commands (manual edit [section 4.1]). Not yet
+  | built: job projections, lookup.requests, the AST compiler (queries are
+  | fixed kinds for now), setting.set, entity.merge, and the migrate and topics
+  | subcommands. Migrations and topics are still applied by the db image and
+  | kafka/create-topics.sh. There is no Kubernetes manifest for the store yet.
+  | Tests: unit tests run by default; the 8 database tests need TEST_DB_URL.
 
 
 -------------------------------------------------------------------------------
@@ -116,7 +120,7 @@ P2 / G12. The boundary of the store is its set of topics and nothing else:
   | Projections           | Consume jobs.manual, jobs.scheduled, job.events   |
   |                       | and agent.heartbeat and keep job, job_event,      |
   |                       | job_result, agent_status up to date (data model   |
-  |                       | [data-model.txt, section 9]).                     |
+  |                       | [data-model.txt, section 10]).                    |
   +-----------------------+---------------------------------------------------+
   | Query executor        | Consume query.requests, compile the AST to SQL,   |
   |                       | run it, publish a paged reply on query.replies.   |
@@ -151,7 +155,9 @@ see event-driven design [event-driven-design.txt, section 3]):
   | entity.upsert, location.upsert      | Create or update a dictionary row   |
   | (built)                             | with names, life span, external     |
   |                                     | ids, status and created_by_job.     |
-  |                                     | Emits dictionary.changed.           |
+  |                                     | Emits dictionary.changed. With      |
+  |                                     | edited_by it is a manual edit       |
+  |                                     | (below [section 4.1]).              |
   +-------------------------------------+-------------------------------------+
   | cohort.upsert (built)               | Create or merge a cohort with its   |
   |                                     | sources; applies the publish policy |
@@ -186,8 +192,48 @@ see event-driven design [event-driven-design.txt, section 3]):
   |                                     | section 4]; emits settings.changed. |
   +-------------------------------------+-------------------------------------+
   | entity.merge and relation edits     | Admin merge with redirects; state   |
-  |                                     | relations (D8).                     |
+  |                                     | relations (D8). Not built.          |
   +-------------------------------------+-------------------------------------+
+  | entity.delete, location.delete,     | Remove one row by id on the request |
+  | cohort.delete, connection.delete    | of a person (G3, D7): payload {id,  |
+  | (built, 0.5)                        | edited_by, with_connections?};      |
+  |                                     | edited_by is required. Refused with |
+  |                                     | conflict while something points at  |
+  |                                     | the row (rules [data-model.txt,     |
+  |                                     | section 6]); cohort.delete with     |
+  |                                     | with_connections removes the        |
+  |                                     | cohort's connections in the same    |
+  |                                     | transaction. Emits                  |
+  |                                     | dictionary.changed or               |
+  |                                     | cohort.published (and               |
+  |                                     | connection.changed for each removed |
+  |                                     | connection) with change deleted.    |
+  +-------------------------------------+-------------------------------------+
+
+
+4.1 Manual edits
+
+A command with edited_by set is a manual edit (0.5). It goes through the same
+handlers as an agent's, with these differences (rules [data-model.txt, section
+6]):
+
+  - the row gets edited_by and edited_at = now() in the same transaction; the
+    emitted event carries edited_by;
+  - a create that matches an existing row (same wikidata id, kind and name,
+    title and year within one, the same pair and category) answers conflict and
+    names the existing row; it does not merge;
+  - a new cohort or connection is published unless the command says otherwise,
+    and a connection is needs_review while an end is not published; a
+    connection never points at a rejected cohort;
+  - an update by id writes the form fields (an empty optional field becomes
+    null, a cleared year range is cleared) and keeps tags, generated,
+    confidence and a connection's stored status;
+  - a delete needs edited_by, locks the row, checks the usage counts and
+    refuses with conflict and a message that says how many cohorts, connections
+    or other rows still use it.
+
+The query kind usage returns the same counts, so web can show them before the
+person asks. The checks run in the store (G12); web never decides them.
 
 The store stores descriptions as they arrive and applies no length limit (D22);
 it rejects only an empty required description. Handling rule: for every
@@ -209,7 +255,7 @@ definitions: internal/bus/messages.go and APIs [apis.txt, section 7].
 The job queue is Kafka, not the database. The store builds read-only tables
 from event topics so the console can list, filter and review jobs through query
 requests. job_event.message_id is unique, which makes the projection
-idempotent. Details of the tables: data model [data-model.txt, section 9].
+idempotent. Details of the tables: data model [data-model.txt, section 10].
 
 
 -------------------------------------------------------------------------------
@@ -228,7 +274,7 @@ idempotent. Details of the tables: data model [data-model.txt, section 9].
     filter and a guard on result size apply (quality [quality-roadmap.txt,
     section 1.1], APIs [apis.txt, section 3]).
   - Reads use a read-only role where possible; the database keeps the indexes
-    of data model [data-model.txt, section 11].
+    of data model [data-model.txt, section 12].
   - Replies live on short-retention topics (1 day).
 
 
@@ -278,7 +324,9 @@ store.commands.dlq (failure handling [event-driven-design.txt, section 2.4]).
     compose healthcheck: process alive, database reachable, Kafka reachable.
     The console shows "data service unavailable" when store is down; commands
     wait in Kafka.
-  - Compose service: target additions [building-blocks.txt, section 6.1].
+  - Compose service: store in deployments/docker/docker-compose.yml (read-only
+    root, cap_drop: ALL, no-new-privileges, secret db_store_password).
+    Kubernetes: no manifest yet.
 
 
 -------------------------------------------------------------------------------

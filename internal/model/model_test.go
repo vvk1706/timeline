@@ -175,3 +175,13 @@ func TestFoldAndRussianNameMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestLinkToKeepsTheQueryOnAnotherPage(t *testing.T) {
+	q := ParseQuery(url.Values{"q": {"rome"}})
+	if got := q.LinkTo("/edit", 7); got != "/edit?q=rome&sel=7" {
+		t.Errorf("%s", got)
+	}
+	if got := ParseQuery(url.Values{}).LinkTo("/edit", 0); got != "/edit" {
+		t.Errorf("%s", got)
+	}
+}

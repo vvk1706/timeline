@@ -72,18 +72,18 @@
 <h1>Container: db-companion</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The operator's read-only view of the database, the counterpart of the Kafka companion. Browse tables, follow relations, run read-only queries. It cannot change anything.</p>
-<p><span class="st planned">planned</span>Not built. A read-only window on the database for the operator (D23). Technology is decided later (Q22).</p>
+<p><span class="st built">built</span>pgAdmin 4 (image timeline-db-companion:0.1) on Docker Compose and Kubernetes, role companion_ro, http://127.0.0.1:8082. Custom entity views are not built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#readonly">2 Read-only guarantee</a></li>
 <li><a href="#functions">3 Functions</a></li>
-<li><a href="#deployment">4 Deployment (proposed)</a></li>
+<li><a href="#deployment">4 Deployment</a></li>
 <li><a href="#risks">5 Risks</a></li>
 <li><a href="#open">6 Open decisions</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>db-companion lets the operator look inside the database: dictionaries, cohorts, connections, sources, job projections, the outbox. It answers "what is actually stored" without writing a query tool each time. Like the <a href="kafka-ui.html">Kafka UI</a> it is <strong>an operator tool, not part of the product</strong>: no other container depends on it, and it can be stopped at any time.</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built; neither is the <a href="db.html">database</a> it would read.</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Built with an off-the-shelf tool: pgAdmin 4 (<code>dpage/pgadmin4:9.15</code>, image <code>timeline-db-companion:0.1</code> from <code>db/companion/Dockerfile</code>) with the database pre-registered through <code>servers.json</code>. It connects as <code>companion_ro</code> (<code>SELECT</code> only, <code>default_transaction_read_only = on</code>, statement timeout 30 s, idle-in-transaction timeout 60 s, 5 connections) and reads the password from the mounted file <code>db_companion_pgpass</code>. It runs on <code>dbnet</code> and <code>uinet</code>, host port 8082 (loopback), Kubernetes NodePort 31082 (<code>make db-ui</code> forwards it). Browsing, read-only SQL and the schema view come from pgAdmin; the connection and cohort views, the CSV and JSON export and the health page of the function table below are not custom-built. No replica.</p></div>
 <h2 id="readonly"><span class="n">2</span>Read-only guarantee</h2>
 <p>D23. The companion must be unable to change data, even if the operator or a bug tries to:</p>
 <table><thead><tr><th>Layer</th><th>Rule</th></tr></thead><tbody>
@@ -104,17 +104,17 @@
 <tr><td>Health</td><td>Sizes, row counts, bloat, slow statements, replication lag if a replica exists.</td></tr>
 </tbody></table>
 <p>Large text (raw documents, descriptions) is shown in full on request and folded by default, because description fields have no length limit (D22).</p>
-<h2 id="deployment"><span class="n">4</span>Deployment (proposed)</h2>
+<h2 id="deployment"><span class="n">4</span>Deployment</h2>
 <ul>
-<li>Image: decided with the technology (an off-the-shelf database web client or our own server-rendered pages).
+<li>Image: <code>timeline-db-companion:0.1</code>, pgAdmin 4 in server mode with the master password switched off (one local user, D11). The login (<code>admin@example.org</code>, password file <code>pgadmin_password</code>) and the database password come from secret files, not from the image.
 </li>
 <li>Networks: <code>dbnet</code> and <code>uinet</code>. It is <strong>not</strong> on <code>busnet</code>.
 </li>
-<li>Host port 8082, loopback only (D11, D20 pattern); Kubernetes NodePort 31082, with a NetworkPolicy that admits only this pod to the database next to store and migrate. Proposed, not reserved.
+<li>Host port 8082, loopback only (D11, D20 pattern); Kubernetes NodePort 31082, and the pod carries <code>timeline/db-client=true</code> so the NetworkPolicy <code>db-clients-only</code> admits it.
 </li>
-<li>Environment: database host, database name, role, password file.
+<li>Environment: <code>PGADMIN_DEFAULT_EMAIL</code>, <code>PGADMIN_DEFAULT_PASSWORD_FILE</code>, <code>PGPASS_FILE</code>. Volume <code>pgadmindata</code>.
 </li>
-<li>Same hardening as the other containers (<a href="building-blocks.html#hardening">building blocks</a>).
+<li>Hardening: <code>cap_drop: ALL</code> plus <code>NET_BIND_SERVICE</code> (the image's python needs it), <code>no-new-privileges</code>; the root file system is writable. See <a href="building-blocks.html#hardening">building blocks</a>.
 </li></ul>
 <h2 id="risks"><span class="n">5</span>Risks</h2>
 <ul>

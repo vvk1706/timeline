@@ -1,5 +1,6 @@
 # TARGET sketch of the original plan. db, store and db-companion are now built in deployments/docker/docker-compose.yml
-# (see that file for the real definitions); migrate and agents are still planned.
+# (see that file for the real definitions: it uses init scripts and secret files that differ from this sketch);
+# migrate and agents are still planned.
 services:
   db:
     image: postgis/postgis:16-3.4

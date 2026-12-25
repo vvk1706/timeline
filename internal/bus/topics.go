@@ -33,6 +33,10 @@ const (
 	TypeConnectionUpsert = "connection.upsert.v1"
 	TypeReviewDecide     = "review.decide.v1"
 	TypeRawDocumentSave  = "raw_document.save.v1"
+	TypeEntityDelete     = "entity.delete.v1"     // v0.5, manual
+	TypeLocationDelete   = "location.delete.v1"   // v0.5, manual
+	TypeCohortDelete     = "cohort.delete.v1"     // v0.5, manual
+	TypeConnectionDelete = "connection.delete.v1" // v0.5, manual
 
 	// query.requests / query.replies
 	TypeQueryRun      = "query.run.v1"
@@ -60,4 +64,9 @@ const (
 	KindCandidates  = "candidates" // cohorts waiting for review, and the decided ones
 	KindCohort      = "cohort"     // one cohort of any status
 	KindConnections = "connections"
+	KindCohortsAll  = "cohorts_all"           // v0.5: cohorts of every status, with or without a place
+	KindEntities    = "entities"              // v0.5: dictionary rows for the Edit tab
+	KindLocations   = "locations"             // v0.5
+	KindConnCats    = "connection_categories" // v0.5
+	KindUsage       = "usage"                 // v0.5: what still points at a row
 )

@@ -106,6 +106,8 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		return bus.CommandResult{}, err
 	}
 	c.Title = strings.TrimSpace(c.Title)
+	c.EditedBy = strings.TrimSpace(c.EditedBy)
+	manual := c.EditedBy != ""
 	if c.Title == "" || strings.TrimSpace(c.Summary) == "" {
 		return bus.CommandResult{}, invalid("a cohort needs a title and a summary")
 	}
@@ -183,6 +185,9 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		if err != nil {
 			return bus.CommandResult{}, err
 		}
+		if id != 0 && manual {
+			return bus.CommandResult{}, conflict("cohort %d already has this title and year; edit it instead of creating a second one", id)
+		}
 		if id != 0 {
 			return s.mergeCohort(ctx, tx, env, id, c)
 		}
@@ -194,6 +199,9 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	status := c.Status
 	created := c.ID == 0
 	if created {
+		if status == "" && manual {
+			status = bus.StatusPublished // a person's entry goes on the map at once (v0.5)
+		}
 		if status == "" {
 			status = publishPolicy(c)
 		}
@@ -209,16 +217,26 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 			nilIfEmpty(c.DisplayDate), c.Significance, c.Confidence, status, c.Generated).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `
-			UPDATE cohort SET title = $2, summary = $3, category_id = $4, tags = $5, year_from = $6, year_to = $7,
-			       month_from = $8, day_from = $9, month_to = $10, day_to = $11,
-			       calendar = COALESCE($12, calendar), calendar_inferred = $13,
+			UPDATE cohort SET title = $2, summary = $3, category_id = $4,
+			       tags = CASE WHEN $21::boolean AND cardinality($5::text[]) = 0 THEN tags ELSE $5 END,
+			       year_from = $6, year_to = $7,
+			       month_from = CASE WHEN $21::boolean THEN COALESCE($8, month_from) ELSE $8 END,
+			       day_from = CASE WHEN $21::boolean THEN COALESCE($9, day_from) ELSE $9 END,
+			       month_to = CASE WHEN $21::boolean THEN COALESCE($10, month_to) ELSE $10 END,
+			       day_to = CASE WHEN $21::boolean THEN COALESCE($11, day_to) ELSE $11 END,
+			       calendar = COALESCE($12, calendar),
+			       calendar_inferred = CASE WHEN $21::boolean THEN calendar_inferred ELSE $13 END,
 			       precision_from = COALESCE($14::text::precision_t, precision_from),
 			       precision_to = COALESCE($15::text::precision_t, precision_to),
-			       display_date = COALESCE($16, display_date), significance = COALESCE($17, significance),
-			       confidence = $18, status = COALESCE($19::text::cohort_status, status), generated = $20
+			       display_date = CASE WHEN $21::boolean AND $16::text IS NULL AND (year_from <> $6 OR year_to <> $7)
+			                           THEN NULL ELSE COALESCE($16, display_date) END,
+			       significance = COALESCE($17, significance),
+			       confidence = CASE WHEN $21::boolean THEN confidence ELSE $18 END,
+			       status = COALESCE($19::text::cohort_status, status),
+			       generated = CASE WHEN $21::boolean THEN generated ELSE $20 END
 			WHERE id = $1`, id, c.Title, c.Summary, catID, tags, c.YearFrom, c.YearTo, c.MonthFrom, c.DayFrom, c.MonthTo, c.DayTo,
 			nilIfEmpty(c.Calendar), c.CalendarInferred, nilIfEmpty(c.PrecisionFrom), nilIfEmpty(c.PrecisionTo),
-			nilIfEmpty(c.DisplayDate), c.Significance, c.Confidence, nilIfEmpty(status), c.Generated)
+			nilIfEmpty(c.DisplayDate), c.Significance, c.Confidence, nilIfEmpty(status), c.Generated, manual)
 	}
 	if err != nil {
 		return bus.CommandResult{}, err
@@ -226,7 +244,10 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if err := s.linkCohort(ctx, tx, id, c); err != nil {
 		return bus.CommandResult{}, err
 	}
-	if err := s.afterCohortChange(ctx, tx, env, id, map[bool]string{true: "created", false: "updated"}[created]); err != nil {
+	if err := stamp(ctx, tx, "cohort", id, c.EditedBy); err != nil {
+		return bus.CommandResult{}, err
+	}
+	if err := s.afterCohortChange(ctx, tx, env, id, map[bool]string{true: "created", false: "updated"}[created], c.EditedBy); err != nil {
 		return bus.CommandResult{}, err
 	}
 	return bus.CommandResult{ID: id, Created: created}, nil
@@ -242,7 +263,7 @@ func (s *Store) mergeCohort(ctx context.Context, tx pgx.Tx, env bus.Envelope, id
 	if err := s.linkCohortAdd(ctx, tx, id, add); err != nil {
 		return bus.CommandResult{}, err
 	}
-	if err := s.afterCohortChange(ctx, tx, env, id, "updated"); err != nil {
+	if err := s.afterCohortChange(ctx, tx, env, id, "updated", ""); err != nil {
 		return bus.CommandResult{}, err
 	}
 	return bus.CommandResult{ID: id, Duplicate: true}, nil
@@ -314,7 +335,7 @@ func (s *Store) linkCohortAdd(ctx context.Context, tx pgx.Tx, id int64, c bus.Co
 }
 
 // afterCohortChange rebuilds the time buckets and announces the change.
-func (s *Store) afterCohortChange(ctx context.Context, tx pgx.Tx, env bus.Envelope, id int64, change string) error {
+func (s *Store) afterCohortChange(ctx context.Context, tx pgx.Tx, env bus.Envelope, id int64, change, by string) error {
 	var from, to int
 	var status string
 	if err := tx.QueryRow(ctx, `SELECT year_from, year_to, status::text FROM cohort WHERE id = $1`, id).Scan(&from, &to, &status); err != nil {
@@ -329,5 +350,5 @@ func (s *Store) afterCohortChange(ctx context.Context, tx pgx.Tx, env bus.Envelo
 		return err
 	}
 	return s.emit(ctx, tx, env, bus.TopicCohortPublished, idStr(id), bus.TypeCohortPublished,
-		bus.CohortPublished{CohortID: id, Status: status, Change: change})
+		bus.CohortPublished{CohortID: id, Status: status, Change: change, EditedBy: by})
 }

@@ -69,7 +69,9 @@ CREATE TABLE entity (
   status          dict_status NOT NULL DEFAULT 'auto',
   merged_into_id  bigint REFERENCES entity(id),
   created_by_job  bigint,                                          -- job that created the row (D7)
-  created_at      timestamptz NOT NULL DEFAULT now()
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                                            -- v0.5 (0002): person who last edited it by hand
+  edited_at       timestamptz                                      -- v0.5 (0002): when; NULL = never edited by hand
 );
 CREATE INDEX entity_name_trgm ON entity USING gin (name gin_trgm_ops);
 CREATE INDEX entity_lifespan  ON entity (start_year, end_year);   -- pick the state alive in a year (D8)
@@ -132,7 +134,9 @@ CREATE TABLE location (
   status         dict_status NOT NULL DEFAULT 'auto',
   merged_into_id bigint REFERENCES location(id),
   created_by_job bigint,                                           -- job that created the row (D7)
-  created_at     timestamptz NOT NULL DEFAULT now()
+  created_at     timestamptz NOT NULL DEFAULT now(),
+  edited_by      text,                                             -- v0.5 (0002)
+  edited_at      timestamptz
 );
 CREATE INDEX location_geom     ON location USING gist (geom);
 CREATE INDEX location_name_trgm ON location USING gin (name gin_trgm_ops);
@@ -189,6 +193,8 @@ CREATE TABLE cohort (
   generated       boolean NOT NULL DEFAULT false,
   created_by_run  bigint,                    -- extraction_run.id
   created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                      -- v0.5 (0002): person who last edited it by hand
+  edited_at       timestamptz,
   CHECK (year_from <> 0 AND year_to <> 0),
   CHECK (year_from <= year_to),
   CHECK (year_from >= -300000),                              -- start of prehistory (D10)
@@ -293,6 +299,8 @@ CREATE TABLE connection (
   created_by_job  text,
   created_by_run  bigint,                                  -- extraction_run.id
   created_at      timestamptz NOT NULL DEFAULT now(),
+  edited_by       text,                                    -- v0.5 (0002)
+  edited_at       timestamptz,
   CHECK (from_cohort_id <> to_cohort_id),
   CHECK (direction = 'forward' OR from_cohort_id < to_cohort_id),   -- a two-way link is stored once
   CHECK (direction = 'both' OR effect_reverse IS NULL)

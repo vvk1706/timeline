@@ -191,7 +191,8 @@
       moved = false;
       if (e.target.closest && e.target.closest('svg.map')) { e.preventDefault(); e.stopPropagation(); return; }
     }
-    if (!live || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    // the Edit tab keeps its form outside .mapcol: a click there is a normal page load that opens the row
+    if (!live || document.querySelector('.editor') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
     var a = e.target.closest && e.target.closest('.pt[href], .list a');
     if (!a) return;
     e.preventDefault();

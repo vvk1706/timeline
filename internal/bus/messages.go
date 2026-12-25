@@ -1,6 +1,9 @@
 package bus
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"time"
+)
 
 // ---------------------------------------------------------------------------
 // Commands on store.commands. Every command may set Envelope.ReplyTo (normally
@@ -39,6 +42,16 @@ type NameVariant struct {
 	Primary   bool   `json:"is_primary,omitempty"`
 }
 
+// Manual edits (v0.5). EditedBy on EntityUpsert, LocationUpsert, CohortUpsert
+// and ConnectionUpsert marks the command as typed by a person and carries that
+// person's id. The store then
+//
+//   - stamps the row with edited_by and edited_at (agents never set them);
+//   - refuses a create that matches an existing row (conflict) instead of
+//     merging into it: a person who asks for a new row wants a new row;
+//   - on an update by ID replaces the fields of the Edit tab form (so an empty
+//     optional field is cleared) and leaves every other column as it is.
+//
 // EntityUpsert creates or updates an entity row. It is matched by ID, then by
 // WikidataID, then by Kind plus case-insensitive Name (plus StartYear when both
 // rows have one). The result carries the id.
@@ -56,6 +69,7 @@ type EntityUpsert struct {
 	Significance   *int          `json:"significance,omitempty"`
 	Status         string        `json:"status,omitempty"` // verified | auto | disputed
 	Names          []NameVariant `json:"names,omitempty"`
+	EditedBy       string        `json:"edited_by,omitempty"` // manual edit by this person (v0.5), see EditedBy below
 }
 
 // LocationUpsert creates or updates a location row, matched by ID, then by an
@@ -75,6 +89,7 @@ type LocationUpsert struct {
 	Significance *int          `json:"significance,omitempty"`
 	Status       string        `json:"status,omitempty"`
 	Names        []NameVariant `json:"names,omitempty"`
+	EditedBy     string        `json:"edited_by,omitempty"` // manual edit by this person (v0.5)
 }
 
 // EntityRef and LocationRef attach dictionary rows to a cohort (D1: ids only).
@@ -135,6 +150,7 @@ type CohortUpsert struct {
 	Entities         []EntityRef   `json:"entities,omitempty"`
 	Locations        []LocationRef `json:"locations,omitempty"`
 	Sources          []SourceRef   `json:"sources,omitempty"`
+	EditedBy         string        `json:"edited_by,omitempty"` // manual edit by this person (v0.5)
 }
 
 // ConnectionUpsert creates or updates a connection between two cohorts (data
@@ -154,6 +170,7 @@ type ConnectionUpsert struct {
 	Confidence    float64     `json:"confidence,omitempty"`
 	Generated     bool        `json:"generated,omitempty"`
 	Sources       []SourceRef `json:"sources,omitempty"`
+	EditedBy      string      `json:"edited_by,omitempty"` // manual edit by this person (v0.5)
 }
 
 // Review targets and decisions of review.decide.v1.
@@ -194,6 +211,19 @@ type ReviewDecide struct {
 	Note          string   `json:"note,omitempty"`
 }
 
+// RowDelete is the payload of entity.delete, location.delete, cohort.delete and
+// connection.delete (v0.5): remove one row on the request of a person.
+//
+// The store checks what still points at the row and refuses with "conflict"
+// when something does: an entity or a location that cohorts use, a location
+// with child places, a cohort that has connections. WithConnections lets a
+// cohort delete take its connections along; it has no effect on the others.
+type RowDelete struct {
+	ID              int64  `json:"id"`
+	EditedBy        string `json:"edited_by"`
+	WithConnections bool   `json:"with_connections,omitempty"`
+}
+
 // RawDocumentSave stores a cleaned document under its sha256 id; no effect if
 // it exists. The store checks that ID is the sha256 of Body.
 type RawDocumentSave struct {
@@ -229,6 +259,11 @@ type CommandResult struct {
 //	candidates   cohorts proposed by agents (pending, approved, rejected)
 //	cohort       params {"id": n}, one cohort of any status
 //	connections  params {"cohort_id": n, "published_only": bool}
+//	entities     every entity row that has not been merged away (v0.5)
+//	locations    every location row that has not been merged away (v0.5)
+//	connection_categories  active connection categories (v0.5)
+//	usage        params {"target": "entity|location|cohort|connection", "id": n}:
+//	             what still points at a row, to check before a delete (v0.5)
 type QueryRun struct {
 	Kind   string          `json:"kind"`
 	Params json.RawMessage `json:"params,omitempty"`
@@ -272,38 +307,103 @@ type CategoryView struct {
 	Glyph  string `json:"glyph"`
 }
 
+// UsageParams are the params of the usage query.
+type UsageParams struct {
+	Target string `json:"target"` // entity | location | cohort | connection
+	ID     int64  `json:"id"`
+}
+
 // CohortView is a cohort as the map needs it: the first entity, the first
-// place with its point, the first year and the first source.
+// place with its point, the first year and the first source. The query kind
+// cohort (one row) also fills Entities and Locations, all links with roles.
 type CohortView struct {
-	ID           int64   `json:"id"`
-	Title        string  `json:"title"`
-	Summary      string  `json:"summary"`
-	Category     string  `json:"category"`
-	Entity       string  `json:"entity"`
-	Place        string  `json:"place"`
-	Lon          float64 `json:"lon"`
-	Lat          float64 `json:"lat"`
-	Year         int     `json:"year"`
-	Significance int     `json:"significance"`
-	Source       string  `json:"source"`
-	Status       string  `json:"status"`
-	Confidence   float64 `json:"confidence"`
-	Generated    bool    `json:"generated"`
+	ID           int64         `json:"id"`
+	Title        string        `json:"title"`
+	Summary      string        `json:"summary"`
+	Category     string        `json:"category"`
+	Entity       string        `json:"entity"`
+	Place        string        `json:"place"`
+	Lon          float64       `json:"lon"`
+	Lat          float64       `json:"lat"`
+	Year         int           `json:"year"`
+	Significance int           `json:"significance"`
+	Source       string        `json:"source"`
+	Status       string        `json:"status"`
+	Confidence   float64       `json:"confidence"`
+	Generated    bool          `json:"generated"`
+	YearTo       int           `json:"year_to"`
+	EditedBy     string        `json:"edited_by,omitempty"`
+	EditedAt     *time.Time    `json:"edited_at,omitempty"`
+	Entities     []EntityRef   `json:"entities,omitempty"`
+	Locations    []LocationRef `json:"locations,omitempty"`
+}
+
+// EntityView is one entity row for the Edit tab. Cohorts counts the cohorts
+// that use it.
+type EntityView struct {
+	ID           int64      `json:"id"`
+	Kind         string     `json:"kind"`
+	Name         string     `json:"name"`
+	Description  string     `json:"description,omitempty"`
+	StartYear    *int       `json:"start_year,omitempty"`
+	EndYear      *int       `json:"end_year,omitempty"`
+	Significance int        `json:"significance"`
+	Cohorts      int        `json:"cohorts"`
+	EditedBy     string     `json:"edited_by,omitempty"`
+	EditedAt     *time.Time `json:"edited_at,omitempty"`
+}
+
+// LocationView is one location row for the Edit tab. Lon and Lat are the point
+// (or the point on the surface of an area); HasGeo is false without geometry.
+type LocationView struct {
+	ID           int64      `json:"id"`
+	Kind         string     `json:"kind"`
+	Name         string     `json:"name"`
+	Lon          float64    `json:"lon"`
+	Lat          float64    `json:"lat"`
+	HasGeo       bool       `json:"has_geo"`
+	Precision    string     `json:"precision"`
+	Significance int        `json:"significance"`
+	Cohorts      int        `json:"cohorts"`
+	EditedBy     string     `json:"edited_by,omitempty"`
+	EditedAt     *time.Time `json:"edited_at,omitempty"`
+}
+
+// ConnectionCategoryView is one connection category.
+type ConnectionCategoryView struct {
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	Colour     string `json:"colour"`
+	IsDirected bool   `json:"is_directed"`
+}
+
+// UsageView answers the usage query: Cohorts that use the row (entity,
+// location), Connections that touch it (cohort; for an entity or a location
+// those of the cohorts that use it), Children that depend on it (child places
+// and entities whose home it is).
+type UsageView struct {
+	Cohorts     int `json:"cohorts"`
+	Connections int `json:"connections"`
+	Children    int `json:"children"`
 }
 
 // ConnectionView is one connection.
 type ConnectionView struct {
-	ID            int64   `json:"id"`
-	FromCohortID  int64   `json:"from_cohort_id"`
-	ToCohortID    int64   `json:"to_cohort_id"`
-	Direction     string  `json:"direction"`
-	Category      string  `json:"category"`
-	Description   string  `json:"description"`
-	Effect        string  `json:"effect"`
-	EffectReverse string  `json:"effect_reverse,omitempty"`
-	Status        string  `json:"status"`
-	Confidence    float64 `json:"confidence"`
-	Generated     bool    `json:"generated"`
+	ID            int64      `json:"id"`
+	FromCohortID  int64      `json:"from_cohort_id"`
+	ToCohortID    int64      `json:"to_cohort_id"`
+	FromTitle     string     `json:"from_title,omitempty"` // titles of the two ends, for lists
+	ToTitle       string     `json:"to_title,omitempty"`
+	Direction     string     `json:"direction"`
+	Category      string     `json:"category"`
+	Description   string     `json:"description"`
+	Effect        string     `json:"effect"`
+	EffectReverse string     `json:"effect_reverse,omitempty"`
+	Status        string     `json:"status"`
+	Confidence    float64    `json:"confidence"`
+	Generated     bool       `json:"generated"`
+	EditedBy      string     `json:"edited_by,omitempty"`
+	EditedAt      *time.Time `json:"edited_at,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -314,7 +414,8 @@ type ConnectionView struct {
 type CohortPublished struct {
 	CohortID int64  `json:"cohort_id"`
 	Status   string `json:"status"`
-	Change   string `json:"change"` // created | updated | reviewed
+	Change   string `json:"change"`              // created | updated | reviewed | deleted
+	EditedBy string `json:"edited_by,omitempty"` // the person, for a manual change
 }
 
 // ConnectionChanged is the payload of connection.changed.v1 (on cohort.published).
@@ -323,14 +424,16 @@ type ConnectionChanged struct {
 	FromCohortID int64  `json:"from_cohort_id"`
 	ToCohortID   int64  `json:"to_cohort_id"`
 	Status       string `json:"status"`
-	Change       string `json:"change"`
+	Change       string `json:"change"` // created | updated | reviewed | deleted
+	EditedBy     string `json:"edited_by,omitempty"`
 }
 
 // DictionaryChanged is the payload of dictionary.changed.v1 (key = row id).
 type DictionaryChanged struct {
 	Dictionary string `json:"dictionary"` // entity | location
 	ID         int64  `json:"id"`
-	Change     string `json:"change"` // created | updated
+	Change     string `json:"change"` // created | updated | deleted
+	EditedBy   string `json:"edited_by,omitempty"`
 }
 
 // JobRequested is the payload of job.requested.v1 on jobs.manual.

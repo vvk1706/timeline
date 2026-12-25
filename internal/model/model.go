@@ -38,6 +38,9 @@ func StarterCategories() []Category {
 }
 
 // Cohort is one source-backed statement: who, what, where, when (spec 3.2).
+// The fields below Source are filled by the Edit tab: the end year, the status,
+// the human edit tag (spec: manual editing) and, for a single cohort, every
+// entity and location it links to.
 type Cohort struct {
 	ID           int
 	Title        string
@@ -49,7 +52,86 @@ type Cohort struct {
 	Year         int // signed, 1 BCE = -1
 	Significance int // 0..100
 	Source       string
+
+	YearTo    int    // 0 = same as Year
+	Status    string // published | needs_review | draft | rejected; empty = published
+	EditedBy  string // person who last changed it by hand; empty = never
+	EditedAt  time.Time
+	Entities  []Ref
+	Locations []Ref
 }
+
+// Ref links a cohort to an entity or a location by id.
+type Ref struct {
+	ID   int
+	Role string // empty = actor / where
+}
+
+// Entity is a dictionary row: a person, a country, a work, ...
+type Entity struct {
+	ID           int
+	Kind         string
+	Name         string
+	Description  string
+	StartYear    *int
+	EndYear      *int
+	Significance int
+	Cohorts      int // cohorts that use it
+	EditedBy     string
+	EditedAt     time.Time
+}
+
+// Location is a dictionary row: a city, a region, a route, ...
+type Location struct {
+	ID           int
+	Kind         string
+	Name         string
+	Lon, Lat     float64
+	HasGeo       bool
+	Precision    string // exact | approximate | area
+	Significance int
+	Cohorts      int
+	EditedBy     string
+	EditedAt     time.Time
+}
+
+// Connection links two cohorts (data model, 5).
+type Connection struct {
+	ID            int
+	From, To      int // cohort ids
+	FromTitle     string
+	ToTitle       string
+	Direction     string // forward | both
+	Category      string // connection category slug
+	Description   string
+	Effect        string
+	EffectReverse string
+	Status        string
+	EditedBy      string
+	EditedAt      time.Time
+}
+
+// ConnCategory is a class of connections (cause, parallel, ...).
+type ConnCategory struct {
+	Slug     string
+	Name     string
+	Directed bool
+}
+
+// Usage counts what still points at a row: the numbers a delete is checked
+// against.
+type Usage struct {
+	Cohorts     int
+	Connections int
+	Children    int
+}
+
+// Entity and location kinds the store accepts (migrations/0001_init.sql).
+var (
+	EntityKinds   = []string{"person", "country", "empire", "dynasty", "organisation", "people", "religion", "work", "other"}
+	LocationKinds = []string{"city", "site", "region", "country_area", "sea", "river", "mountain", "island", "route", "other"}
+	Precisions    = []string{"exact", "approximate", "area"}
+)
 
 // FormatYear renders a signed year, e.g. -44 -> "44 BCE".
 func FormatYear(y int) string {
@@ -287,15 +369,18 @@ func (q Query) Values() url.Values {
 }
 
 // Link returns a /map URL that keeps the query and selects a cohort.
-func (q Query) Link(sel int) string {
+func (q Query) Link(sel int) string { return q.LinkTo("/map", sel) }
+
+// LinkTo is Link for another page that shares the query panel (the Edit tab).
+func (q Query) LinkTo(base string, sel int) string {
 	v := q.Values()
 	if sel > 0 {
 		v.Set("sel", strconv.Itoa(sel))
 	}
 	if len(v) == 0 {
-		return "/map"
+		return base
 	}
-	return "/map?" + v.Encode()
+	return base + "?" + v.Encode()
 }
 
 // Active reports whether any filter narrows the full set.

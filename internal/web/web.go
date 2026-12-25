@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"chronomap/internal/mapsvg"
 	"chronomap/internal/model"
@@ -32,6 +33,20 @@ type Backend interface {
 	Say(text string)
 	Review(id int, approve bool)
 	ApproveAbove(min float64) int
+
+	// Edit tab (v0.5). Every write carries the id of the person (by); the store
+	// tags the row with it and the time. A refused write returns the reason.
+	AllCohorts() []model.Cohort
+	Entities() []model.Entity
+	Locations() []model.Location
+	ConnCategories() []model.ConnCategory
+	Connections(cohortID int) []model.Connection
+	Usage(target string, id int) model.Usage
+	SaveEntity(by string, e model.Entity) (int, error)
+	SaveLocation(by string, l model.Location) (int, error)
+	SaveCohort(by string, c model.Cohort) (int, error)
+	SaveConnection(by string, k model.Connection) (int, error)
+	Delete(by, target string, id int, withConnections bool) error
 }
 
 // Server wires the pages to a backend.
@@ -41,6 +56,18 @@ type Server struct {
 	base  string // base map SVG path
 	mux   *http.ServeMux
 	ready bool
+
+	editor string // id of the person who edits (spec D11: no login, a configured id)
+}
+
+// DefaultEditor is the user id on manual edits when none is configured.
+const DefaultEditor = "local-editor"
+
+// SetEditor sets the user id that the Edit tab stamps on what it changes.
+func (s *Server) SetEditor(id string) {
+	if id = strings.TrimSpace(id); id != "" {
+		s.editor = id
+	}
 }
 
 // New builds the server. geojson is the Natural Earth country layer.
@@ -49,11 +76,12 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("base map: %w", err)
 	}
-	s := &Server{be: be, base: base}
+	s := &Server{be: be, base: base, editor: DefaultEditor}
 	s.tpl, err = template.New("").Funcs(template.FuncMap{
-		"year": model.FormatYear,
-		"pct":  func(f float64) string { return strconv.Itoa(int(f*100 + 0.5)) },
-		"time": func(t interface{ Format(string) string }) string { return t.Format("15:04") },
+		"year":  model.FormatYear,
+		"pct":   func(f float64) string { return strconv.Itoa(int(f*100 + 0.5)) },
+		"time":  func(t interface{ Format(string) string }) string { return t.Format("15:04") },
+		"stamp": func(t time.Time) string { return t.UTC().Format("2006-01-02 15:04 UTC") },
 	}).ParseFS(assets, "templates/*.html")
 	if err != nil {
 		return nil, err
@@ -66,6 +94,9 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	s.mux.HandleFunc("GET /agents", s.agentsPage)
 	s.mux.HandleFunc("POST /agents/chat", s.chat)
 	s.mux.HandleFunc("POST /agents/review", s.review)
+	s.mux.HandleFunc("GET /edit", s.editPage)
+	s.mux.HandleFunc("POST /edit/{kind}/save", s.editSave)
+	s.mux.HandleFunc("POST /edit/{kind}/delete", s.editDelete)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
@@ -81,7 +112,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/map" || r.URL.Path == "/agents" {
+		if r.URL.Path == "/map" || r.URL.Path == "/agents" || strings.HasPrefix(r.URL.Path, "/edit") {
 			h.Set("Cache-Control", "no-store")
 		}
 		s.mux.ServeHTTP(w, r)
@@ -132,6 +163,7 @@ type cohortRow struct {
 	Swatch  template.HTML
 	Href    string
 	Sel     bool
+	Flag    string // status of a cohort that is not published (Edit tab)
 }
 
 type candRow struct {
@@ -167,6 +199,10 @@ type pageData struct {
 	Pending  int
 	Notice   string
 	QueryRaw string
+	// shared by the Map and Edit tabs
+	Base string // path of the page; the query form and its links use it
+	// Edit tab
+	Ed *editView
 }
 
 // cat finds a category by slug in the backend's current list.
@@ -217,7 +253,12 @@ func (s *Server) legend() []legendItem {
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, d pageData) {
+	s.renderStatus(w, http.StatusOK, name, d)
+}
+
+func (s *Server) renderStatus(w http.ResponseWriter, status int, name string, d pageData) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
 	if err := s.tpl.ExecuteTemplate(w, name, d); err != nil {
 		slog.Error("render", "template", name, "err", err)
 	}
@@ -236,7 +277,7 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	matches := q.Filter(all)
 	sel := selID(r)
 
-	d := pageData{Tab: "map", Q: q, Total: len(matches), Legend: s.legend()}
+	d := pageData{Tab: "map", Base: "/map", Q: q, Total: len(matches), Legend: s.legend()}
 	s.buildLists(&d, q, all)
 
 	var markers []mapsvg.Marker
@@ -248,7 +289,7 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	}
 	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with %d cohorts", len(matches))))
 
-	d.Chips = s.chips(r.URL.Query(), q)
+	d.Chips = s.chips(d.Base, r.URL.Query(), q)
 	for i, c := range matches {
 		if i >= 200 {
 			break
@@ -323,7 +364,7 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 		all1.Cats[slug] = true
 		delete(none1.Cats, slug)
 	}
-	d.CatList.AllHref, d.CatList.NoneHref = all1.Link(0), none1.Link(0)
+	d.CatList.AllHref, d.CatList.NoneHref = all1.LinkTo(d.Base, 0), none1.LinkTo(d.Base, 0)
 
 	d.Ents, d.EntList, d.HidEnts = nameList(entCount, q.Ents, q.EntSearch, func(on bool, names []string) string {
 		c := q.Clone()
@@ -334,7 +375,7 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 				delete(c.Ents, n)
 			}
 		}
-		return c.Link(0)
+		return c.LinkTo(d.Base, 0)
 	})
 	d.Locs, d.LocList, d.HidLocs = nameList(locCount, q.Locs, q.LocSearch, func(on bool, names []string) string {
 		c := q.Clone()
@@ -345,7 +386,7 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 				delete(c.Locs, n)
 			}
 		}
-		return c.Link(0)
+		return c.LinkTo(d.Base, 0)
 	})
 }
 
@@ -389,7 +430,7 @@ func nameList(counts map[string]int, sel map[string]bool, search string, link fu
 }
 
 // chips builds the active-filter chips; each removes one filter (spec 11.3 a).
-func (s *Server) chips(v url.Values, q model.Query) []chip {
+func (s *Server) chips(base string, v url.Values, q model.Query) []chip {
 	var out []chip
 	without := func(keys ...string) string {
 		n := url.Values{}
@@ -400,14 +441,14 @@ func (s *Server) chips(v url.Values, q model.Query) []chip {
 					skip = true
 				}
 			}
-			if !skip && k != "sel" {
+			if !skip && k != "sel" && k != "do" && k != "id" && k != "notice" {
 				n[k] = vals
 			}
 		}
 		if len(n) == 0 {
-			return "/map"
+			return base
 		}
-		return "/map?" + n.Encode()
+		return base + "?" + n.Encode()
 	}
 	if q.Submitted {
 		if len(q.Cats) == len(s.be.Categories()) {

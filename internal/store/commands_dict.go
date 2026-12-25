@@ -115,6 +115,17 @@ func checkYear(label string, y *int) error {
 	return nil
 }
 
+// stamp marks a row as edited by hand: who and when (v0.5). An empty by means
+// an agent wrote the row, and the columns stay as they are. table is always a
+// constant of this package.
+func stamp(ctx context.Context, tx pgx.Tx, table string, id int64, by string) error {
+	if by == "" {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE `+table+` SET edited_by = $2, edited_at = now() WHERE id = $1`, id, by)
+	return err
+}
+
 // replaceNames rewrites the alias rows of an entity or a location.
 func replaceNames(ctx context.Context, tx pgx.Tx, table, col string, id int64, names []bus.NameVariant) error {
 	if names == nil {
@@ -144,6 +155,8 @@ func (s *Store) entityUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		return bus.CommandResult{}, err
 	}
 	e.Name = strings.TrimSpace(e.Name)
+	e.EditedBy = strings.TrimSpace(e.EditedBy)
+	manual := e.EditedBy != ""
 	if e.Name == "" || e.Kind == "" {
 		return bus.CommandResult{}, invalid("entity needs a kind and a name")
 	}
@@ -186,6 +199,10 @@ func (s *Store) entityUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		}
 	}
 
+	if manual && e.ID == 0 && id != 0 {
+		return bus.CommandResult{}, conflict("entity %d (%s) already exists; edit it instead of creating a second one", id, e.Name)
+	}
+
 	created := id == 0
 	if created {
 		err := tx.QueryRow(ctx, `
@@ -202,11 +219,12 @@ func (s *Store) entityUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 			UPDATE entity SET kind = $2::entity_kind, name = $3,
 			       description = COALESCE($4, description), wikidata_id = COALESCE($5, wikidata_id),
 			       wikipedia_url = COALESCE($6, wikipedia_url), image_url = COALESCE($7, image_url),
-			       start_year = COALESCE($8, start_year), end_year = COALESCE($9, end_year),
+			       start_year = CASE WHEN $13::boolean THEN $8::int ELSE COALESCE($8, start_year) END,
+			       end_year = CASE WHEN $13::boolean THEN $9::int ELSE COALESCE($9, end_year) END,
 			       home_location_id = COALESCE($10, home_location_id), significance = COALESCE($11, significance),
 			       status = COALESCE($12::dict_status, status)
 			WHERE id = $1`, id, e.Kind, e.Name, e.Description, e.WikidataID, e.WikipediaURL, e.ImageURL,
-			e.StartYear, e.EndYear, e.HomeLocationID, e.Significance, nilIfEmpty(e.Status))
+			e.StartYear, e.EndYear, e.HomeLocationID, e.Significance, nilIfEmpty(e.Status), manual)
 		if err != nil {
 			return bus.CommandResult{}, err
 		}
@@ -214,12 +232,15 @@ func (s *Store) entityUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if err := replaceNames(ctx, tx, "entity_name", "entity_id", id, e.Names); err != nil {
 		return bus.CommandResult{}, err
 	}
+	if err := stamp(ctx, tx, "entity", id, e.EditedBy); err != nil {
+		return bus.CommandResult{}, err
+	}
 	change := "updated"
 	if created {
 		change = "created"
 	}
 	err := s.emit(ctx, tx, env, bus.TopicDictionaryChange, idStr(id), bus.TypeDictionaryChange,
-		bus.DictionaryChanged{Dictionary: "entity", ID: id, Change: change})
+		bus.DictionaryChanged{Dictionary: "entity", ID: id, Change: change, EditedBy: e.EditedBy})
 	return bus.CommandResult{ID: id, Created: created}, err
 }
 
@@ -230,6 +251,8 @@ func (s *Store) locationUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope)
 		return bus.CommandResult{}, err
 	}
 	l.Name = strings.TrimSpace(l.Name)
+	l.EditedBy = strings.TrimSpace(l.EditedBy)
+	manual := l.EditedBy != ""
 	if l.Name == "" || l.Kind == "" {
 		return bus.CommandResult{}, invalid("location needs a kind and a name")
 	}
@@ -276,6 +299,10 @@ func (s *Store) locationUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope)
 		}
 	}
 
+	if manual && l.ID == 0 && id != 0 {
+		return bus.CommandResult{}, conflict("location %d (%s) already exists; edit it instead of creating a second one", id, l.Name)
+	}
+
 	created := id == 0
 	if created {
 		err := tx.QueryRow(ctx, `
@@ -308,12 +335,15 @@ func (s *Store) locationUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope)
 	if err := replaceNames(ctx, tx, "location_name", "location_id", id, l.Names); err != nil {
 		return bus.CommandResult{}, err
 	}
+	if err := stamp(ctx, tx, "location", id, l.EditedBy); err != nil {
+		return bus.CommandResult{}, err
+	}
 	change := "updated"
 	if created {
 		change = "created"
 	}
 	err := s.emit(ctx, tx, env, bus.TopicDictionaryChange, idStr(id), bus.TypeDictionaryChange,
-		bus.DictionaryChanged{Dictionary: "location", ID: id, Change: change})
+		bus.DictionaryChanged{Dictionary: "location", ID: id, Change: change, EditedBy: l.EditedBy})
 	return bus.CommandResult{ID: id, Created: created}, err
 }
 

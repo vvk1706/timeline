@@ -6,7 +6,8 @@
 The one-shot job that creates and upgrades the database schema and inserts the
 starter categories, then exits.
 
-Status: planned Not built. Runs as `store migrate` once db exists (M0).
+Status: planned Not built. The schema is applied today by the db init scripts;
+`store migrate` is the target.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -68,8 +69,13 @@ inserts the starter categories (D12) on first run, and exits. The store starts
 only after it completed successfully. It is the only container besides store
 that holds the database password, and it is the only one that runs DDL.
 
-  | Implementation status. Not built. There is no migrations/ directory and no
-  | cmd/store.
+  | Implementation status. Not built as a job. migrations/0001_init.sql exists
+  | and cmd/store exists, but cmd/store only runs the service; it has no
+  | migrate subcommand, no schema_migration table and no advisory lock. Today
+  | the db container applies the schema, the roles, the grants and the mock
+  | data from its init scripts on the first start of an empty volume (db
+  | [db.txt, section 1]); the starter categories are part of the schema file. A
+  | later migration needs a volume reset.
 
 
 -------------------------------------------------------------------------------
@@ -80,9 +86,9 @@ that holds the database password, and it is the only one that runs DDL.
   2. Take an advisory lock so two runs cannot overlap.
   3. Apply the numbered SQL files in migrations/ that are not yet recorded in a
      schema_migration table, each in a transaction. The first migration is the
-     schema in data model [data-model.txt, section 13].
+     schema in data model [data-model.txt, section 14].
   4. On an empty database insert the starter categories (categories
-     [data-model.txt, section 7]). The dictionaries stay empty (D7).
+     [data-model.txt, section 8]). The dictionaries stay empty (D7).
   5. Release the lock and exit with 0, or non-zero on any error.
 
 Migrations move forward only and are additive where possible. A column is
@@ -113,7 +119,7 @@ removed only after a release in which nothing reads it.
     store cannot change the schema.
   - A failed migration leaves the transaction rolled back and the store does
     not start.
-  - Before a destructive migration take a pg_dump (backup [db.txt, section 5]).
+  - Before a destructive migration take a pg_dump (backup [db.txt, section 6]).
 
 
 -------------------------------------------------------------------------------

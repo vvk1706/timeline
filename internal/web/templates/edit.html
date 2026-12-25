@@ -1,0 +1,268 @@
+{{define "edit"}}{{template "head" .}}
+<main class="split">
+  <div class="leftcol">
+  <section class="mapcol" aria-label="Map">
+    <div class="mapbox">{{.Map}}</div>
+    {{template "legend" .}}
+  </section>
+
+    <div class="editor" aria-label="Editor">
+      <nav class="subtabs" aria-label="What to edit">
+        {{range .Ed.Subs}}<a href="{{.Href}}"{{if .Active}} class="active" aria-current="page"{{end}}>{{.Label}}</a>{{end}}
+        <span class="who-edits">Editing as <b>{{.Ed.Editor}}</b></span>
+      </nav>
+      {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+      {{if .Ed.Err}}<p class="error" role="alert">Not saved: {{.Ed.Err}}</p>{{end}}
+
+      {{if or (eq .Ed.Mode "cohort") (eq .Ed.Mode "new")}}
+      <h2>{{if .Ed.Form.ID}}Edit cohort #{{.Ed.Form.ID}}{{else if eq .Ed.Mode "new"}}New cohort{{else}}Cohort{{end}}</h2>
+      {{if and (not .Ed.Form.ID) (ne .Ed.Mode "new")}}
+        <p class="empty">Choose a cohort on the map or in the list, or <a href="{{(index .Ed.Subs 1).Href}}">create a new one</a>.</p>
+      {{else}}
+      {{template "cohortform" .}}
+      {{end}}
+      {{end}}
+
+      {{if eq .Ed.Mode "connection"}}
+      <h2>Connections of "{{.Ed.Form.Title}}"</h2>
+      {{template "connlist" .}}
+      {{template "connform" .}}
+      {{end}}
+
+      {{if eq .Ed.Mode "entity"}}{{template "entityform" .}}{{end}}
+      {{if eq .Ed.Mode "location"}}{{template "locationform" .}}{{end}}
+    </div>
+  </div>
+
+  <aside class="side" aria-label="Query panel">
+    {{template "query" .}}
+
+    {{template "results" .}}
+  </aside>
+</main>
+{{template "foot" .}}{{end}}
+
+{{define "tag"}}{{if .EditedBy}}<p class="tag">Last edited by hand: <b>{{.EditedBy}}</b> at {{stamp .EditedAt}}</p>{{else}}<p class="tag">Not edited by hand.</p>{{end}}{{end}}
+
+{{define "cohortform"}}
+{{with .Ed}}
+{{template "tag" .Form.Cohort}}
+<form method="post" action="/edit/cohort/save" class="editform">
+  <input type="hidden" name="id" value="{{.Form.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <label>Title <input type="text" name="title" value="{{.Form.Title}}" required maxlength="300"></label>
+  <label>Summary <textarea name="summary" rows="4" required maxlength="4000">{{.Form.Summary}}</textarea></label>
+  <div class="row">
+    <label>Category
+      <select name="category">{{range .Cats}}<option value="{{.Slug}}"{{if eq .Slug $.Ed.Form.Category}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    </label>
+    <label>Year (BCE &lt; 0) <input type="number" name="year" value="{{if .Form.Year}}{{.Form.Year}}{{end}}" required></label>
+    <label>To year (optional) <input type="number" name="year_to" value="{{if .Form.YearTo}}{{.Form.YearTo}}{{end}}"></label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Form.Significance}}"></label>
+  </div>
+  <label>Source URL {{if .Form.ID}}(adds a source; empty keeps the current ones){{end}}
+    <input type="text" name="source" value="" placeholder="https://..." {{if not .Form.ID}}required{{end}}></label>
+  {{if .Form.Source}}<p class="meta">Current source: {{.Form.Source}}</p>{{end}}
+
+  <fieldset>
+    <legend>Entities</legend>
+    <label>Main entity
+      <select name="ent" required><option value="">- choose -</option>
+        {{range .Ents}}<option value="{{.ID}}"{{if eq .ID $.Ed.Form.MainEnt}} selected{{end}}>{{.Name}} ({{.Kind}})</option>{{end}}
+      </select>
+    </label>
+    <details><summary>More entities</summary>
+      <ul class="picks">{{range .Ents}}<li><label><input type="checkbox" name="ents" value="{{.ID}}"{{if index $.Ed.Form.MoreEnts .ID}} checked{{end}}> {{.Name}}</label></li>{{end}}</ul>
+    </details>
+    <p class="meta"><a href="{{(index .Subs 2).Href}}">Add an entity that is not in the list</a></p>
+  </fieldset>
+
+  <fieldset>
+    <legend>Locations</legend>
+    <label>Main location (shown on the map)
+      <select name="loc" required><option value="">- choose -</option>
+        {{range .Locs}}<option value="{{.ID}}"{{if eq .ID $.Ed.Form.MainLoc}} selected{{end}}>{{.Name}}{{if not .HasGeo}} (no point){{end}}</option>{{end}}
+      </select>
+    </label>
+    <details><summary>More locations</summary>
+      <ul class="picks">{{range .Locs}}<li><label><input type="checkbox" name="locs" value="{{.ID}}"{{if index $.Ed.Form.MoreLocs .ID}} checked{{end}}> {{.Name}}</label></li>{{end}}</ul>
+    </details>
+    <p class="meta"><a href="{{(index .Subs 3).Href}}">Add a location that is not in the list</a></p>
+  </fieldset>
+
+  <div class="actions"><button type="submit" class="btn primary">{{if .Form.ID}}Save changes{{else}}Create cohort{{end}}</button></div>
+</form>
+
+{{if .Form.ID}}
+<section class="conns" aria-label="Connections">
+  <h3>Connections ({{len .Conns}})</h3>
+  {{template "connlist" $}}
+  <p><a class="btn" href="{{.NewConn}}">Add a connection</a></p>
+</section>
+
+<form method="post" action="/edit/cohort/delete" class="editform danger">
+  <input type="hidden" name="id" value="{{.Form.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <h3>Delete this cohort</h3>
+  {{if .Usage.Connections}}
+  <p>It has {{.Usage.Connections}} connection{{if ne .Usage.Connections 1}}s{{end}}. Deleting is refused unless you also delete them:</p>
+  <label><input type="checkbox" name="with_connections" value="yes"> Delete its {{.Usage.Connections}} connection{{if ne .Usage.Connections 1}}s{{end}} too</label>
+  {{end}}
+  <label><input type="checkbox" name="confirm" value="yes"> Yes, delete "{{.Form.Title}}"</label>
+  <div class="actions"><button type="submit" class="btn bad">Delete cohort</button></div>
+</form>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "connlist"}}
+{{if .Ed.Conns}}
+<ul class="connlist">
+  {{range .Ed.Conns}}
+  <li{{if .Sel}} class="sel"{{end}}><a href="{{.Href}}">
+    <span class="t">{{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
+    <span class="meta">{{.Category}}{{if ne .Status "published"}} &middot; {{.Status}}{{end}}{{if .EditedBy}} &middot; edited by {{.EditedBy}} at {{stamp .EditedAt}}{{end}}</span>
+  </a></li>
+  {{end}}
+</ul>
+{{else}}<p class="empty">This cohort has no connections.</p>{{end}}
+{{end}}
+
+{{define "connform"}}
+{{with .Ed}}
+<h3>{{if .ConnEdit}}Edit connection #{{.Conn.ID}}{{else}}New connection{{end}}</h3>
+{{if .ConnEdit}}{{template "tag" .Conn}}{{end}}
+<form method="post" action="/edit/connection/save" class="editform">
+  <input type="hidden" name="id" value="{{.Conn.ID}}">
+  <input type="hidden" name="sel" value="{{.Form.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <div class="row">
+    <label>"{{.Form.Title}}" is the
+      <select name="role">
+        <option value="from"{{if eq .Role "from"}} selected{{end}}>from end (cause)</option>
+        <option value="to"{{if eq .Role "to"}} selected{{end}}>to end (effect)</option>
+      </select>
+    </label>
+    <label>Direction
+      <select name="direction">
+        <option value="forward"{{if ne .Conn.Direction "both"}} selected{{end}}>one way</option>
+        <option value="both"{{if eq .Conn.Direction "both"}} selected{{end}}>both ways</option>
+      </select>
+    </label>
+  </div>
+  <label>Other cohort
+    <select name="other" required><option value="">- choose -</option>
+      {{range .Others}}<option value="{{.ID}}"{{if or (and (eq $.Ed.Role "from") (eq .ID $.Ed.Conn.To)) (and (eq $.Ed.Role "to") (eq .ID $.Ed.Conn.From))}} selected{{end}}>{{.Title}} ({{year .Year}})</option>{{end}}
+    </select>
+  </label>
+  <label>Category
+    <select name="category">{{range .ConnCats}}<option value="{{.Slug}}"{{if eq .Slug $.Ed.Conn.Category}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  </label>
+  <label>Description <textarea name="description" rows="2" required maxlength="2000">{{.Conn.Description}}</textarea></label>
+  <label>Effect <textarea name="effect" rows="2" required maxlength="2000">{{.Conn.Effect}}</textarea></label>
+  <label>Effect in the other direction (both ways only) <textarea name="effect_reverse" rows="2" maxlength="2000">{{.Conn.EffectReverse}}</textarea></label>
+  <div class="actions"><button type="submit" class="btn primary">{{if .ConnEdit}}Save connection{{else}}Create connection{{end}}</button></div>
+</form>
+{{if .ConnEdit}}
+<form method="post" action="/edit/connection/delete" class="editform danger">
+  <input type="hidden" name="id" value="{{.Conn.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <label><input type="checkbox" name="confirm" value="yes"> Yes, delete this connection</label>
+  <div class="actions"><button type="submit" class="btn bad">Delete connection</button></div>
+</form>
+{{end}}
+<p><a href="{{(index .Subs 0).Href}}">&larr; Back to the cohort</a></p>
+{{end}}
+{{end}}
+
+{{define "dictsearch"}}
+<form method="get" action="/edit" class="dfind">
+  {{range .Ed.Hidden}}<input type="hidden" name="{{.K}}" value="{{.V}}">{{end}}
+  <input type="hidden" name="do" value="{{.Ed.Mode}}">
+  <label class="sr" for="dq">Search</label>
+  <input id="dq" type="search" name="dq" value="{{.Ed.DQ}}" placeholder="search by name...">
+  <button type="submit" class="btn">Find</button>
+</form>
+<p class="meta">Showing {{.Ed.Shown}} of {{.Ed.Total}}. <a href="{{.Ed.NewHref}}">New</a></p>
+{{if .Ed.Dict}}
+<ul class="dict">
+  {{range .Ed.Dict}}
+  <li{{if .Sel}} class="sel"{{end}}><a href="{{.Href}}"><span class="t">{{.Name}}</span> <span class="meta">{{.Kind}} &middot; {{.Cohorts}} cohorts{{if .EditedBy}} &middot; &#9998; {{.EditedBy}}{{end}}</span></a></li>
+  {{end}}
+</ul>
+{{else}}<p class="empty">Nothing matches.</p>{{end}}
+{{end}}
+
+{{define "entityform"}}
+<h2>Entities</h2>
+{{template "dictsearch" .}}
+{{with .Ed}}
+<h3>{{if .Row}}Edit entity #{{.Ent.ID}}{{else}}New entity{{end}}</h3>
+{{if .Row}}{{template "tag" .Ent}}{{end}}
+<form method="post" action="/edit/entity/save" class="editform">
+  <input type="hidden" name="id" value="{{.Ent.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <div class="row">
+    <label>Name <input type="text" name="name" value="{{.Ent.Name}}" required maxlength="300"></label>
+    <label>Kind
+      <select name="kind">{{range .Kinds}}<option{{if eq . $.Ed.Ent.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+  </div>
+  <label>Description <textarea name="description" rows="2" maxlength="2000">{{.Ent.Description}}</textarea></label>
+  <div class="row">
+    <label>Start year <input type="number" name="start_year" value="{{if .Ent.StartYear}}{{.Ent.StartYear}}{{end}}"></label>
+    <label>End year <input type="number" name="end_year" value="{{if .Ent.EndYear}}{{.Ent.EndYear}}{{end}}"></label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Ent.Significance}}"></label>
+  </div>
+  <div class="actions"><button type="submit" class="btn primary">{{if .Row}}Save entity{{else}}Create entity{{end}}</button></div>
+</form>
+{{if .Row}}
+<form method="post" action="/edit/entity/delete" class="editform danger">
+  <input type="hidden" name="id" value="{{.Ent.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  {{if .CanDelete}}
+  <label><input type="checkbox" name="confirm" value="yes"> Yes, delete "{{.Ent.Name}}"</label>
+  <div class="actions"><button type="submit" class="btn bad">Delete entity</button></div>
+  {{else}}<p>{{.WhyNot}}</p>{{end}}
+</form>
+{{end}}
+{{end}}
+{{end}}
+
+{{define "locationform"}}
+<h2>Locations</h2>
+{{template "dictsearch" .}}
+{{with .Ed}}
+<h3>{{if .Row}}Edit location #{{.Loc.ID}}{{else}}New location{{end}}</h3>
+{{if .Row}}{{template "tag" .Loc}}{{end}}
+<form method="post" action="/edit/location/save" class="editform">
+  <input type="hidden" name="id" value="{{.Loc.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  <div class="row">
+    <label>Name <input type="text" name="name" value="{{.Loc.Name}}" required maxlength="300"></label>
+    <label>Kind
+      <select name="kind">{{range .Kinds}}<option{{if eq . $.Ed.Loc.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+  </div>
+  <div class="row">
+    <label>Longitude <input type="text" name="lon" inputmode="decimal" value="{{if .Loc.HasGeo}}{{.Loc.Lon}}{{end}}" placeholder="12.4964"></label>
+    <label>Latitude <input type="text" name="lat" inputmode="decimal" value="{{if .Loc.HasGeo}}{{.Loc.Lat}}{{end}}" placeholder="41.9028"></label>
+    <label>Precision
+      <select name="precision">{{range .Precs}}<option{{if eq . $.Ed.Loc.Precision}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Loc.Significance}}"></label>
+  </div>
+  <div class="actions"><button type="submit" class="btn primary">{{if .Row}}Save location{{else}}Create location{{end}}</button></div>
+</form>
+{{if .Row}}
+<form method="post" action="/edit/location/delete" class="editform danger">
+  <input type="hidden" name="id" value="{{.Loc.ID}}">
+  <input type="hidden" name="back" value="{{.Back}}">
+  {{if .CanDelete}}
+  <label><input type="checkbox" name="confirm" value="yes"> Yes, delete "{{.Loc.Name}}"</label>
+  <div class="actions"><button type="submit" class="btn bad">Delete location</button></div>
+  {{else}}<p>{{.WhyNot}}</p>{{end}}
+</form>
+{{end}}
+{{end}}
+{{end}}

@@ -15,6 +15,8 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 	if err := decode(env, &c); err != nil {
 		return bus.CommandResult{}, err
 	}
+	c.EditedBy = strings.TrimSpace(c.EditedBy)
+	manual := c.EditedBy != ""
 	if c.Direction == "" {
 		c.Direction = bus.DirectionForward
 	}
@@ -66,6 +68,15 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 		return bus.CommandResult{}, conflict("a connection cannot point at a rejected cohort")
 	}
 	status := c.Status
+	if status == "" && manual && c.ID != 0 {
+		// a person who edits the text does not send the review state: keep it
+		if err := tx.QueryRow(ctx, `SELECT status::text FROM connection WHERE id = $1`, c.ID).Scan(&status); err != nil && err != pgx.ErrNoRows {
+			return bus.CommandResult{}, err
+		}
+	}
+	if status == "" && manual {
+		status = bus.StatusPublished // a person's link is shown at once (v0.5); downgraded below when an end is not published
+	}
 	if status == "" {
 		status = bus.StatusNeedsReview
 	}
@@ -79,6 +90,9 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 			WHERE from_cohort_id = $1 AND to_cohort_id = $2 AND category_id = $3`, c.FromCohortID, c.ToCohortID, catID)
 		if err != nil {
 			return bus.CommandResult{}, err
+		}
+		if id != 0 && manual {
+			return bus.CommandResult{}, conflict("connection %d already links these cohorts in this category; edit it instead of creating a second one", id)
 		}
 	} else {
 		found, err := findID(ctx, tx, `SELECT id FROM connection WHERE id = $1`, id)
@@ -102,9 +116,10 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 		_, err = tx.Exec(ctx, `
 			UPDATE connection SET from_cohort_id = $2, to_cohort_id = $3, direction = $4::connection_direction,
 			       category_id = $5, description = $6, effect = $7, effect_reverse = $8,
-			       status = $9::text::cohort_status, confidence = GREATEST(confidence, $10), generated = $11
+			       status = $9::text::cohort_status, confidence = GREATEST(confidence, $10),
+			       generated = CASE WHEN $12::boolean THEN generated ELSE $11 END
 			WHERE id = $1`, id, c.FromCohortID, c.ToCohortID, c.Direction, catID, c.Description, c.Effect, c.EffectReverse,
-			status, c.Confidence, c.Generated)
+			status, c.Confidence, c.Generated, manual)
 	}
 	if err != nil {
 		return bus.CommandResult{}, err
@@ -130,12 +145,15 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 			return bus.CommandResult{}, err
 		}
 	}
+	if err := stamp(ctx, tx, "connection", id, c.EditedBy); err != nil {
+		return bus.CommandResult{}, err
+	}
 	change := "updated"
 	if created {
 		change = "created"
 	}
 	err = s.emit(ctx, tx, env, bus.TopicCohortPublished, "c"+idStr(id), bus.TypeConnectionChange,
-		bus.ConnectionChanged{ConnectionID: id, FromCohortID: c.FromCohortID, ToCohortID: c.ToCohortID, Status: status, Change: change})
+		bus.ConnectionChanged{ConnectionID: id, FromCohortID: c.FromCohortID, ToCohortID: c.ToCohortID, Status: status, Change: change, EditedBy: c.EditedBy})
 	return bus.CommandResult{ID: id, Created: created}, err
 }
 

@@ -143,6 +143,14 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.Com
 		return s.cohortUpsert(ctx, tx, env)
 	case bus.TypeConnectionUpsert:
 		return s.connectionUpsert(ctx, tx, env)
+	case bus.TypeEntityDelete:
+		return s.entityDelete(ctx, tx, env)
+	case bus.TypeLocationDelete:
+		return s.locationDelete(ctx, tx, env)
+	case bus.TypeCohortDelete:
+		return s.cohortDelete(ctx, tx, env)
+	case bus.TypeConnectionDelete:
+		return s.connectionDelete(ctx, tx, env)
 	case bus.TypeReviewDecide:
 		return s.reviewDecide(ctx, tx, env)
 	case bus.TypeRawDocumentSave:

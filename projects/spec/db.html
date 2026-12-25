@@ -72,18 +72,19 @@
 <h1>Container: db</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>PostgreSQL with PostGIS, the single source of truth for history data. Reachable only from store and the migrate job on an internal network.</p>
-<p><span class="st planned">planned</span>Not built. Target image postgis/postgis:16-3.4, volume pgdata, internal network dbnet.</p>
+<p><span class="st built">built</span>Docker Compose and Kubernetes (StatefulSet). Image postgis/postgis:16-3.4, volume pgdata, internal network dbnet. Schema and mock data come from init scripts; the migrate job is not built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#image">2 Image and storage</a></li>
 <li><a href="#access">3 Access</a></li>
-<li><a href="#health">4 Health</a></li>
-<li><a href="#backup">5 Backup</a></li>
-<li><a href="#sizing">6 Sizing</a></li>
+<li><a href="#migration-0002">4 Migration 0002: manual edit tags</a></li>
+<li><a href="#health">5 Health</a></li>
+<li><a href="#backup">6 Backup</a></li>
+<li><a href="#sizing">7 Sizing</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>db holds dictionaries, cohorts, sources, raw documents, the job projections and the messaging bookkeeping (<a href="data-model.html#overview">data model</a>). It is a plain database with no logic of its own. Every application read and write comes from <a href="store.html">store</a>; the <a href="db-companion.html">db-companion</a> only observes.</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built. No <code>db</code> service exists in <code>deployments/docker</code> or <code>deployments/k8s</code>, and <code>migrations/</code> does not exist. The compose fragment is in <a href="building-blocks.html#compose-target">target additions</a>.</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Built. The <code>db</code> service is in <code>deployments/docker/docker-compose.yml</code> and a StatefulSet in <code>deployments/k8s/db</code>. On the first start of an empty volume the init scripts run in this order: <code>00-roles.sh</code> (roles <code>store_rw</code> and <code>companion_ro</code>), <code>migrations/0001_init.sql</code> (the schema, 27 tables), <code>20-grants.sql</code>, <code>30-mock-data.sql</code> and <code>31-mock-cohorts.sql</code> (development data: 19 locations, 25 entities, 18 cohorts, 6 connections). There is no <code>migrate</code> job yet, so a later migration needs a volume reset (<code>make db-reset</code>) or a manual <code>psql</code>. The store connects as <code>store_rw</code>; the <a href="db-companion.html">db-companion</a> as <code>companion_ro</code>.</p></div>
 <h2 id="image"><span class="n">2</span>Image and storage</h2>
 <ul>
 <li>Image <code>postgis/postgis:16-3.4</code> (upstream, not rebuilt). If a thin image of our own becomes useful, it follows D14.
@@ -97,18 +98,22 @@
 <h2 id="access"><span class="n">3</span>Access</h2>
 <p>P2. Only <code>store</code> and <code>migrate</code> can reach the database for <strong>writing</strong>. The <a href="db-companion.html">db-companion</a> reads it for the operator, through a role that cannot write (D23).</p>
 <table><thead><tr><th>Rule</th><th>How</th></tr></thead><tbody>
-<tr><td>Separate network</td><td><code>dbnet</code>, Docker <code>internal: true</code>, members: db, store, migrate and (planned) the db-companion. web, agents, kafka and the other companions are not on it.</td></tr>
-<tr><td>Kubernetes</td><td>A NetworkPolicy that admits only pods labelled for the store and the migrate Job (planned, same pattern as <code>networkpolicy.yaml</code> for kafka).</td></tr>
-<tr><td>No published port</td><td>Nothing is mapped to the host. For a manual look use <code>docker compose exec db psql</code> or <code>kubectl exec</code>.</td></tr>
+<tr><td>Separate network</td><td><code>dbnet</code>, Docker <code>internal: true</code>, members: db, store, db-companion and (planned) migrate. web, agents, kafka and the other companions are not on it.</td></tr>
+<tr><td>Kubernetes</td><td>The NetworkPolicy <code>db-clients-only</code> admits only pods labelled <code>timeline/db-client=true</code>. Today only the db-companion carries the label; the store and the migrate Job get it when they have manifests.</td></tr>
+<tr><td>No published port</td><td>Nothing is mapped to the host. For a manual look use <code>docker compose exec db psql</code> or <code>kubectl exec</code> (<code>make db-psql</code>).</td></tr>
 <tr><td>Roles</td><td><code>chronomap</code> (owner, migrations), <code>store_rw</code> (the running store: DML on the schema, no DDL), <code>companion_ro</code> (the db-companion: <code>SELECT</code> only, read-only sessions, timeouts). A read-only role for the query executor is optional.</td></tr>
-<tr><td>Secrets</td><td>Only store and migrate mount the <code>db_password</code> secret; the db-companion has a password of its own for its read-only role.</td></tr>
+<tr><td>Secrets</td><td>Files generated by <code>make secrets</code> in <code>deployments/docker/secrets</code>: <code>db_password</code> (owner), <code>db_store_password</code> (store), <code>db_companion_password</code> and <code>db_companion_pgpass</code> (db-companion). Kubernetes: the Secrets <code>db-secrets</code> and <code>db-companion-secrets</code>, made from the same files.</td></tr>
 </tbody></table>
-<h2 id="health"><span class="n">4</span>Health</h2>
-<p><code>pg_isready -U chronomap</code> every 5 s, 10 retries. Store and migrate start only after the database is healthy (<a href="building-blocks.html#compose">start order</a>).</p>
-<h2 id="backup"><span class="n">5</span>Backup</h2>
+<h2 id="migration-0002"><span class="n">4</span>Migration 0002: manual edit tags</h2>
+<p>Version 0.5 adds <code>edited_by text</code> and <code>edited_at timestamptz</code> to <code>entity</code>, <code>location</code>, <code>cohort</code> and <code>connection</code> (<code>migrations/0002_manual_edit.sql</code>, <code>ADD COLUMN IF NOT EXISTS</code>, so it can be run twice). The init scripts run it as <code>11-manual-edit.sql</code> (Compose mount and Kubernetes <code>kustomization.yaml</code>), but only on an <strong>empty</strong> volume. An existing database needs it once:</p>
+<pre><code>cd deployments/docker &amp;&amp; make db-migrate</code></pre>
+<p>Without it the store fails on the new columns. The columns are described in <a href="data-model.html#manual-edit">data model</a>.</p>
+<h2 id="health"><span class="n">5</span>Health</h2>
+<p><code>pg_isready -U chronomap -d chronomap</code> every 5 s, 10 retries. The store starts only after the database is healthy (<a href="building-blocks.html#compose">start order</a>).</p>
+<h2 id="backup"><span class="n">6</span>Backup</h2>
 <p>Planned: a nightly <code>pg_dump</code> to a mounted volume with a documented restore. The Kafka log is not a backup of record, but it can rebuild the projections (<a href="building-blocks.html#deployment">deployment rules</a>); do not rely on it for dictionaries or cohorts that were edited by hand.</p>
-<h2 id="sizing"><span class="n">6</span>Sizing</h2>
-<p>Design target: up to 1 million cohorts with the indexes in <a href="data-model.html#indexes">data model</a>. Time-bucket page under 200 ms at the store (<a href="quality-roadmap.html#performance">performance</a>). Nothing is measured yet.</p>
+<h2 id="sizing"><span class="n">7</span>Sizing</h2>
+<p>Design target: up to 1 million cohorts with the indexes in <a href="data-model.html#indexes">data model</a>. Time-bucket page under 200 ms at the store (<a href="quality-roadmap.html#performance">performance</a>). Nothing is measured yet; the database holds 18 mock cohorts.</p>
 <div class="pn"><span>
 &larr; <a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>
 </span><span>

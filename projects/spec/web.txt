@@ -7,8 +7,9 @@ The presentation container. Server-rendered HTML pages with an inline SVG Earth
 map, a query panel, the Agents tab, and small optional scripts. It is the only
 container a user talks to. Its UI is specified in a separate document.
 
-Status: built Runs on the store over Kafka when `KAFKA_BROKERS` is set,
-otherwise on an in-memory mock. Image chronomap-web:0.1, 11 MB.
+Status: built Runs on the store over Kafka when `KAFKA_BROKERS` is set (Docker
+Compose does this by default), otherwise on an in-memory mock (Kubernetes
+today). Image chronomap-web:0.1, 11 MB.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -86,43 +87,59 @@ event-driven design [event-driven-design.txt, section 7].
 2. STATUS
 -------------------------------------------------------------------------------
 
-  +--------------------------------------------+------------------------------+
-  | Capability                                 | State                        |
-  +============================================+==============================+
-  | Map tab: map, query panel, results,        | built                        |
-  | selected card                              |                              |
-  +--------------------------------------------+------------------------------+
-  | Agents tab: map, dialog with the agent,    | built (mock agent)           |
-  | review (approve, reject, approve all)      |                              |
-  +--------------------------------------------+------------------------------+
-  | Zoom and pan, live in-place query, hover   | built                        |
-  | link, time gauge                           |                              |
-  +--------------------------------------------+------------------------------+
-  | Static assets embedded in the binary,      | built                        |
-  | /healthz, health command                   |                              |
-  +--------------------------------------------+------------------------------+
-  | Security headers, request body limit, HTML | built                        |
-  | escaping                                   |                              |
-  +--------------------------------------------+------------------------------+
-  | Kafka client, query request/reply, reply   | built                        |
-  | cache (internal/remote): categories,       |                              |
-  | published cohorts, candidates, review      |                              |
-  | decisions                                  |                              |
-  +--------------------------------------------+------------------------------+
-  | Query AST, facets and coverage from the    | planned (M2, M3)             |
-  | store (filters still run in web over the   |                              |
-  | full list)                                 |                              |
-  +--------------------------------------------+------------------------------+
-  | Agent Console job pages, SSE progress      | planned (M1)                 |
-  +--------------------------------------------+------------------------------+
-  | Connections on the cohort card, connection | planned (after D25 is built) |
-  | browser, review of connection candidates   |                              |
-  +--------------------------------------------+------------------------------+
-  | Detail pages, dictionary browsers,         | planned (M2, M3)             |
-  | categories admin, /about                   |                              |
-  +--------------------------------------------+------------------------------+
-  | CSRF tokens, gzip, ETag                    | planned                      |
-  +--------------------------------------------+------------------------------+
+  +---------------------------------------+-----------------------------------+
+  | Capability                            | State                             |
+  +=======================================+===================================+
+  | Map tab: map, query panel, results,   | built                             |
+  | selected card                         |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Agents tab: map, dialog with the      | built (mock agent)                |
+  | agent, review (approve, reject,       |                                   |
+  | approve all)                          |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Zoom and pan, live in-place query,    | built                             |
+  | hover link, time gauge                |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Static assets embedded in the binary, | built                             |
+  | /healthz, health command              |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Security headers, request body limit, | built                             |
+  | HTML escaping                         |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Kafka client, query request/reply,    | built (Docker Compose);           |
+  | reply cache (internal/remote):        | Kubernetes: web.yaml has no       |
+  | categories, published cohorts,        | KAFKA_BROKERS and there is no     |
+  | candidates, review decisions          | store manifest, so web there runs |
+  |                                       | on the mock                       |
+  +---------------------------------------+-----------------------------------+
+  | Agents tab dialog: sends              | built; no agent consumes the job  |
+  | job.requested on jobs.manual and      |                                   |
+  | answers that no agent has picked it   |                                   |
+  | up                                    |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Edit tab: create, edit and delete     | built (0.5)                       |
+  | cohorts, entities, locations and      |                                   |
+  | connections, tagged with the user id  |                                   |
+  | and the time (G3, D7, D27)            |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Manual edit of categories and         | planned (M10)                     |
+  | connection categories                 |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Query AST, facets and coverage from   | planned (M2, M3)                  |
+  | the store (filters still run in web   |                                   |
+  | over the full list)                   |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Agent Console job pages, SSE progress | planned (M1)                      |
+  +---------------------------------------+-----------------------------------+
+  | Connections on the cohort card,       | planned (after D25 is built)      |
+  | connection browser, review of         |                                   |
+  | connection candidates                 |                                   |
+  +---------------------------------------+-----------------------------------+
+  | Detail pages, dictionary browsers,    | planned (M2, M3)                  |
+  | categories admin, /about              |                                   |
+  +---------------------------------------+-----------------------------------+
+  | CSRF tokens, gzip, ETag               | planned                           |
+  +---------------------------------------+-----------------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -169,8 +186,9 @@ arrived.
 
 remote.Backend keeps the last good value of each cache, so a stopped store does
 not blank the pages. The remote backend shows only what the database holds
-(published cohorts with a place); the 75 mock cohorts and the Russian category
-names exist only in the mock.
+(today the 16 published mock cohorts of the db init scripts, each with a
+place); the 75 mock cohorts and the Russian category names exist only in the
+mock.
 
 The mock (internal/mock) holds 75 cohorts, 73 entity names, 57 place names and
 15 categories as seed data. The mock agent knows five topics (Silk Road, Black
@@ -203,9 +221,10 @@ cmd/web/main.go:
 5. RENDERING
 -------------------------------------------------------------------------------
 
-  - Templates: html/template, three files (layout.html with the shared head,
-    header and legend, map.html, agents.html), parsed from the embedded file
-    system.
+  - Templates: html/template, five files (layout.html with the shared head,
+    header and legend, panel.html with the query form and the results list that
+    Map and Edit share, map.html, edit.html, agents.html), parsed from the
+    embedded file system.
   - Map: internal/mapsvg projects lon/lat with the Equal Earth formula into a
     1000 by 487 canvas, turns the GeoJSON country layer into one path (one
     decimal), and draws each marker in its own <g class="pt" data-x data-y> at
@@ -236,9 +255,15 @@ on 127.0.0.1 only.
     separately for the SVG; a test posts <script> and checks it is escaped.
   - The container runs as 65532, read-only root file system, no capabilities
     (building blocks [building-blocks.txt, section 5]).
+  - Manual edits (0.5): the user id comes from the environment variable
+    EDITOR_ID (default local-editor; Compose and the Kubernetes manifest set
+    it). It is a label for the edit tag, not a login (D27). A POST whose Origin
+    differs from the host is refused (403); edit bodies are limited to 64 KB;
+    every write goes to the store, which validates it (G12).
   - Planned: CSRF tokens on POST, rate limit on job creation, a limit on
     concurrent manual jobs. A login (basic auth or reverse proxy) is required
-    before any non-local deployment.
+    before any non-local deployment, and then EDITOR_ID is replaced by the
+    logged-in user (Q25).
 
 
 -------------------------------------------------------------------------------
@@ -246,12 +271,14 @@ on 127.0.0.1 only.
 -------------------------------------------------------------------------------
 
   +----------+----------------------------------------------------------------+
-  | Produces | built: store.commands (review decisions), query.requests,      |
-  |          | jobs.manual. Planned: job.control, category edits              |
+  | Produces | built: store.commands (review decisions; manual upserts and    |
+  |          | the four deletes with edited_by), query.requests, jobs.manual. |
+  |          | Planned: job.control, category edits                           |
   +==========+================================================================+
-  | Consumes | built: query.replies, cohort.published (cache invalidation).   |
-  |          | Planned: job.events (own consumer group, for SSE),             |
-  |          | dictionary.changed, agent.heartbeat ("no agent online")        |
+  | Consumes | built: query.replies, cohort.published and dictionary.changed  |
+  |          | (cache invalidation; a manual write also clears the caches at  |
+  |          | once). Planned: job.events (own consumer group, for SSE),      |
+  |          | agent.heartbeat ("no agent online")                            |
   +----------+----------------------------------------------------------------+
 
 Query and command timeout is 5 s (built). Planned: pages that must render when
@@ -301,8 +328,10 @@ distroless/static-debian12:nonroot, USER nonroot, EXPOSE 8080, entrypoint
 
 Order of work for this container:
 
-  1. Done: the bus-backed backend behind the seam. Next: send the query AST
-     instead of filtering in web, and drop the mock from the default run.
+  1. Done: the bus-backed backend behind the seam; Docker Compose already runs
+     web on it. Next: send the query AST instead of filtering in web, a
+     Kubernetes manifest for the store and KAFKA_BROKERS in web.yaml, and drop
+     the mock.
   2. Agent Console: job form, job page with SSE and meta-refresh fallback,
      pause, resume, cancel (M1).
   3. Detail pages, dictionary browsers, /about, categories admin (M2, M3).

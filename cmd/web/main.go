@@ -70,6 +70,8 @@ func main() {
 		slog.Error("init", "err", err)
 		os.Exit(1)
 	}
+	// No login (spec D11): manual edits are tagged with this configured user id.
+	srv.SetEditor(os.Getenv("EDITOR_ID"))
 	hs := &http.Server{
 		Addr:              addr,
 		Handler:           srv.Handler(),

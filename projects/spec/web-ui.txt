@@ -7,8 +7,8 @@ What the user sees and how it behaves: layout, the Map tab, the query panel,
 the time gauge, the map interaction, the Agents tab, the legend and the rules
 for HTML and JavaScript. Belongs to the web container.
 
-Status: built Map and Agents tabs, query panel stage 1, gauge stage 1. Target
-features are marked "planned".
+Status: built Map, Agents and Edit tabs, query panel stage 1, gauge stage 1.
+Target features are marked "planned".
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -59,30 +59,32 @@ CONTENTS
   3  Query panel
   4  Time gauge
   5  Map interaction
-  6  Agents tab
-  7  Legend
-  8  Rules for HTML and JavaScript
-  9  Assets
-  10  Presentation target (planned)
+  6  Edit tab
+  7  Agents tab
+  8  Legend
+  9  Rules for HTML and JavaScript
+  10  Assets
+  11  Presentation target (planned)
 
 
 -------------------------------------------------------------------------------
 1. LAYOUT
 -------------------------------------------------------------------------------
 
-One page frame for both tabs (layout.html):
+One page frame for the three tabs (layout.html):
 
     +------------------------------------------------------------------------------+
     | time gauge: from <earliest>                                  to <latest>      |  full width, first row
     | [=====o=================================o========]  ticks: 20000 BCE ... 2025   |
     +------------------------------------------------------------------------------+
-    | Chronomap   [ Map ] [ Agents (n) ]                                            |  header
+    | Chronomap   [ Map ] [ Edit ] [ Agents (n) ]                                   |  header
     +------------------------------------------+-----------------------------------+
     |                                          |  side panel (380 px)               |
     |   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
     |   zoom +  -  home                        |              cohorts               |
-    |   Legend                                 |  Agents tab: Dialog, Review        |
-    |   selected card (Map tab)                |                                    |
+    |   Legend                                 |  Edit tab:   Query, Matching       |
+    |   selected card (Map tab)                |              cohorts (as Map)      |
+    |   editor (Edit tab)                      |  Agents tab: Dialog, Review        |
     +------------------------------------------+-----------------------------------+
 
   - The gauge is the first row of the header and spans its whole width; the
@@ -92,7 +94,8 @@ One page frame for both tabs (layout.html):
   - Under 900 px wide the columns stack, the page scrolls normally, and the
     lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480
     px).
-  - The Agents tab shows a badge with the number of pending candidates.
+  - The Agents tab shows a badge with the number of pending candidates. The tab
+    order is Map, Edit, Agents.
   - System fonts, one stylesheet, a light palette (--accent #3b82d4). Every
     colour is also carried by a glyph shape.
 
@@ -258,20 +261,113 @@ marker has a ring.
 
 
 -------------------------------------------------------------------------------
-6. AGENTS TAB
+6. EDIT TAB
 -------------------------------------------------------------------------------
 
-Today this tab is a stand-in for the Agent Console (mock agent). It already has
-the final structure:
+The Edit tab has the same layout as the Map tab: the map and legend on the
+left, the query panel [section 3] and the list Matching cohorts (N) on the
+right, the same filters and the same URL parameters. What differs:
+
+  - The list and the map hold every cohort, whatever its status, also one
+    without a place on the map. A cohort that is not published carries its
+    status (needs review, draft, rejected) in the list and a dashed marker. A
+    pencil marks a row that a person edited.
+  - Clicking a marker or a row selects the cohort and opens its form in the
+    editor, a panel under the map. A click is a normal page load (the script
+    that updates the Map tab in place stands aside where the editor exists);
+    the query in the URL is kept.
+  - Editing as ... in the editor header names the configured user id that will
+    be stamped on every change (D27).
+
+The editor has four sub-tabs, Cohort, New cohort, Entities and Locations;
+connections are edited from their cohort.
+
+  +---------------------------+-----------------------------------------------+
+  | Part                      | What the person can do                        |
+  +===========================+===============================================+
+  | Cohort                    | Change title, summary, category, year,        |
+  |                           | optional end year, significance, add a source |
+  |                           | URL, the main entity and main location        |
+  |                           | (select lists), more entities and locations   |
+  |                           | (check boxes) and link to create a missing    |
+  |                           | entity or location first. The tag line reads  |
+  |                           | "Last edited by hand: <id> at <time>" or "Not |
+  |                           | edited by hand".                              |
+  +---------------------------+-----------------------------------------------+
+  | Connections of the cohort | The list shows both ends, category, status    |
+  |                           | and the edit tag; "Add a connection" opens    |
+  |                           | the connection form.                          |
+  +---------------------------+-----------------------------------------------+
+  | Connection form           | This cohort is the from or the to end; the    |
+  |                           | other cohort (select list, rejected cohorts   |
+  |                           | left out); direction (one way, both ways);    |
+  |                           | category; description; effect; effect in the  |
+  |                           | other direction (both ways only). A two-way   |
+  |                           | link is stored once with the lower id first.  |
+  |                           | Delete with a confirmation box.               |
+  +---------------------------+-----------------------------------------------+
+  | New cohort                | The same form, empty. Needs a title, summary, |
+  |                           | year, source URL, one entity and one          |
+  |                           | location. It is published at once.            |
+  +---------------------------+-----------------------------------------------+
+  | Entities, Locations       | A searchable list (name, kind, number of      |
+  |                           | cohorts, pencil and id of the last editor)    |
+  |                           | and a form: name, kind, description (entity), |
+  |                           | start and end year (entity), longitude,       |
+  |                           | latitude and precision (location),            |
+  |                           | significance. Delete with a confirmation box. |
+  +---------------------------+-----------------------------------------------+
+
+Rules of the forms:
+
+  - Every form works without scripts (R1): a plain POST, then a 303 back to the
+    Edit tab with a green notice ("Saved cohort X (by local-editor)"). The
+    query and the selection are carried in a hidden back field so the person
+    returns to the same view.
+  - A refusal is shown, not lost. When the store answers invalid, conflict or
+    not_found, the page is re-rendered with status 422 (409 for a delete), a
+    red "Not saved: ..." line with the store's words, and the values the person
+    typed. Examples: "cohort 7 already has this title and year; edit it instead
+    of creating a second one", "entity 12 is used by 3 cohorts and 0 other
+    rows; change or delete those first".
+  - Delete asks twice. The confirmation box must be ticked. A cohort with
+    connections shows how many and offers a second box, "Delete its N
+    connections too"; without it the store refuses. An entity or location that
+    is in use shows the counts and no delete button (the count comes from the
+    usage query; the store checks again).
+  - Tag everywhere. The tag (user id and UTC time) is on the cohort form, the
+    connection form and list, the entity and location lists, and, as "Edited by
+    ... at ..." on the Map tab card.
+  - Scripts: the Edit tab loads the same three scripts and adds none. gauge.js
+    and app.js work as on the Map tab (list search, time gauge); map.js still
+    gives zoom, pan, hover and the live query form, and leaves clicks to the
+    page load.
+  - Not here (planned, M10): editing the category lists, merging rows, undoing
+    a delete, a history of edits, picking a location by clicking the map (type
+    longitude and latitude).
+
+
+-------------------------------------------------------------------------------
+7. AGENTS TAB
+-------------------------------------------------------------------------------
+
+Today this tab is a stand-in for the Agent Console. With the store behind web,
+the candidates and the review decisions are real (stored in the database,
+review.decide commands); the dialog only publishes the job and answers that no
+agent has picked it up. Without KAFKA_BROKERS the mock agent answers. It
+already has the final structure:
 
   - Map: published cohorts solid, pending candidates dashed, each candidate
     marker links to its review card. Below the legend, the Years form (boxes
     plus the gauge above) narrows the map. The review list is not filtered by
     years.
   - Dialog with the AI agent: a chat (the 500-character cap is a mock
-    safeguard, not a rule of the data model, D22). The user types a topic, the
-    agent answers with a job number and queues candidates ("Job 1 finished: 5
-    candidate cohorts"). Unknown topics get a "found nothing" answer.
+    safeguard, not a rule of the data model, D22). On the mock the user types a
+    topic and the agent answers with a job number and queues candidates ("Job 1
+    finished: 5 candidate cohorts"); unknown topics get a "found nothing"
+    answer. On the store backend the message becomes a job.requested on
+    jobs.manual and the reply says that no agent has picked it up yet. The chat
+    history is kept in web memory.
   - Review results (N pending): each candidate shows category, year, place,
     entity, job, summary, source and a confidence percentage, with Approve and
     Reject; decided ones show their state. "Approve all" with a confidence
@@ -289,7 +385,7 @@ on map" for one job's results.
 
 
 -------------------------------------------------------------------------------
-7. LEGEND
+8. LEGEND
 -------------------------------------------------------------------------------
 
 A collapsible block under the map listing every category with its glyph, plus
@@ -298,7 +394,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-8. RULES FOR HTML AND JAVASCRIPT
+9. RULES FOR HTML AND JAVASCRIPT
 -------------------------------------------------------------------------------
 
   - R1. Every feature must work with JavaScript off, using links, forms, SVG
@@ -316,8 +412,11 @@ category list.
   |          | text on submit; marks the  |        |                          |
   |          | page with the class js.    |        |                          |
   +----------+----------------------------+--------+--------------------------+
-  | map.js   | Zoom and pan, live query,  | 9.0 KB | 10 KB                    |
-  |          | selection, hover link.     |        |                          |
+  | map.js   | Zoom and pan, live query,  | 9.2 KB | 10 KB                    |
+  |          | selection, hover link. On  |        |                          |
+  |          | the Edit tab it leaves     |        |                          |
+  |          | clicks on markers and rows |        |                          |
+  |          | to the page load.          |        |                          |
   +----------+----------------------------+--------+--------------------------+
   | gauge.js | Time gauge.                | 5.0 KB | 6 KB                     |
   +----------+----------------------------+--------+--------------------------+
@@ -341,7 +440,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-9. ASSETS
+10. ASSETS
 -------------------------------------------------------------------------------
 
 Embedded in the binary from internal/web/static/: style.css (11 KB), app.js,
@@ -349,7 +448,7 @@ map.js, gauge.js. Served from /static/. The favicon is a data URI.
 
 
 -------------------------------------------------------------------------------
-10. PRESENTATION TARGET (PLANNED)
+11. PRESENTATION TARGET (PLANNED)
 -------------------------------------------------------------------------------
 
 From the original design, still the direction: connections between cohorts (a

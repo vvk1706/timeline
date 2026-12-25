@@ -24,6 +24,15 @@ type Backend struct {
 	chat    []ChatMsg
 	nextID  int
 	nextJob int
+
+	// Edit tab (edit.go)
+	ents     []model.Entity
+	locs     []model.Location
+	conns    []model.Connection
+	conCats  []model.ConnCategory
+	nextEnt  int
+	nextLoc  int
+	nextConn int
 }
 
 // New returns a backend with seed data.
@@ -34,6 +43,7 @@ func New() *Backend {
 		nextJob: 1,
 	}
 	b.nextID = 1000
+	b.initDictionary()
 	b.chat = []ChatMsg{{
 		From: "agent", At: time.Now(),
 		Text: "Hello. Tell me what to research, for example \"Silk Road trade\", \"Black Death\" or \"Roman Empire\". I will propose cohorts here for you to approve or reject.",
@@ -126,7 +136,9 @@ func (b *Backend) Review(id int, approve bool) {
 		}
 		if approve {
 			b.cands[i].Status = "approved"
-			b.cohorts = append(b.cohorts, b.cands[i].Cohort)
+			c := b.cands[i].Cohort
+			b.linkByName(&c)
+			b.cohorts = append(b.cohorts, c)
 		} else {
 			b.cands[i].Status = "rejected"
 		}
@@ -142,7 +154,9 @@ func (b *Backend) ApproveAbove(min float64) int {
 	for i := range b.cands {
 		if b.cands[i].Status == "pending" && b.cands[i].Confidence >= min {
 			b.cands[i].Status = "approved"
-			b.cohorts = append(b.cohorts, b.cands[i].Cohort)
+			c := b.cands[i].Cohort
+			b.linkByName(&c)
+			b.cohorts = append(b.cohorts, c)
 			n++
 		}
 	}

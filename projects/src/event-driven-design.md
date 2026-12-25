@@ -12,7 +12,7 @@ Decision G12 / P1: **Kafka is the only integration path between containers.** Th
 - A bug in a page cannot reach the data except through the store's validated commands and queries.
 - The price is that every read costs a Kafka round trip, so web caches rendered maps and the target latency is checked early (see [quality](quality-roadmap#performance)).
 
-> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. The bus code is `internal/bus` (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes `store.commands` and `query.requests` and publishes through the outbox ([store](store)). web uses the bus when `KAFKA_BROKERS` is set: it sends queries and commands, and listens to `cohort.published` to clear its caches (`dictionary.changed` is not used yet; categories expire after 60 s) ([web](web#backend)). Not built: agents, job projections, lookup requests. web publishes `jobs.manual` but nothing consumes it yet.
+> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. The bus code is `internal/bus` (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes `store.commands` and `query.requests` and publishes through the outbox ([store](store)). web uses the bus when `KAFKA_BROKERS` is set: it sends queries and commands, and listens to `cohort.published` to clear its caches (`dictionary.changed` clears the entity and location lists since 0.5; categories expire after 60 s) ([web](web#backend)). Since 0.5 the delete commands and the manual `edited_by` on upserts exist, web also listens to `dictionary.changed`, and the events carry the change `deleted` ([APIs](apis#bus-api)). Not built: agents, job projections, lookup requests. web publishes `jobs.manual` but nothing consumes it yet. In Kubernetes web has no `KAFKA_BROKERS` and there is no store, so the bus carries traffic only in Docker Compose.
 
 ## Topic catalogue {#topics}
 
@@ -137,7 +137,7 @@ The schema of every message type is a Go struct in `internal/bus` with a JSON ex
 | topics (job) | creates all topics | none |
 | kafka-companion | none | reads any topic for display |
 | agents-companion (planned) | none | `agent.heartbeat`, `job.events`, consumer-group metadata, `*.dlq` |
-| db-companion (planned) | none | none (reads the database, read-only) |
+| db-companion (built) | none | none (reads the database, read-only; not on `busnet`) |
 
 ## Pipeline flow {#pipeline-flow}
 

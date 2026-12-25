@@ -72,7 +72,8 @@ CONTENTS
 1.1 Performance
 
 Targets for the full system on a local machine with up to 1 million cohorts.
-Nothing here is measured yet, because store and db do not exist.
+Nothing here is measured yet: store and db exist, but they hold only 18 mock
+cohorts and no load test has been run.
 
   +---------------------------------------+-----------------------------------+
   | Measure                               | Target                            |
@@ -99,13 +100,13 @@ Nothing here is measured yet, because store and db do not exist.
   |                                       | 200 ms or less)                   |
   +---------------------------------------+-----------------------------------+
 
-Measured today on the mock (single web container), which says nothing about the
-Kafka path: /map is 234 KB (215 KB before the Locations list, whose 57 rows add
-about 19 KB) and /agents 153 KB, both uncompressed (web does not gzip yet). The
-inline SVG is 148 KB, of which 124 KB is the base land path, so it is already
-at the 150 KB limit of rule R6 [web-ui.txt, section 8] with 75 markers.
-Compression and a simpler base path (or a cached map.svg file) are needed
-before the marker count grows.
+Measured earlier on the mock (single web container, 75 cohorts), which says
+nothing about the Kafka path: /map is 234 KB (215 KB before the Locations list,
+whose 57 rows add about 19 KB) and /agents 153 KB, both uncompressed (web does
+not gzip yet). The inline SVG is 148 KB, of which 124 KB is the base land path,
+so it is already at the 150 KB limit of rule R6 [web-ui.txt, section 9] with 75
+markers. Compression and a simpler base path (or a cached map.svg file) are
+needed before the marker count grows.
 
 
 1.2 Scalability and reliability
@@ -113,8 +114,9 @@ before the marker count grows.
   - web is stateless and can run several replicas (each with its own SSE
     consumer group). Agents scale by replicas and partitions. The store scales
     by partition of its command and query topics. Today web is not stateless:
-    the mock keeps chat and approvals in memory, so a restart resets them and
-    two replicas would disagree.
+    it keeps the chat history in memory (and, on the mock, the approvals), so a
+    restart resets them and two replicas would disagree. Cohorts, candidates
+    and review decisions live in the database through the store.
   - Containers restart independently. Agents can be stopped without affecting
     the site; jobs wait in the topic. If the store is down, pages come from the
     web cache or show "data service unavailable"; commands wait in Kafka.
@@ -140,7 +142,7 @@ step and surfaced in review.
     <title>.
   - UI in English first. entity_name and location_name already hold
     per-language names. Search already treats Cyrillic correctly (data model
-    [data-model.txt, section 12]).
+    [data-model.txt, section 13]).
   - No tracking, no accounts, no login cookie. CSRF tokens on POST are planned.
 
 
@@ -197,10 +199,31 @@ step and surfaced in review.
   |                 | year filter; "Show me" hidden only when scripts run;    |
   |                 | static files and /healthz.                              |
   +-----------------+---------------------------------------------------------+
+  | internal/bus    | Envelope round trip and bad input, retry topic names,   |
+  |                 | query paging and error replies, command results,        |
+  |                 | request timeout, publish errors.                        |
+  +-----------------+---------------------------------------------------------+
+  | internal/remote | Reads mapped from query replies, candidate status       |
+  |                 | mapping and order, cache until an event invalidates it, |
+  |                 | last good value after a failed fetch, review commands,  |
+  |                 | Say publishes a job and answers honestly; manual saves  |
+  |                 | send edited_by and clear the caches, deletes send       |
+  |                 | RowDelete with with_connections and return the store's  |
+  |                 | own words.                                              |
+  +-----------------+---------------------------------------------------------+
+  | internal/store  | Unit tests: time buckets, publish policy, validators,   |
+  |                 | error classes. Database tests (store_db_test.go, need   |
+  |                 | TEST_DB_URL, skipped otherwise): entity and location    |
+  |                 | matching, cohort create, merge and buckets, cohort      |
+  |                 | validation, connection rules, batch review, category    |
+  |                 | edit, raw document, queries.                            |
+  +-----------------+---------------------------------------------------------+
 
 Run: go vet ./... && go test ./.... The browser behaviour of map.js and
 gauge.js was checked by hand with headless Chrome; those scripts were ad hoc
-and are not in the repository, so there is no browser test in CI.
+and are not in the repository, so there is no browser test in CI. Not present:
+testcontainers integration tests, the isolation test, and tests of the
+Kubernetes manifests.
 
 
 -------------------------------------------------------------------------------
@@ -210,133 +233,151 @@ and are not in the repository, so there is no browser test in CI.
 Re-based on what is built (see the build order [building-blocks.txt, section
 10]). Durations are the original estimates.
 
-  +---------------------+--------------------------+--------------------------+
-  | Milestone           | Content                  | State                    |
-  +=====================+==========================+==========================+
-  | M-A Platform        | Kafka image, compose,    | done (v0.3.01-0.3.04)    |
-  |                     | Kubernetes, topics job,  |                          |
-  |                     | Kafka UI, repository     |                          |
-  |                     | layout                   |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M-B Presentation on | web container, Map and   | done (v0.3.03-0.3.04);   |
-  | a mock              | Agents tabs, query panel | scripts need a budget    |
-  |                     | stage 1, review, map     | decision (D17)           |
-  |                     | zoom and pan, live       |                          |
-  |                     | updates, time gauge      |                          |
-  |                     | stage 1                  |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M0 Skeleton (1.5    | internal/bus (envelope,  | mostly done: bus, store, |
-  | weeks)              | Kafka wrapper, in-memory | outbox, db, round trip   |
-  |                     | double), store skeleton  | and the first command    |
-  |                     | with command consumer,   | and query set are built  |
-  |                     | processed_message and    | and tested; the exit     |
-  |                     | outbox relay, db,        | test for agents waits    |
-  |                     | migrations with the      | for agents               |
-  |                     | starter categories, a    |                          |
-  |                     | hello round trip web to  |                          |
-  |                     | kafka to store and back, |                          |
-  |                     | time-bucket function     |                          |
-  |                     | with tests. Exit test:   |                          |
-  |                     | web and agents start     |                          |
-  |                     | with no database         |                          |
-  |                     | reachable.               |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M1 Agents v1 and    | Job messages with retry  | planned                  |
-  | console (3.5 weeks) | and dead letter; job,    |                          |
-  |                     | job_event, job_result    |                          |
-  |                     | projections; heartbeat;  |                          |
-  |                     | lookup request/reply;    |                          |
-  |                     | fetcher; Wikidata        |                          |
-  |                     | mapper; Resolver with    |                          |
-  |                     | lazy parents and state   |                          |
-  |                     | lineages; geocoder;      |                          |
-  |                     | validator; dedupe;       |                          |
-  |                     | publish policy; console  |                          |
-  |                     | with job form, SSE       |                          |
-  |                     | progress, review. Exit   |                          |
-  |                     | test: "Research decade   |                          |
-  |                     | 1490" on an empty        |                          |
-  |                     | database fills the       |                          |
-  |                     | dictionaries and creates |                          |
-  |                     | reviewable cohorts.      |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M2 Read path (2.5   | Query request/reply for  | planned                  |
-  | weeks)              | map, coverage and list;  |                          |
-  |                     | reply cache in web;      |                          |
-  |                     | bucket-ruler gauge over  |                          |
-  |                     | all four eras; cohort    |                          |
-  |                     | card with calendar       |                          |
-  |                     | badge; dictionary pages; |                          |
-  |                     | legend; /about;          |                          |
-  |                     | empty-database screen.   |                          |
-  |                     | The mock is removed.     |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M3 Query mechanism  | AST in web, compiler in  | planned                  |
-  | v1 (2 weeks)        | store; chips, facets,    |                          |
-  |                     | editable categories      |                          |
-  |                     | page, dictionary picker, |                          |
-  |                     | "Research this name",    |                          |
-  |                     | include-related switch,  |                          |
-  |                     | density strip, saved     |                          |
-  |                     | views.                   |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M4 LLM extraction   | Wikipedia pages,         | planned                  |
-  | (2 weeks)           | extractor with guards,   |                          |
-  |                     | paste text and fetch URL |                          |
-  |                     | jobs, ambiguity picking, |                          |
-  |                     | evaluation set, LLM from |                          |
-  |                     | configuration.           |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M5 Presentation     | Territories, routes,     | planned                  |
-  | polish (2 weeks)    | clustering, entity       |                          |
-  |                     | trace, compare, fine     |                          |
-  |                     | year scale, play, view   |                          |
-  |                     | transitions, text query  |                          |
-  |                     | language, accessibility  |                          |
-  |                     | pass.                    |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M6 Hardening (1-2   | Caching, metrics, Kafka  | planned                  |
-  | weeks)              | lag and dead-letter      |                          |
-  |                     | monitoring, backups,     |                          |
-  |                     | load test, security      |                          |
-  |                     | review.                  |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M7 Command and      | The command-center       | specified                |
-  | control             | container: settings and  |                          |
-  | (unscheduled)       | agent control through    |                          |
-  |                     | settings.changed and     |                          |
-  |                     | agent.control, job       |                          |
-  |                     | oversight, dead letters, |                          |
-  |                     | audit log. Packaging and |                          |
-  |                     | technology decided first |                          |
-  |                     | (Q24).                   |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M8 Connections      | Connection tables and    | specified                |
-  | (unscheduled)       | categories in the store, |                          |
-  |                     | the connection.*         |                          |
-  |                     | commands, the connection |                          |
-  |                     | builder agent, review of |                          |
-  |                     | connection candidates,   |                          |
-  |                     | the connection part of   |                          |
-  |                     | the cohort card.         |                          |
-  |                     | Pair-selection method    |                          |
-  |                     | and vocabularies decided |                          |
-  |                     | first (Q19 to Q21).      |                          |
-  +---------------------+--------------------------+--------------------------+
-  | M9 Companions       | db-companion and         | specified                |
-  | (unscheduled)       | agents-companion         |                          |
-  |                     | (read-only). The tool    |                          |
-  |                     | and the channel are      |                          |
-  |                     | decided first (Q22,      |                          |
-  |                     | Q23).                    |                          |
-  +---------------------+--------------------------+--------------------------+
-  | Later               | Historical borders       | later                    |
-  |                     | dataset, multilingual    |                          |
-  |                     | UI, population and       |                          |
-  |                     | climate layers,          |                          |
-  |                     | authentication, ACLs and |                          |
-  |                     | TLS beyond one machine.  |                          |
-  +---------------------+--------------------------+--------------------------+
+  +--------------------+-------------------------+----------------------------+
+  | Milestone          | Content                 | State                      |
+  +====================+=========================+============================+
+  | M-A Platform       | Kafka image, compose,   | done (v0.3.01-0.3.04)      |
+  |                    | Kubernetes, topics job, |                            |
+  |                    | Kafka UI, repository    |                            |
+  |                    | layout                  |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M-B Presentation   | web container, Map and  | done (v0.3.03-0.3.04);     |
+  | on a mock          | Agents tabs, query      | scripts need a budget      |
+  |                    | panel stage 1, review,  | decision (D17)             |
+  |                    | map zoom and pan, live  |                            |
+  |                    | updates, time gauge     |                            |
+  |                    | stage 1                 |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M0 Skeleton (1.5   | internal/bus (envelope, | mostly done: bus, store,   |
+  | weeks)             | Kafka wrapper,          | outbox, db (schema from    |
+  |                    | in-memory double),      | init scripts, not from a   |
+  |                    | store skeleton with     | migrate job), round trip   |
+  |                    | command consumer,       | and the first command and  |
+  |                    | processed_message and   | query set are built and    |
+  |                    | outbox relay, db,       | tested; no in-memory bus   |
+  |                    | migrations with the     | double; the exit test for  |
+  |                    | starter categories, a   | agents waits for agents;   |
+  |                    | hello round trip web to | store has no Kubernetes    |
+  |                    | kafka to store and      | manifest                   |
+  |                    | back, time-bucket       |                            |
+  |                    | function with tests.    |                            |
+  |                    | Exit test: web and      |                            |
+  |                    | agents start with no    |                            |
+  |                    | database reachable.     |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M1 Agents v1 and   | Job messages with retry | planned                    |
+  | console (3.5       | and dead letter; job,   |                            |
+  | weeks)             | job_event, job_result   |                            |
+  |                    | projections; heartbeat; |                            |
+  |                    | lookup request/reply;   |                            |
+  |                    | fetcher; Wikidata       |                            |
+  |                    | mapper; Resolver with   |                            |
+  |                    | lazy parents and state  |                            |
+  |                    | lineages; geocoder;     |                            |
+  |                    | validator; dedupe;      |                            |
+  |                    | publish policy; console |                            |
+  |                    | with job form, SSE      |                            |
+  |                    | progress, review. Exit  |                            |
+  |                    | test: "Research decade  |                            |
+  |                    | 1490" on an empty       |                            |
+  |                    | database fills the      |                            |
+  |                    | dictionaries and        |                            |
+  |                    | creates reviewable      |                            |
+  |                    | cohorts.                |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M2 Read path (2.5  | Query request/reply for | planned                    |
+  | weeks)             | map, coverage and list; |                            |
+  |                    | reply cache in web;     |                            |
+  |                    | bucket-ruler gauge over |                            |
+  |                    | all four eras; cohort   |                            |
+  |                    | card with calendar      |                            |
+  |                    | badge; dictionary       |                            |
+  |                    | pages; legend; /about;  |                            |
+  |                    | empty-database screen.  |                            |
+  |                    | The mock is removed.    |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M3 Query mechanism | AST in web, compiler in | planned                    |
+  | v1 (2 weeks)       | store; chips, facets,   |                            |
+  |                    | editable categories     |                            |
+  |                    | page, dictionary        |                            |
+  |                    | picker, "Research this  |                            |
+  |                    | name", include-related  |                            |
+  |                    | switch, density strip,  |                            |
+  |                    | saved views.            |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M4 LLM extraction  | Wikipedia pages,        | planned                    |
+  | (2 weeks)          | extractor with guards,  |                            |
+  |                    | paste text and fetch    |                            |
+  |                    | URL jobs, ambiguity     |                            |
+  |                    | picking, evaluation     |                            |
+  |                    | set, LLM from           |                            |
+  |                    | configuration.          |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M5 Presentation    | Territories, routes,    | planned                    |
+  | polish (2 weeks)   | clustering, entity      |                            |
+  |                    | trace, compare, fine    |                            |
+  |                    | year scale, play, view  |                            |
+  |                    | transitions, text query |                            |
+  |                    | language, accessibility |                            |
+  |                    | pass.                   |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M6 Hardening (1-2  | Caching, metrics, Kafka | planned                    |
+  | weeks)             | lag and dead-letter     |                            |
+  |                    | monitoring, backups,    |                            |
+  |                    | load test, security     |                            |
+  |                    | review.                 |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M7 Command and     | The command-center      | specified                  |
+  | control            | container: settings and |                            |
+  | (unscheduled)      | agent control through   |                            |
+  |                    | settings.changed and    |                            |
+  |                    | agent.control, job      |                            |
+  |                    | oversight, dead         |                            |
+  |                    | letters, audit log.     |                            |
+  |                    | Packaging and           |                            |
+  |                    | technology decided      |                            |
+  |                    | first (Q24).            |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M8 Connections     | Connection tables and   | partly done: tables,       |
+  | (unscheduled)      | categories in the       | connection.upsert, review  |
+  |                    | store, the connection.* | and the connections query  |
+  |                    | commands, the           | are built; the agent, the  |
+  |                    | connection builder      | card part and              |
+  |                    | agent, review of        | connection.category.edit   |
+  |                    | connection candidates,  | are specified              |
+  |                    | the connection part of  |                            |
+  |                    | the cohort card.        |                            |
+  |                    | Pair-selection method   |                            |
+  |                    | and vocabularies        |                            |
+  |                    | decided first (Q19 to   |                            |
+  |                    | Q21).                   |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M9 Companions      | db-companion and        | partly done: db-companion  |
+  | (unscheduled)      | agents-companion        | built on pgAdmin 4 (Docker |
+  |                    | (read-only). The tool   | and Kubernetes);           |
+  |                    | and the channel are     | agents-companion specified |
+  |                    | decided first (Q22,     |                            |
+  |                    | Q23).                   |                            |
+  +--------------------+-------------------------+----------------------------+
+  | M10 Manual data    | Create, edit and delete | mostly done in 0.5: the    |
+  | entry              | cohorts, dictionary     | Edit tab for cohorts,      |
+  | (unscheduled)      | rows, connections and   | entities, locations and    |
+  |                    | categories by hand from | connections, the delete    |
+  |                    | web (G3, D7).           | commands with usage        |
+  |                    |                         | checks, the edited_by and  |
+  |                    |                         | edited_at tag (D27). Left: |
+  |                    |                         | forms for the category     |
+  |                    |                         | lists, merging, a history  |
+  |                    |                         | of edits                   |
+  +--------------------+-------------------------+----------------------------+
+  | Later              | Historical borders      | later                      |
+  |                    | dataset, multilingual   |                            |
+  |                    | UI, population and      |                            |
+  |                    | climate layers,         |                            |
+  |                    | authentication, ACLs    |                            |
+  |                    | and TLS beyond one      |                            |
+  |                    | machine.                |                            |
+  +--------------------+-------------------------+----------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -358,11 +399,13 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   | duplicates.                       | review, admin merge with redirects,   |
   |                                   | uniqueness constraints.               |
   +-----------------------------------+---------------------------------------+
-  | Empty start (no seed, D7): the    | Agents before the read path, an       |
-  | first screens show nothing.       | empty-database screen that leads to   |
-  |                                   | the console, "Research this name",    |
-  |                                   | /about coverage. The mock seed hides  |
-  |                                   | this until M2.                        |
+  | Empty start (no seed): the first  | Agents before the read path, manual   |
+  | screens show nothing.             | entry (D7), an empty-database screen  |
+  |                                   | that leads to the console, "Research  |
+  |                                   | this name", /about coverage. The      |
+  |                                   | database mock data and the web mock   |
+  |                                   | seed hide this until they are         |
+  |                                   | removed.                              |
   +-----------------------------------+---------------------------------------+
   | Authority lookups at run time     | Per-host rate limits, raw_document    |
   | depend on Wikidata / GeoNames     | cache, retries, lookup cache table.   |
@@ -437,13 +480,29 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   |                                   | and authentication plus bus ACLs      |
   |                                   | before any other use (Q14).           |
   +-----------------------------------+---------------------------------------+
+  | New in 0.5. There is no login     | Loopback only; the Origin check on    |
+  | (D11), so edited_by is a          | POST; the delete confirmation; the    |
+  | configured label that anyone with | tag is a label, not proof (D27).      |
+  | access to the page can use, and   | Before any non-local use add          |
+  | anyone who can open the page can  | authentication and take the id from   |
+  | delete data (the checks protect   | it (Q25, Q14). Backup of the database |
+  | links, not intent).               | is still missing (db [db.txt, section |
+  |                                   | 6]); a delete cannot be undone.       |
+  +-----------------------------------+---------------------------------------+
+  | New in 0.5. Only the last manual  | One user by design (D11). The events  |
+  | edit of a row is kept; two people | on Kafka keep the trail within their  |
+  | editing at once overwrite each    | retention; add an edit history before |
+  | other (last write wins).          | more than one person edits (Q25).     |
+  +-----------------------------------+---------------------------------------+
   | New in 0.4. Script growth: map.js | D17 sets per-script budgets; keep     |
   | (9 KB) and gauge.js (5 KB) exceed | plain, no build step, review growth   |
   | the old 3 KB rule.                | in each release.                      |
   +-----------------------------------+---------------------------------------+
-  | New in 0.4. The mock seed gives a | Marked temporary in data model        |
-  | false sense of coverage and the   | [data-model.txt, section 12];         |
-  | mock keeps state in memory.       | replaced at M2.                       |
+  | New in 0.4. The mock data (18     | Marked temporary in data model        |
+  | cohorts in the database, 75 in    | [data-model.txt, section 13]; the     |
+  | the web mock) gives a false sense | database mock data is development     |
+  | of coverage, and the web mock     | only and the web mock is removed at   |
+  | keeps state in memory.            | M2.                                   |
   +-----------------------------------+---------------------------------------+
   | New in 0.4. Locally built images  | Build and load per context (make      |
   | tagged 0.1 with no registry: a    | image); introduce a registry and      |
@@ -478,15 +537,15 @@ Decided:
   +-----+-------------------------+-------------------------------------------+
   | Q5  | Categories              | D12: editable list with a starter set.    |
   +-----+-------------------------+-------------------------------------------+
-  | Q8  | Dictionary seed         | No bulk import; dictionaries grow only    |
-  |     |                         | through agents (D7).                      |
+  | Q8  | Dictionary seed         | No bulk import; dictionaries grow and     |
+  |     |                         | shrink through agents or by hand (D7).    |
   +-----+-------------------------+-------------------------------------------+
   | Q9  | Country rows            | Historical states are separate rows       |
   |     |                         | linked by relations (D8).                 |
   +-----+-------------------------+-------------------------------------------+
   | Q10 | Calendar policy         | Dates as written with a calendar flag     |
   |     |                         | (data model [data-model.txt, section      |
-  |     |                         | 6.3]).                                    |
+  |     |                         | 7.3]).                                    |
   +-----+-------------------------+-------------------------------------------+
   | Q4  | May pages use a script? | Answered in practice by D17: yes, small   |
   |     |                         | plain scripts, pages still work without   |
@@ -525,7 +584,8 @@ Still open:
   +-----+---------------------------------------------------------------------+
   | Q18 | New. Keep the temporary mock seed (75 cohorts, 73 entities, 57      |
   |     | places) as an optional demo dataset after the real data path        |
-  |     | exists? It conflicts with D7.                                       |
+  |     | exists? Under the current D7 it is allowed, because the user can    |
+  |     | delete rows.                                                        |
   +-----+---------------------------------------------------------------------+
   | Q19 | New. Connections: the starter list of connection categories and its |
   |     | names; one-way or two-way as a property of the category or of each  |
@@ -553,6 +613,13 @@ Still open:
   | Q24 | New. command-center: own container or part of another; language and |
   |     | UI technology; authentication and audit; the exact command set;     |
   |     | names of the new topics (settings.changed, agent.control).          |
+  +-----+---------------------------------------------------------------------+
+  | Q25 | New (0.5). Manual editing: where does the user id come from once    |
+  |     | there is more than one person (login, reverse-proxy header, token), |
+  |     | is one edited_by and edited_at enough or does an edit history table |
+  |     | (who, when, before and after) become necessary, how are concurrent  |
+  |     | edits detected (a version or edited_at check), and should a deleted |
+  |     | row be kept as a tombstone so a delete can be undone?               |
   +-----+---------------------------------------------------------------------+
 
 

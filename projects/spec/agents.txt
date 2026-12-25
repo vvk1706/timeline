@@ -9,8 +9,9 @@ geocode, validate, dedupe), the connection builder, the publishing policy,
 scheduling, LLM configuration, reliability and safety. It has no database
 connection.
 
-Status: planned Not built. Web shows a mock agent with five canned topics (M1
-builds the real one, M4 adds the LLM).
+Status: planned Not built. Nothing consumes `jobs.manual`; web shows a mock
+agent with five canned topics only without the store (M1 builds the real one,
+M4 adds the LLM).
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -100,10 +101,17 @@ type is a Kafka consumer group on one topic. A job is created either by the
 scheduler (automatic backfill, jobs.scheduled) or by the user in the Agent
 Console (jobs.manual, see the console [section 8]).
 
-  | Implementation status. Nothing in this document is built. The Agents tab of
-  | web talks to an in-memory mock (web [web.txt, section 3]); its dialog,
-  | candidates and review screens are the target look of the console (web UI
-  | [web-ui.txt, section 6]).
+  | Implementation status. The agents container is not built: there is no
+  | cmd/agents, and jobs.manual messages from web are published and not
+  | consumed. What exists around it: the store commands an agent will use
+  | (entity.upsert, location.upsert, cohort.upsert, connection.upsert,
+  | raw_document.save, review.decide) and the job tables in the database (with
+  | mock rows). The Agents tab of web shows database candidates and review
+  | screens, or a mock agent without KAFKA_BROKERS (web [web.txt, section 3]);
+  | they are the target look of the console (web UI [web-ui.txt, section 7]).
+  | Under D7 and G3 the user can also create, edit and delete data by hand,
+  | without an agent; that path is specified in store [store.txt, section 4]
+  | and not yet built in web.
 
 
 -------------------------------------------------------------------------------
@@ -125,7 +133,7 @@ Every stage hands its result to the next as a Kafka message:
     every stage -> job.events    (progress, result rows, warnings)
 
 Each message carries job_id, so the store can build the job projection (data
-model [data-model.txt, section 9]) and web can stream progress. A stage that
+model [data-model.txt, section 10]) and web can stream progress. A stage that
 needs a dictionary row sends a lookup request and waits for the reply with its
 correlation_id (timeout 10 s, then the step is retried).
 
@@ -198,17 +206,18 @@ chunk. Items that fail are discarded and counted in the run statistics.
 Calendar. The extractor copies the calendar the text states ("O.S.", "Julian",
 "N.S.") into when.calendar and leaves it null when the text is silent. It never
 converts dates. The Validator applies the rule of the calendar policy
-[data-model.txt, section 6.3] (null means Julian before 15 Oct 1582 and
+[data-model.txt, section 7.3] (null means Julian before 15 Oct 1582 and
 Gregorian from then on, with calendar_inferred = true).
 
 
 3.5 Resolver
 
-Turns extracted names into dictionary ids. The dictionaries start empty and are
-filled only here (D7). The agent holds no dictionary: each "local" step below
-is a lookup request to the store (lookup.requests), and creating a row is a
-store.commands upsert whose reply (or the dictionary.changed event) returns the
-id. The agent may keep a small in-memory cache fed by dictionary.changed.
+Turns extracted names into dictionary ids. The dictionaries start empty; agents
+fill them here, and the user can also create, edit and delete rows by hand
+(D7). The agent holds no dictionary: each "local" step below is a lookup
+request to the store (lookup.requests), and creating a row is a store.commands
+upsert whose reply (or the dictionary.changed event) returns the id. The agent
+may keep a small in-memory cache fed by dictionary.changed.
 
   +----------+----------------------------------------------------------------+
   | Kind     | Steps                                                          |
@@ -272,7 +281,7 @@ resolver certainty, geocoder certainty).
 
 3.8 Deduplicator
 
-Merges duplicates by the keys in data model [data-model.txt, section 11] and
+Merges duplicates by the keys in data model [data-model.txt, section 12] and
 unions their sources.
 
 
@@ -322,7 +331,7 @@ quote or fact it claims must be present in the input (the same guard as the
 extractor).
 
 Flow. job.requested of type build_connections (new, data model [data-model.txt,
-section 9]) on jobs.manual or jobs.scheduled; the agent publishes progress on
+section 10]) on jobs.manual or jobs.scheduled; the agent publishes progress on
 job.events and the candidates as connection.upsert commands on store.commands
 with status needs_review and generated = true; the store records them as job
 results of kind connection for the console. The exact message types are planned
@@ -446,7 +455,7 @@ D9: the LLM is configuration, not code.
 
 Purpose: the user asks the agents for information from the browser, sees what
 they do, and decides what goes into the database. The pages belong to web (web
-UI [web-ui.txt, section 6]); the behaviour below is what agents and store
+UI [web-ui.txt, section 7]); the behaviour below is what agents and store
 provide.
 
 
@@ -537,8 +546,10 @@ store).
   - Preview: a "show on map" link opens /map with job=ID, so only that job's
     results are drawn (a query facet), highlighted before approval.
 
-Built today on the mock: the dialog, the candidate list, Approve, Reject and
-"Approve all above" (see web [web.txt, section 2]).
+Built today: the dialog (publishes the job; no agent answers), the candidate
+list read from the database, Approve, Reject and "Approve all above" as
+review.decide commands to the store (see web [web.txt, section 2]). On the mock
+backend the same screens run against canned topics.
 
 
 8.5 Safety and limits

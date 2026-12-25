@@ -106,7 +106,7 @@ legend { font-weight: 600; padding: 0 4px; font-size: 13px; }
 .ico { display: inline-flex; width: 16px; justify-content: center; flex: none; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #9aa3ad; display: inline-block; }
 .js .find .btn { display: none; }
-.js .actions { display: none; }
+.js .query .actions { display: none; }
 .timefilter.live .btn { display: none; }
 .qlist legend .count { font-weight: 400; margin-left: 4px; }
 .find { display: flex; gap: 6px; margin-bottom: 4px; }
@@ -195,3 +195,45 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
   .chat { max-height: 320px; }
   .cands { max-height: 480px; }
 }
+
+/* Edit tab */
+.editor { margin-top: 12px; padding: 12px 14px; background: var(--surface); border: 1px solid var(--border); border-radius: 6px; }
+.editor h2 { margin: 8px 0 6px; }
+.editor h3 { margin: 12px 0 4px; font-size: 14px; }
+.subtabs { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; border-bottom: 1px solid var(--border); padding-bottom: 6px; }
+.subtabs a { padding: 3px 10px; border: 1px solid transparent; border-radius: 4px; color: var(--text); }
+.subtabs a.active { background: var(--bg); border-color: var(--border); font-weight: 600; }
+.subtabs a:hover { text-decoration: none; background: #e9edf2; }
+.who-edits { margin-left: auto; color: var(--muted); font-size: 13px; }
+.editform { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.editform label { display: flex; flex-direction: column; gap: 2px; font-size: 13px; color: var(--muted); }
+.editform .row label { flex: 1; min-width: 0; }
+.editform .row { flex-wrap: wrap; }
+.editform input[type=checkbox] { margin-right: 4px; }
+.editform label:has(> input[type=checkbox]) { flex-direction: row; align-items: center; color: var(--text); }
+textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 5px; background: #fff; width: 100%; resize: vertical; }
+.editform select { width: 100%; }
+.editform.danger { border: 1px solid #e6c4c4; border-radius: 6px; padding: 8px 10px; background: #fff7f7; }
+.error { background: #fdecec; border: 1px solid #f0bcbc; border-radius: 5px; padding: 6px 10px; margin: 8px 0; color: var(--bad); }
+.tag { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
+.picks { list-style: none; margin: 4px 0; padding: 4px 6px; max-height: 140px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
+.connlist, .dict { list-style: none; margin: 4px 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.connlist li a, .dict li a { display: flex; flex-direction: column; padding: 4px 8px; color: var(--text); }
+.dict li a { flex-direction: row; gap: 8px; align-items: baseline; }
+.connlist li a:hover, .dict li a:hover { background: #e9edf2; text-decoration: none; }
+.connlist li.sel a, .dict li.sel a { background: #dbe8f8; }
+.list .ed { color: var(--accent); font-size: 12px; }
+.list .flag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
+.dfind { display: flex; gap: 6px; margin-bottom: 4px; }
+.leftcol { overflow: auto; min-width: 0; }
+.leftcol .mapcol { overflow: visible; padding-bottom: 0; }
+.leftcol .editor { margin: 12px 16px 16px; }
+
+/* Friendlier editing: the buttons and the result stay in view while the form scrolls. */
+.editform .actions { position: sticky; bottom: 0; z-index: 2; margin: 0 -14px -8px; padding: 8px 14px; background: var(--surface); border-top: 1px solid var(--border); }
+.editform.danger .actions { position: static; margin: 0; padding: 0; background: none; border-top: none; }
+.editform .actions .btn.primary { padding: 8px 22px; font-weight: 600; }
+.editor .notice, .editor .error { position: sticky; top: 0; z-index: 3; }
+.editor .notice { font-weight: 600; }
+.editform input:focus, .editform textarea:focus, .editform select:focus { border-color: var(--accent); }
+.editform input:user-invalid, .editform textarea:user-invalid, .editform select:user-invalid { border-color: var(--bad); }

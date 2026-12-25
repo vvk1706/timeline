@@ -71,46 +71,52 @@ CONTENTS
 1. INTERFACES AT A GLANCE
 -------------------------------------------------------------------------------
 
-  +---------------+-----------------+---------------+-------------------------+
-  | Interface     | Between         | Status        | Document                |
-  +===============+=================+===============+=========================+
-  | HTTP pages    | Browser and web | partly built  | routes [section 2]      |
-  | and forms     |                 | (Map, Agents) |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | Static assets | Browser and web | built         | web UI [web-ui.txt,     |
-  |               |                 |               | section 9]              |
-  +---------------+-----------------+---------------+-------------------------+
-  | Query string  | Browser and web | stage 1 built | below [section 3]       |
-  | (the query is |                 |               |                         |
-  | a URL)        |                 |               |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | Server-Sent   | web to Browser  | planned       | below [section 5]       |
-  | Events        |                 |               |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | JSON read API | Tools and web   | planned       | below [section 6]       |
-  +---------------+-----------------+---------------+-------------------------+
-  | Bus API       | All containers  | built for     | event-driven design [ev |
-  | (Kafka        |                 | store and web | ent-driven-design.txt,  |
-  | topics)       |                 | (commands,    | section 2]              |
-  |               |                 | queries,      |                         |
-  |               |                 | events);      |                         |
-  |               |                 | agents        |                         |
-  |               |                 | planned       |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | Health        | Orchestrator    | built for web | below [section 8]       |
-  |               | and web         | and Kafka UI  |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | Kafka UI      | Browser and     | built         | Kafka UI [kafka-ui.txt] |
-  |               | Kafka           |               |                         |
-  +---------------+-----------------+---------------+-------------------------+
-  | Companions    | Browser and the | planned,      | db-companion            |
-  | (database,    | operated        | read-only     | [db-companion.txt],     |
-  | agents)       | container       |               | agents-companion        |
-  |               |                 |               | [agents-companion.txt]  |
-  +---------------+-----------------+---------------+-------------------------+
-  | Command       | Browser and the | planned       | command-center          |
-  | center        | control bus     |               | [command-center.txt]    |
-  +---------------+-----------------+---------------+-------------------------+
+  +---------------+----------------+----------------+-------------------------+
+  | Interface     | Between        | Status         | Document                |
+  +===============+================+================+=========================+
+  | HTTP pages    | Browser and    | built (Map,    | routes [section 2]      |
+  | and forms     | web            | Agents, Edit   |                         |
+  |               |                | with forms for |                         |
+  |               |                | manual data    |                         |
+  |               |                | entry)         |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Static assets | Browser and    | built          | web UI [web-ui.txt,     |
+  |               | web            |                | section 10]             |
+  +---------------+----------------+----------------+-------------------------+
+  | Query string  | Browser and    | stage 1 built  | below [section 3]       |
+  | (the query is | web            |                |                         |
+  | a URL)        |                |                |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Server-Sent   | web to Browser | planned        | below [section 5]       |
+  | Events        |                |                |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | JSON read API | Tools and web  | planned        | below [section 6]       |
+  +---------------+----------------+----------------+-------------------------+
+  | Bus API       | All containers | built for      | event-driven design [ev |
+  | (Kafka        |                | store and web  | ent-driven-design.txt,  |
+  | topics)       |                | (commands,     | section 2]              |
+  |               |                | queries,       |                         |
+  |               |                | events);       |                         |
+  |               |                | agents planned |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Health        | Orchestrator   | built for web, | below [section 8]       |
+  |               | and web        | store and      |                         |
+  |               |                | Kafka UI       |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Kafka UI      | Browser and    | built          | Kafka UI [kafka-ui.txt] |
+  |               | Kafka          |                |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Companions    | Browser and    | database:      | db-companion            |
+  | (database,    | the operated   | built          | [db-companion.txt],     |
+  | agents)       | container      | (pgAdmin,      | agents-companion        |
+  |               |                | read-only);    | [agents-companion.txt]  |
+  |               |                | agents:        |                         |
+  |               |                | planned        |                         |
+  +---------------+----------------+----------------+-------------------------+
+  | Command       | Browser and    | planned        | command-center          |
+  | center        | the control    |                | [command-center.txt]    |
+  |               | bus            |                |                         |
+  +---------------+----------------+----------------+-------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -120,49 +126,90 @@ CONTENTS
 
 2.1 Built
 
-These routes exist in internal/web/web.go, run on the mock and are covered by
-tests. Only GET and POST are used. Pages send Cache-Control: no-store.
+These routes exist in internal/web/web.go, run on the store over Kafka (or on
+the mock without KAFKA_BROKERS) and are covered by tests. Only GET and POST are
+used. Pages send Cache-Control: no-store.
 
-  +---------------------+----------------------------+------------------------+
-  | Method and path     | Purpose                    | Parameters             |
-  +=====================+============================+========================+
-  | GET /               | Redirect (303) to /map.    | none                   |
-  +---------------------+----------------------------+------------------------+
-  | GET /map            | Map tab: map, query panel, | The query string       |
-  |                     | results, selected card.    | [section 3] and sel    |
-  |                     |                            | (cohort id).           |
-  +---------------------+----------------------------+------------------------+
-  | GET /agents         | Agents tab: map with       | from, to narrow the    |
-  |                     | published cohorts (solid)  | map (years only); sel  |
-  |                     | and pending candidates     | selects a candidate;   |
-  |                     | (dashed), dialog with the  | notice shows a message |
-  |                     | AI agent, review list.     | after "Approve all".   |
-  +---------------------+----------------------------+------------------------+
-  | POST /agents/chat   | Send a message to the      | form: text. The mock   |
-  |                     | agent. 303 to              | caps it at 500         |
-  |                     | /agents#chat-end.          | characters and the     |
-  |                     |                            | body at 8 KB as        |
-  |                     |                            | transport safeguards;  |
-  |                     |                            | the data model has no  |
-  |                     |                            | limit on descriptions  |
-  |                     |                            | (D22).                 |
-  +---------------------+----------------------------+------------------------+
-  | POST /agents/review | Approve or reject. 303 to  | form: action =         |
-  |                     | /agents#review.            | approve, reject or     |
-  |                     |                            | approve_all; id for    |
-  |                     |                            | the first two; min     |
-  |                     |                            | (0.5 to 0.9) for       |
-  |                     |                            | approve_all.           |
-  +---------------------+----------------------------+------------------------+
-  | GET /healthz        | Liveness: plain text ok.   | none                   |
-  +---------------------+----------------------------+------------------------+
-  | GET /static/*       | Embedded assets:           | none                   |
-  |                     | style.css, app.js, map.js, |                        |
-  |                     | gauge.js.                  |                        |
-  +---------------------+----------------------------+------------------------+
+  +------------------------+--------------------------+-----------------------+
+  | Method and path        | Purpose                  | Parameters            |
+  +========================+==========================+=======================+
+  | GET /                  | Redirect (303) to /map.  | none                  |
+  +------------------------+--------------------------+-----------------------+
+  | GET /map               | Map tab: map, query      | The query string      |
+  |                        | panel, results, selected | [section 3] and sel   |
+  |                        | card.                    | (cohort id).          |
+  +------------------------+--------------------------+-----------------------+
+  | GET /agents            | Agents tab: map with     | from, to narrow the   |
+  |                        | published cohorts        | map (years only); sel |
+  |                        | (solid) and pending      | selects a candidate;  |
+  |                        | candidates (dashed),     | notice shows a        |
+  |                        | dialog with the AI agent | message after         |
+  |                        | (no agent answers yet on | "Approve all".        |
+  |                        | the store backend),      |                       |
+  |                        | review list.             |                       |
+  +------------------------+--------------------------+-----------------------+
+  | POST /agents/chat      | Send a message to the    | form: text. The mock  |
+  |                        | agent. 303 to            | caps it at 500        |
+  |                        | /agents#chat-end.        | characters and the    |
+  |                        |                          | body at 8 KB as       |
+  |                        |                          | transport safeguards; |
+  |                        |                          | the data model has no |
+  |                        |                          | limit on descriptions |
+  |                        |                          | (D22).                |
+  +------------------------+--------------------------+-----------------------+
+  | POST /agents/review    | Approve or reject. 303   | form: action =        |
+  |                        | to /agents#review.       | approve, reject or    |
+  |                        |                          | approve_all; id for   |
+  |                        |                          | the first two; min    |
+  |                        |                          | (0.5 to 0.9) for      |
+  |                        |                          | approve_all.          |
+  +------------------------+--------------------------+-----------------------+
+  | GET /edit              | Edit tab: the Map layout | The query string      |
+  |                        | (map, query panel,       | [section 3], sel      |
+  |                        | results) with an editor  | (cohort id), do =     |
+  |                        | under the map. Markers   | new, entity, location |
+  |                        | and result rows link to  | or connection (which  |
+  |                        | /edit?sel=.              | form), id (the        |
+  |                        |                          | entity, location or   |
+  |                        |                          | connection to edit),  |
+  |                        |                          | dq (name search in    |
+  |                        |                          | the entity and        |
+  |                        |                          | location lists),      |
+  |                        |                          | notice (message after |
+  |                        |                          | a save).              |
+  +------------------------+--------------------------+-----------------------+
+  | POST /edit/{kind}/save | Create (id empty or 0)   | form fields of each   |
+  |                        | or change a row; kind =  | kind (see Edit tab    |
+  |                        | cohort, entity, location | [web-ui.txt, section  |
+  |                        | or connection. 303 to    | 6]), back = the query |
+  |                        | /edit with a notice; a   | string to return to.  |
+  |                        | refusal re-renders the   |                       |
+  |                        | form with the typed      |                       |
+  |                        | values and the reason    |                       |
+  |                        | (422).                   |                       |
+  +------------------------+--------------------------+-----------------------+
+  | POST                   | Delete a row. Needs      | form: id, confirm,    |
+  | /edit/{kind}/delete    | confirm=yes; a cohort    | with_connections,     |
+  |                        | with connections also    | back.                 |
+  |                        | needs                    |                       |
+  |                        | with_connections=yes.    |                       |
+  |                        | 303 on success; 409 with |                       |
+  |                        | the reason when the      |                       |
+  |                        | store refuses.           |                       |
+  +------------------------+--------------------------+-----------------------+
+  | GET /healthz           | Liveness: plain text ok. | none                  |
+  +------------------------+--------------------------+-----------------------+
+  | GET /static/*          | Embedded assets:         | none                  |
+  |                        | style.css, app.js,       |                       |
+  |                        | map.js, gauge.js.        |                       |
+  +------------------------+--------------------------+-----------------------+
 
 Errors: a body that cannot be parsed or an unknown action gives 400; a wrong
-method gives 405.
+method gives 405; an unknown kind in /edit/{kind}/... gives 404. A POST whose
+Origin header names another host gives 403 (there is no login, D11, so this is
+what keeps another site from editing). Edit bodies are limited to 64 KB. Every
+manual write is stamped with the configured user id (D27 [principles-goals.txt,
+section 6]).
 
 
 2.2 Planned
@@ -376,20 +423,30 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | slug, place name, when,  |
   |                         |                      | quote.                   |
   +-------------------------+----------------------+--------------------------+
-  | raw_document.save.v1,   | store.commands       | the data to write.       |
-  | entity.upsert.v1,       |                      | Details: category.edit   |
-  | location.upsert.v1,     |                      | has an action (create,   |
-  | cohort.upsert.v1,       |                      | update, archive,         |
-  | review.decide.v1,       |                      | restore, merge);         |
-  | category.edit.v1        |                      | entity.upsert and        |
-  | (built)                 |                      | location.upsert match an |
-  |                         |                      | existing row by id,      |
-  |                         |                      | authority id or name;    |
-  |                         |                      | cohort.upsert applies    |
-  |                         |                      | the publish policy when  |
-  |                         |                      | no status is given;      |
-  |                         |                      | review.decide targets    |
-  |                         |                      | cohort, connection or    |
+  | raw_document.save.v1,   | store.commands       | the data to write. The   |
+  | entity.upsert.v1,       |                      | four upserts accept      |
+  | location.upsert.v1,     |                      | edited_by (0.5): the     |
+  | cohort.upsert.v1,       |                      | command is then a manual |
+  | review.decide.v1,       |                      | edit, the store tags the |
+  | category.edit.v1        |                      | row with the user id and |
+  | (built)                 |                      | the time and answers     |
+  |                         |                      | conflict instead of      |
+  |                         |                      | merging (rules           |
+  |                         |                      | [data-model.txt, section |
+  |                         |                      | 6]). Details:            |
+  |                         |                      | category.edit has an     |
+  |                         |                      | action (create, update,  |
+  |                         |                      | archive, restore,        |
+  |                         |                      | merge); entity.upsert    |
+  |                         |                      | and location.upsert      |
+  |                         |                      | match an existing row by |
+  |                         |                      | id, authority id or      |
+  |                         |                      | name; cohort.upsert      |
+  |                         |                      | applies the publish      |
+  |                         |                      | policy when no status is |
+  |                         |                      | given; review.decide     |
+  |                         |                      | targets cohort,          |
+  |                         |                      | connection or            |
   |                         |                      | cohorts_above with       |
   |                         |                      | approve or reject;       |
   |                         |                      | raw_document.save checks |
@@ -413,6 +470,16 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | of the connection        |
   |                         |                      | category list.           |
   +-------------------------+----------------------+--------------------------+
+  | entity.delete.v1,       | store.commands       | {id, edited_by,          |
+  | location.delete.v1,     |                      | with_connections?}:      |
+  | cohort.delete.v1,       |                      | remove a row on the      |
+  | connection.delete.v1    |                      | request of a person;     |
+  | (built, 0.5)            |                      | refused with conflict    |
+  |                         |                      | while something points   |
+  |                         |                      | at it (rules             |
+  |                         |                      | [data-model.txt, section |
+  |                         |                      | 6]).                     |
+  +-------------------------+----------------------+--------------------------+
   | setting.set.v1,         | store.commands,      | an operator command from |
   | agent.control.v1        | agent.control        | the command-center       |
   | (planned)               |                      | [command-center.txt,     |
@@ -422,8 +489,25 @@ correlation_id; without it the command is fire and forget.
   | fixed kinds)            |                      | cohorts, candidates,     |
   |                         |                      | cohort or connections,   |
   |                         |                      | typed params, offset and |
-  |                         |                      | limit. The AST form is   |
-  |                         |                      | planned.                 |
+  |                         |                      | limit. Added in 0.5:     |
+  |                         |                      | cohorts_all (every       |
+  |                         |                      | status, also without a   |
+  |                         |                      | place), entities and     |
+  |                         |                      | locations (every row     |
+  |                         |                      | with the number of       |
+  |                         |                      | cohorts that use it),    |
+  |                         |                      | connection_categories,   |
+  |                         |                      | and usage (params        |
+  |                         |                      | {target, id}: what still |
+  |                         |                      | points at a row). cohort |
+  |                         |                      | (one id) also returns    |
+  |                         |                      | every entity and         |
+  |                         |                      | location link with its   |
+  |                         |                      | role; connections        |
+  |                         |                      | includes both titles and |
+  |                         |                      | every status unless      |
+  |                         |                      | published_only. The AST  |
+  |                         |                      | form is planned.         |
   +-------------------------+----------------------+--------------------------+
   | query.reply.v1 (built)  | query.replies        | kind, ok, offset, next   |
   |                         |                      | (0 on the last page),    |
@@ -434,8 +518,12 @@ correlation_id; without it the command is fire and forget.
   | lookup.reply.v1         |                      | lookup.                  |
   +-------------------------+----------------------+--------------------------+
   | cohort.published.v1,    | events               | the changed row id and   |
-  | dictionary.changed.v1   |                      | the kind of change; sent |
-  | (built)                 |                      | from the outbox.         |
+  | dictionary.changed.v1   |                      | the kind of change       |
+  | (built)                 |                      | (created, updated,       |
+  |                         |                      | reviewed, deleted) and,  |
+  |                         |                      | for a manual edit,       |
+  |                         |                      | edited_by; sent from the |
+  |                         |                      | outbox.                  |
   +-------------------------+----------------------+--------------------------+
   | connection.changed.v1   | cohort.published     | a connection was         |
   | (built)                 |                      | created, reviewed or     |
@@ -468,29 +556,42 @@ section 3.5].
 8. HEALTH AND METRICS
 -------------------------------------------------------------------------------
 
-  +-----------------+--------------------------------+------------------------+
-  | Container       | Endpoint                       | Meaning                |
-  +=================+================================+========================+
-  | web             | GET /healthz returns ok. The   | Built.                 |
-  |                 | binary also answers web        |                        |
-  |                 | -healthcheck (exit code 0 or   |                        |
-  |                 | 1) because the image has no    |                        |
-  |                 | shell or curl.                 |                        |
-  +-----------------+--------------------------------+------------------------+
-  | kafka-companion | GET /actuator/health           | Built.                 |
-  +-----------------+--------------------------------+------------------------+
-  | kafka           | kafka-broker-api-versions.sh   | Used as the Docker     |
-  |                 | --bootstrap-server             | healthcheck and        |
-  |                 | localhost:9092                 | Kubernetes probes.     |
-  +-----------------+--------------------------------+------------------------+
-  | store, agents   | /healthz on an internal port,  | Planned.               |
-  |                 | /metrics in Prometheus text    |                        |
-  |                 | format                         |                        |
-  +-----------------+--------------------------------+------------------------+
-  | web (planned)   | /healthz also reports Kafka    | Planned.               |
-  |                 | reachability and the age of    |                        |
-  |                 | the last query reply; /metrics |                        |
-  +-----------------+--------------------------------+------------------------+
+  +-----------------------------+----------------------------------+----------+
+  | Container                   | Endpoint                         | Meaning  |
+  +=============================+==================================+==========+
+  | web                         | GET /healthz returns ok. The     | Built.   |
+  |                             | binary also answers web          |          |
+  |                             | -healthcheck (exit code 0 or 1)  |          |
+  |                             | because the image has no shell   |          |
+  |                             | or curl.                         |          |
+  +-----------------------------+----------------------------------+----------+
+  | kafka-companion             | GET /actuator/health             | Built.   |
+  +-----------------------------+----------------------------------+----------+
+  | kafka                       | Docker: nc -z 127.0.0.1:9092;    | Built.   |
+  |                             | Kubernetes:                      |          |
+  |                             | kafka-broker-api-versions.sh     |          |
+  |                             | --bootstrap-server               |          |
+  |                             | localhost:9092                   |          |
+  +-----------------------------+----------------------------------+----------+
+  | store                       | /healthz on HEALTH_ADDR (default | Built.   |
+  |                             | :8081, internal): 200 when the   |          |
+  |                             | database and Kafka answer, else  |          |
+  |                             | 503. The binary also answers     |          |
+  |                             | store -healthcheck.              |          |
+  +-----------------------------+----------------------------------+----------+
+  | db                          | pg_isready -U chronomap -d       | Built.   |
+  |                             | chronomap                        |          |
+  +-----------------------------+----------------------------------+----------+
+  | db-companion                | GET /misc/ping (pgAdmin)         | Built.   |
+  +-----------------------------+----------------------------------+----------+
+  | agents, /metrics of store   | /healthz on an internal port,    | Planned. |
+  | and agents                  | /metrics in Prometheus text      |          |
+  |                             | format                           |          |
+  +-----------------------------+----------------------------------+----------+
+  | web (planned)               | /healthz also reports Kafka      | Planned. |
+  |                             | reachability and the age of the  |          |
+  |                             | last query reply; /metrics       |          |
+  +-----------------------------+----------------------------------+----------+
 
 
 -------------------------------------------------------------------------------

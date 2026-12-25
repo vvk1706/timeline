@@ -1,0 +1,189 @@
+package remote
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"time"
+
+	"chronomap/internal/bus"
+	"chronomap/internal/model"
+)
+
+// The Edit tab (v0.5). Reads are query kinds, writes are the upsert and delete
+// commands with edited_by set to the person's id; the store stamps the rows.
+
+func at(t *time.Time) time.Time {
+	if t == nil {
+		return time.Time{}
+	}
+	return *t
+}
+
+// AllCohorts returns the cohorts of every status, with or without a place.
+func (b *Backend) AllCohorts() []model.Cohort {
+	return b.allCohorts.get(cohortTTL, b.log, "all cohorts", func() ([]model.Cohort, error) {
+		var rows []bus.CohortView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindCohortsAll}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Cohort, len(rows))
+		for i, r := range rows {
+			out[i] = toCohort(r)
+		}
+		return out, nil
+	})
+}
+
+// Entities returns the entity rows with the number of cohorts that use each.
+func (b *Backend) Entities() []model.Entity {
+	return b.ents.get(cohortTTL, b.log, "entities", func() ([]model.Entity, error) {
+		var rows []bus.EntityView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindEntities}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Entity, len(rows))
+		for i, r := range rows {
+			out[i] = model.Entity{ID: int(r.ID), Kind: r.Kind, Name: r.Name, Description: r.Description,
+				StartYear: r.StartYear, EndYear: r.EndYear, Significance: r.Significance, Cohorts: r.Cohorts,
+				EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+		}
+		return out, nil
+	})
+}
+
+// Locations returns the location rows with the number of cohorts that use each.
+func (b *Backend) Locations() []model.Location {
+	return b.locs.get(cohortTTL, b.log, "locations", func() ([]model.Location, error) {
+		var rows []bus.LocationView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindLocations}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Location, len(rows))
+		for i, r := range rows {
+			out[i] = model.Location{ID: int(r.ID), Kind: r.Kind, Name: r.Name, Lon: r.Lon, Lat: r.Lat, HasGeo: r.HasGeo,
+				Precision: r.Precision, Significance: r.Significance, Cohorts: r.Cohorts,
+				EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+		}
+		return out, nil
+	})
+}
+
+// ConnCategories returns the active connection categories.
+func (b *Backend) ConnCategories() []model.ConnCategory {
+	return b.connCats.get(categoryTTL, b.log, "connection categories", func() ([]model.ConnCategory, error) {
+		var rows []bus.ConnectionCategoryView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConnCats}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.ConnCategory, len(rows))
+		for i, r := range rows {
+			out[i] = model.ConnCategory{Slug: r.Slug, Name: r.Name, Directed: r.IsDirected}
+		}
+		return out, nil
+	})
+}
+
+// Connections returns every connection that touches a cohort, whatever its status.
+func (b *Backend) Connections(cohortID int) []model.Connection {
+	params, _ := json.Marshal(bus.ConnectionsParams{CohortID: int64(cohortID)})
+	var rows []bus.ConnectionView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConnections, Params: params}, &rows, queryTimeout); err != nil {
+		b.log.Error("query connections", "cohort", cohortID, "err", err)
+		return nil
+	}
+	out := make([]model.Connection, len(rows))
+	for i, r := range rows {
+		out[i] = model.Connection{ID: int(r.ID), From: int(r.FromCohortID), To: int(r.ToCohortID),
+			FromTitle: r.FromTitle, ToTitle: r.ToTitle, Direction: r.Direction, Category: r.Category,
+			Description: r.Description, Effect: r.Effect, EffectReverse: r.EffectReverse, Status: r.Status,
+			EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+	}
+	return out
+}
+
+// Usage asks the store what still points at a row.
+func (b *Backend) Usage(target string, id int) model.Usage {
+	params, _ := json.Marshal(bus.UsageParams{Target: target, ID: int64(id)})
+	var rows []bus.UsageView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindUsage, Params: params}, &rows, queryTimeout); err != nil || len(rows) == 0 {
+		b.log.Error("query usage", "target", target, "id", id, "err", err)
+		return model.Usage{}
+	}
+	return model.Usage{Cohorts: rows[0].Cohorts, Connections: rows[0].Connections, Children: rows[0].Children}
+}
+
+// command sends a write and returns the id of the row. The store's own words
+// are returned as the error, so the page can tell the person why it was refused.
+func (b *Backend) command(typ string, payload any) (int, error) {
+	res, err := b.req.Command(context.Background(), typ, payload, commandTimeout)
+	if err != nil {
+		if res.Error != "" {
+			err = errors.New(res.Error)
+		}
+		b.log.Warn("manual edit refused", "type", typ, "err", err)
+		return 0, err
+	}
+	b.invalidateDictionary() // the next page must show the change, not wait for the event
+	return int(res.ID), nil
+}
+
+// SaveEntity creates (ID 0) or updates an entity as the person by.
+func (b *Backend) SaveEntity(by string, e model.Entity) (int, error) {
+	u := bus.EntityUpsert{ID: int64(e.ID), Kind: e.Kind, Name: e.Name, Description: &e.Description,
+		StartYear: e.StartYear, EndYear: e.EndYear, Significance: &e.Significance, EditedBy: by}
+	return b.command(bus.TypeEntityUpsert, u)
+}
+
+// SaveLocation creates (ID 0) or updates a location as the person by.
+func (b *Backend) SaveLocation(by string, l model.Location) (int, error) {
+	u := bus.LocationUpsert{ID: int64(l.ID), Kind: l.Kind, Name: l.Name, Precision: l.Precision,
+		Significance: &l.Significance, EditedBy: by}
+	if l.HasGeo {
+		u.Lon, u.Lat = &l.Lon, &l.Lat
+	}
+	return b.command(bus.TypeLocationUpsert, u)
+}
+
+// SaveCohort creates (ID 0) or updates a cohort as the person by. c.Source is
+// the URL of a source to add.
+func (b *Backend) SaveCohort(by string, c model.Cohort) (int, error) {
+	yearTo := c.YearTo
+	if yearTo == 0 {
+		yearTo = c.Year
+	}
+	u := bus.CohortUpsert{ID: int64(c.ID), Title: c.Title, Summary: c.Summary, Category: c.Category,
+		YearFrom: c.Year, YearTo: yearTo, Significance: &c.Significance, Confidence: 1, EditedBy: by}
+	for _, e := range c.Entities {
+		u.Entities = append(u.Entities, bus.EntityRef{ID: int64(e.ID), Role: e.Role})
+	}
+	for _, l := range c.Locations {
+		u.Locations = append(u.Locations, bus.LocationRef{ID: int64(l.ID), Role: l.Role})
+	}
+	if c.Source != "" {
+		u.Sources = []bus.SourceRef{{URL: c.Source}}
+	}
+	return b.command(bus.TypeCohortUpsert, u)
+}
+
+// SaveConnection creates (ID 0) or updates a connection as the person by.
+func (b *Backend) SaveConnection(by string, k model.Connection) (int, error) {
+	u := bus.ConnectionUpsert{ID: int64(k.ID), FromCohortID: int64(k.From), ToCohortID: int64(k.To), Direction: k.Direction,
+		Category: k.Category, Description: k.Description, Effect: k.Effect, EditedBy: by}
+	if k.Direction == bus.DirectionBoth && k.EffectReverse != "" {
+		u.EffectReverse = &k.EffectReverse
+	}
+	return b.command(bus.TypeConnectionUpsert, u)
+}
+
+// Delete removes a row as the person by. target is entity, location, cohort or
+// connection. withConnections only matters for a cohort.
+func (b *Backend) Delete(by, target string, id int, withConnections bool) error {
+	typ := map[string]string{"entity": bus.TypeEntityDelete, "location": bus.TypeLocationDelete,
+		"cohort": bus.TypeCohortDelete, "connection": bus.TypeConnectionDelete}[target]
+	if typ == "" {
+		return errors.New("unknown row kind " + target)
+	}
+	_, err := b.command(typ, bus.RowDelete{ID: int64(id), EditedBy: by, WithConnections: withConnections})
+	return err
+}

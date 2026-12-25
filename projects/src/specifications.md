@@ -1,7 +1,7 @@
 title: Chronomap specification (hub)
 group: hub
 order: 0
-status: partial Version 0.4 draft. Platform (Kafka, topics, Kafka UI, Kubernetes) and the web container on a mock are built; store, db, agents, the bus code, the companions, the command-center and connections are specified only.
+status: partial Version 0.5 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27). Not built: agents, agents-companion, command-center, migrate job, the store on Kubernetes.
 summary: Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.
 ---
 ## How to read this set {#how-to-read}
@@ -21,10 +21,10 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 
 | Document | Content | Status |
 |---|---|---|
-| [Principles, goals and decisions](principles-goals) | Vision, goals, principles P1-P13, scope, decisions D1-D26, glossary. | current |
-| [Data model](data-model) | Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today. | target; mock built |
-| [Event-driven design](event-driven-design) | Why Kafka only, the 34 topics, the envelope, patterns, reliability, rules. | topics built, no traffic yet |
-| [APIs](apis) | HTTP routes, query string, SSE, JSON API, bus API, headers. | routes built |
+| [Principles, goals and decisions](principles-goals) | Vision, goals, principles P1-P13, scope, decisions D1-D27, glossary. | current |
+| [Data model](data-model) | Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today. | schema built, manual editing built (0.5); agents not |
+| [Event-driven design](event-driven-design) | Why Kafka only, the 34 topics, the envelope, patterns, reliability, rules. | topics and bus code built; carries web and store traffic |
+| [APIs](apis) | HTTP routes, query string, SSE, JSON API, bus API, headers. | routes and store messages built |
 | [Building blocks](building-blocks) | Containers, diagram, networks, ports, images, hardening, Compose, Kubernetes, build order. | current |
 | [Quality, roadmap and risks](quality-roadmap) | Non-functional targets, tests, milestones, risks, open questions. | current |
 
@@ -32,18 +32,33 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 
 | Document | Role | Status |
 |---|---|---|
-| [web](web) | Presentation server, mock backend seam, security, process. | **built** (mock) |
-| [Web UI](web-ui) | Pages, map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
+| [web](web) | Presentation server, backend seam (store over Kafka or mock), security, process. | **built** |
+| [Web UI](web-ui) | Pages (Map, Agents, Edit), map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
 | [command-center](command-center) | Control plane: agents, settings, budgets, jobs, dead letters, audit. | planned (D24) |
 | [agents](agents) | Research pipeline, connection builder, publishing policy, LLM configuration, Agent Console behaviour. | planned |
 | [agents-companion](agents-companion) | Read-only view of the agents. | planned (D23) |
-| [store](store) | Command handlers, projections, query executor, outbox. | planned |
+| [store](store) | Command handlers, projections, query executor, outbox. | **partial** (no projections, lookups or AST compiler) |
 | [kafka](kafka) | Broker image, listeners, per-deployment settings, topic script, build. | **built** |
 | [kafka-companion](kafka-ui) | Kafka UI image and deployment. | **built** |
-| [db](db) | PostgreSQL and PostGIS, access rules, backup. | planned |
-| [db-companion](db-companion) | Read-only view of the database. | planned (D23) |
+| [db](db) | PostgreSQL and PostGIS, access rules, backup. | **built** (no backup) |
+| [db-companion](db-companion) | Read-only view of the database. | **built** (pgAdmin 4) |
 | [topics](topics) | One-shot job that creates the topics. | **built** |
-| [migrate](migrate) | One-shot job that creates the schema. | planned |
+| [migrate](migrate) | One-shot job that creates the schema. | planned (init scripts do it today) |
+
+## Changes in 0.5 {#changes-05}
+
+Version 0.5 adds **human editing of the data** (goal G3, decision D7, now also D27). Everything below is built and tested; the notes say where it is specified.
+
+- **A fourth tab, Edit**, with the same layout as Map: the map, the query panel and the results list, plus an editor under the map ([Edit tab](web-ui#edit-tab)). One page edits all four data entities: **cohort**, **entity**, **location** and **connection**. Each can be created, changed and deleted.
+- **Delete checks the connections.** A cohort that still has connections is refused unless the person also confirms deleting them; an entity or a location that cohorts use, or a location that has child places or is the home of an entity, is refused. The page shows the counts before the person asks (`usage` query) and the store enforces the same rule ([store](store#manual-edit)).
+- **Every manually changed row is tagged** with the id of the person and the time of the edit: `edited_by` and `edited_at` on `entity`, `location`, `cohort` and `connection`, written by the store in the same transaction. The tag is shown on the card, in the editor and in the lists, and carried in the change events ([data model](data-model#manual-edit)).
+- **Rules that differ from agents:** a manual create never merges into an existing row but answers `conflict`; a cohort or connection a person creates is published at once (a connection is held back as `needs_review` while an end is not published); an update by id leaves the agent bookkeeping alone ([store](store#manual-edit)).
+- **The user id** is a configured value (`EDITOR_ID`, default `local-editor`), not a login: D11 still holds ([decision D27](principles-goals#decisions), Q25).
+- **Bus:** four delete commands, `edited_by` on the four upserts, five new query kinds (`cohorts_all`, `entities`, `locations`, `connection_categories`, `usage`) and the change `deleted` on the events ([APIs](apis#bus-api)).
+- **Database:** migration `migrations/0002_manual_edit.sql` adds the two columns. A new database gets it from the init scripts; an existing one needs `make db-migrate` once ([db](db#migration-0002)).
+- **Scripts:** unchanged in number (three) and within budget; `map.js` grew by one line (9.2 KB of 10 KB) so that the Edit tab opens a row with a normal page load.
+
+Not part of 0.5: categories and connection categories are still edited by command only (the Edit tab has no category form), merging rows, undo and a history of edits (only the last edit is kept), and any login (Q25, Q14).
 
 ## Changes in 0.4 {#changes}
 
@@ -72,7 +87,7 @@ Also new: goal G13 and principles P1-P11 ([principles](principles-goals#principl
 
 ### Containers and platform {#changes-containers}
 
-- New and built: `web` (image `chronomap-web:0.1`, 11 MB), `kafka-companion` (`timeline-kafka-companion:0.1`), the thin broker image `timeline-kafka:0.1`, the `topics` one-shot job, and the Kubernetes manifests with a NetworkPolicy. Networks `busnet` and `uinet` exist; `dbnet` and `internet` are planned.
+- New and built: `web` (image `chronomap-web:0.1`, 11 MB), `kafka-companion` (`timeline-kafka-companion:0.1`), the thin broker image `timeline-kafka:0.1`, the `topics` one-shot job, and the Kubernetes manifests with a NetworkPolicy. Built since: `db`, `db-companion` (`timeline-db-companion:0.1`) and `store` (`chronomap-store:0.1`). Networks `busnet`, `dbnet` and `uinet` exist; `internet` is planned.
 - The topic list is now 34 topics: 6 commands, 3 events plus the compacted `dictionary.changed`, 4 request/reply, and 20 retry and dead-letter topics.
 - `topics` is a container in its own right; later it becomes `store topics`. `migrate` is specified as `store migrate`.
 
@@ -89,12 +104,12 @@ Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep th
 
 ### Later changes D22 to D26 {#changes-late}
 
-All five are specification only. Nothing is built, and the choice of technology, packaging and vocabulary is deferred on purpose.
+Status at the time of writing: D22 is built (no limits in the store and the schema); D23 is half built (db-companion exists, agents-companion does not); D25 is partly built (tables, `connection.upsert`, review); D24 and D26 are specification only. The choice of technology, packaging and vocabulary of the unbuilt parts is deferred on purpose.
 
 | Id | Change | Where |
 |---|---|---|
 | D22 | No limits on description fields. The 200-character limit on "what happened" is gone from the model, the extractor schema and the validator; the 500-character chat limit and 8 KB body limit stay as mock transport safeguards. | [data model](data-model#descriptions), [agents](agents#extractor) |
-| D23 | Two new read-only operator containers beside the Kafka UI: db-companion and agents-companion. | [db-companion](db-companion), [agents-companion](agents-companion) |
+| D23 | Two new read-only operator containers beside the Kafka UI: db-companion (built, pgAdmin 4) and agents-companion (not built). | [db-companion](db-companion), [agents-companion](agents-companion) |
 | D24 | A command-center container for command and control: agents, settings, budgets, jobs, dead letters, audit. It supersedes the "Command Center page" of D9. | [command-center](command-center) |
 | D25 | Connections: a link between two cohorts, one-way or two-way, with a category from an editable list, a description of any length and an effect. New tables `connection`, `connection_category`, `connection_source`. | [data model](data-model#connections) |
 | D26 | A connection builder agent that proposes candidate connections for review; it never publishes on its own. | [agents](agents#connections) |
@@ -112,13 +127,14 @@ Interfaces touched: new bus message types and planned topics (`settings.changed`
 
 ## Not built yet {#gaps}
 
-For orientation, the work that separates the current state from the target:
+For orientation, the work that separates the current state from the target. Built since the first draft: `internal/bus`, the round trip web, Kafka, store, and the db and db-companion containers.
 
-1. `internal/bus` and a hello round trip web, Kafka, store ([build order](building-blocks#build-order)).
-2. store and db with migrations ([store](store), [db](db), [migrate](migrate)).
+1. The `migrate` job (`store migrate`) in place of the db init scripts ([migrate](migrate)), and the store on Kubernetes ([store](store#image)).
+2. Job projections, lookup requests and the query AST in the store ([store](store)).
 3. agents, starting with the Wikidata path ([agents](agents#roadmap)).
-4. Removing the mock from web ([web](web#roadmap)).
-5. A script and CSS budget decision for the map size ([quality](quality-roadmap#performance)).
+4. Manual edit of categories and connection categories, merging rows, and a history of edits (G3, D7) ([quality](quality-roadmap#roadmap), M10). Manual create, edit and delete of the four data entities is built in 0.5.
+5. Removing the mock from web ([web](web#roadmap)).
+6. A script and CSS budget decision for the map size ([quality](quality-roadmap#performance)).
 
 ## Version 0.3 {#v03}
 

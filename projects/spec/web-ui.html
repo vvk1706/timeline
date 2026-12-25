@@ -72,32 +72,34 @@
 <h1>Web UI (pages, map, query panel, gauge, scripts)</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>What the user sees and how it behaves: layout, the Map tab, the query panel, the time gauge, the map interaction, the Agents tab, the legend and the rules for HTML and JavaScript. Belongs to the web container.</p>
-<p><span class="st built">built</span>Map and Agents tabs, query panel stage 1, gauge stage 1. Target features are marked "planned".</p>
+<p><span class="st built">built</span>Map, Agents and Edit tabs, query panel stage 1, gauge stage 1. Target features are marked "planned".</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#layout">1 Layout</a></li>
 <li><a href="#map-tab">2 Map tab</a></li>
 <li><a href="#query-panel">3 Query panel</a></li>
 <li><a href="#gauge">4 Time gauge</a></li>
 <li><a href="#map-interaction">5 Map interaction</a></li>
-<li><a href="#agent-console">6 Agents tab</a></li>
-<li><a href="#legend">7 Legend</a></li>
-<li><a href="#rules">8 Rules for HTML and JavaScript</a></li>
-<li><a href="#assets">9 Assets</a></li>
-<li><a href="#target">10 Presentation target (planned)</a></li>
+<li><a href="#edit-tab">6 Edit tab</a></li>
+<li><a href="#agent-console">7 Agents tab</a></li>
+<li><a href="#legend">8 Legend</a></li>
+<li><a href="#rules">9 Rules for HTML and JavaScript</a></li>
+<li><a href="#assets">10 Assets</a></li>
+<li><a href="#target">11 Presentation target (planned)</a></li>
 </ol></nav>
 <h2 id="layout"><span class="n">1</span>Layout</h2>
-<p>One page frame for both tabs (<code>layout.html</code>):</p>
+<p>One page frame for the three tabs (<code>layout.html</code>):</p>
 <pre><code>+------------------------------------------------------------------------------+
 | time gauge: from &lt;earliest&gt;                                  to &lt;latest&gt;      |  full width, first row
 | [=====o=================================o========]  ticks: 20000 BCE ... 2025   |
 +------------------------------------------------------------------------------+
-| Chronomap   [ Map ] [ Agents (n) ]                                            |  header
+| Chronomap   [ Map ] [ Edit ] [ Agents (n) ]                                   |  header
 +------------------------------------------+-----------------------------------+
 |                                          |  side panel (380 px)               |
 |   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
 |   zoom +  -  home                        |              cohorts               |
-|   Legend                                 |  Agents tab: Dialog, Review        |
-|   selected card (Map tab)                |                                    |
+|   Legend                                 |  Edit tab:   Query, Matching       |
+|   selected card (Map tab)                |              cohorts (as Map)      |
+|   editor (Edit tab)                      |  Agents tab: Dialog, Review        |
 +------------------------------------------+-----------------------------------+</code></pre>
 <ul>
 <li>The gauge is the first row of the header and spans its whole width; the title and tabs sit below it. It exists on both tabs.
@@ -106,7 +108,7 @@
 </li>
 <li>Under 900 px wide the columns stack, the page scrolls normally, and the lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480 px).
 </li>
-<li>The Agents tab shows a badge with the number of pending candidates.
+<li>The Agents tab shows a badge with the number of pending candidates. The tab order is Map, Edit, Agents.
 </li>
 <li>System fonts, one stylesheet, a light palette (<code>--accent #3b82d4</code>). Every colour is also carried by a glyph shape.
 </li></ul>
@@ -177,21 +179,52 @@
 <tr><td>Zoom survives updates</td><td>The view stays when the query re-runs. Markers keep their screen size; borders stay thin.</td></tr>
 </tbody></table>
 <p>Markers: one glyph per category, colour from the category, size from significance. Candidates on the Agents tab are hollow and dashed. The selected marker has a ring.</p>
-<h2 id="agent-console"><span class="n">6</span>Agents tab</h2>
-<p>Today this tab is a stand-in for the Agent Console (mock agent). It already has the final structure:</p>
+<h2 id="edit-tab"><span class="n">6</span>Edit tab</h2>
+<p>The Edit tab has <strong>the same layout as the Map tab</strong>: the map and legend on the left, the <a href="web-ui.html#query-panel">query panel</a> and the list <strong>Matching cohorts (N)</strong> on the right, the same filters and the same URL parameters. What differs:</p>
+<ul>
+<li><strong>The list and the map hold every cohort</strong>, whatever its status, also one without a place on the map. A cohort that is not published carries its status (<code>needs review</code>, <code>draft</code>, <code>rejected</code>) in the list and a dashed marker. A pencil marks a row that a person edited.
+</li>
+<li><strong>Clicking a marker or a row selects the cohort</strong> and opens its form in the <strong>editor</strong>, a panel under the map. A click is a normal page load (the script that updates the Map tab in place stands aside where the editor exists); the query in the URL is kept.
+</li>
+<li><strong>Editing as ...</strong> in the editor header names the configured user id that will be stamped on every change (D27).
+</li></ul>
+<p>The editor has four sub-tabs, <code>Cohort</code>, <code>New cohort</code>, <code>Entities</code> and <code>Locations</code>; connections are edited from their cohort.</p>
+<table><thead><tr><th>Part</th><th>What the person can do</th></tr></thead><tbody>
+<tr><td><strong>Cohort</strong></td><td>Change title, summary, category, year, optional end year, significance, add a source URL, the main entity and main location (select lists), more entities and locations (check boxes) and link to create a missing entity or location first. The tag line reads "Last edited by hand: &lt;id&gt; at &lt;time&gt;" or "Not edited by hand".</td></tr>
+<tr><td><strong>Connections</strong> of the cohort</td><td>The list shows both ends, category, status and the edit tag; "Add a connection" opens the connection form.</td></tr>
+<tr><td><strong>Connection</strong> form</td><td>This cohort is the <code>from</code> or the <code>to</code> end; the other cohort (select list, rejected cohorts left out); direction (one way, both ways); category; description; effect; effect in the other direction (both ways only). A two-way link is stored once with the lower id first. Delete with a confirmation box.</td></tr>
+<tr><td><strong>New cohort</strong></td><td>The same form, empty. Needs a title, summary, year, source URL, one entity and one location. It is published at once.</td></tr>
+<tr><td><strong>Entities</strong>, <strong>Locations</strong></td><td>A searchable list (name, kind, number of cohorts, pencil and id of the last editor) and a form: name, kind, description (entity), start and end year (entity), longitude, latitude and precision (location), significance. Delete with a confirmation box.</td></tr>
+</tbody></table>
+<p>Rules of the forms:</p>
+<ul>
+<li><strong>Every form works without scripts</strong> (R1): a plain <code>POST</code>, then a <code>303</code> back to the Edit tab with a green notice ("Saved cohort X (by local-editor)"). The query and the selection are carried in a hidden <code>back</code> field so the person returns to the same view.
+</li>
+<li><strong>A refusal is shown, not lost.</strong> When the store answers <code>invalid</code>, <code>conflict</code> or <code>not_found</code>, the page is re-rendered with status 422 (409 for a delete), a red "Not saved: ..." line with the store's words, and the values the person typed. Examples: "cohort 7 already has this title and year; edit it instead of creating a second one", "entity 12 is used by 3 cohorts and 0 other rows; change or delete those first".
+</li>
+<li><strong>Delete asks twice.</strong> The confirmation box must be ticked. A cohort with connections shows how many and offers a second box, "Delete its N connections too"; without it the store refuses. An entity or location that is in use shows the counts and <strong>no delete button</strong> (the count comes from the <code>usage</code> query; the store checks again).
+</li>
+<li><strong>Tag everywhere.</strong> The tag (user id and UTC time) is on the cohort form, the connection form and list, the entity and location lists, and, as "Edited by ... at ..." on the Map tab card.
+</li>
+<li><strong>Scripts:</strong> the Edit tab loads the same three scripts and adds none. <code>gauge.js</code> and <code>app.js</code> work as on the Map tab (list search, time gauge); <code>map.js</code> still gives zoom, pan, hover and the live query form, and leaves clicks to the page load.
+</li>
+<li><strong>Not here (planned, M10):</strong> editing the category lists, merging rows, undoing a delete, a history of edits, picking a location by clicking the map (type longitude and latitude).
+</li></ul>
+<h2 id="agent-console"><span class="n">7</span>Agents tab</h2>
+<p>Today this tab is a stand-in for the Agent Console. With the store behind web, the candidates and the review decisions are real (stored in the database, <code>review.decide</code> commands); the dialog only publishes the job and answers that no agent has picked it up. Without <code>KAFKA_BROKERS</code> the mock agent answers. It already has the final structure:</p>
 <ul>
 <li><strong>Map</strong>: published cohorts solid, pending candidates dashed, each candidate marker links to its review card. Below the legend, the Years form (boxes plus the gauge above) narrows the map. The review list is not filtered by years.
 </li>
-<li><strong>Dialog with the AI agent</strong>: a chat (the 500-character cap is a mock safeguard, not a rule of the data model, D22). The user types a topic, the agent answers with a job number and queues candidates ("Job 1 finished: 5 candidate cohorts"). Unknown topics get a "found nothing" answer.
+<li><strong>Dialog with the AI agent</strong>: a chat (the 500-character cap is a mock safeguard, not a rule of the data model, D22). On the mock the user types a topic and the agent answers with a job number and queues candidates ("Job 1 finished: 5 candidate cohorts"); unknown topics get a "found nothing" answer. On the store backend the message becomes a <code>job.requested</code> on <code>jobs.manual</code> and the reply says that no agent has picked it up yet. The chat history is kept in web memory.
 </li>
 <li><strong>Review results (N pending)</strong>: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with Approve and Reject; decided ones show their state. "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice. Approved candidates appear on the Map tab.
 </li>
 <li>Posts redirect (303) back to the anchor of the chat or review.
 </li></ul>
 <p>Target (planned): the full console of the original design (agent switches, budgets and the kill switch are not here but in the <a href="command-center.html">command-center</a>): a job form with request types (research entity, location, decade, topic; fetch URL; paste text; fill gaps; re-check), common options, live progress through SSE with a meta-refresh fallback, pause, resume, cancel, review with edit and "pick candidate" for ambiguous matches, and "show on map" for one job's results.</p>
-<h2 id="legend"><span class="n">7</span>Legend</h2>
+<h2 id="legend"><span class="n">8</span>Legend</h2>
 <p>A collapsible block under the map listing every category with its glyph, plus the entry for a candidate (hollow, dashed). It is generated from the active category list.</p>
-<h2 id="rules"><span class="n">8</span>Rules for HTML and JavaScript</h2>
+<h2 id="rules"><span class="n">9</span>Rules for HTML and JavaScript</h2>
 <ul>
 <li><strong>R1.</strong> Every feature must work with JavaScript off, using links, forms, SVG and CSS. Scripts may only enhance. (Verified for the query panel with scripts disabled.)
 </li>
@@ -199,7 +232,7 @@
 </li></ul>
 <table><thead><tr><th>Script</th><th>Purpose</th><th>Size</th><th>Budget</th></tr></thead><tbody>
 <tr><td><code>app.js</code></td><td>Live search in the three lists; drops the search text on submit; marks the page with the class <code>js</code>.</td><td>2.4 KB</td><td>3 KB (a test enforces it)</td></tr>
-<tr><td><code>map.js</code></td><td>Zoom and pan, live query, selection, hover link.</td><td>9.0 KB</td><td>10 KB</td></tr>
+<tr><td><code>map.js</code></td><td>Zoom and pan, live query, selection, hover link. On the Edit tab it leaves clicks on markers and rows to the page load.</td><td>9.2 KB</td><td>10 KB</td></tr>
 <tr><td><code>gauge.js</code></td><td>Time gauge.</td><td>5.0 KB</td><td>6 KB</td></tr>
 </tbody></table>
 <ul>
@@ -215,9 +248,9 @@
 </li>
 <li><strong>R8.</strong> CSS that hides a control because a script replaces it must be keyed to a class that the script itself sets, so the control stays when scripts are off. On the Map tab this is the class <code>js</code> on <code>&lt;html&gt;</code>, set by <code>app.js</code>. <code>app.js</code> returns early where the query form does not exist, so the class is <strong>not</strong> set on the Agents tab; there <code>gauge.js</code> sets <code>live</code> on the Years form, and <code>.timefilter.live .btn</code> hides its Show button.
 </li></ul>
-<h2 id="assets"><span class="n">9</span>Assets</h2>
+<h2 id="assets"><span class="n">10</span>Assets</h2>
 <p>Embedded in the binary from <code>internal/web/static/</code>: <code>style.css</code> (11 KB), <code>app.js</code>, <code>map.js</code>, <code>gauge.js</code>. Served from <code>/static/</code>. The favicon is a data URI.</p>
-<h2 id="target"><span class="n">10</span>Presentation target (planned)</h2>
+<h2 id="target"><span class="n">11</span>Presentation target (planned)</h2>
 <p>From the original design, still the direction: connections between cohorts (a list on the cohort card with the full description and effect on a detail page, one-way links with an arrowhead, two-way links without; <a href="data-model.html#connection-ui">connections</a>), a historical-territories layer from <code>location_control</code>, routes as arcs, clustering, entity trace, wide-bucket markers drawn dashed with a "c." label, cohort and entity pages with mini-maps, a "decade summary" side panel, glyph library with swords, arrow and book, a category editor with a contrast check, WCAG 2.1 AA, internationalisation.</p>
 <div class="pn"><span>
 &larr; <a href="web.html">Container: web</a>

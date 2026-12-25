@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"chronomap/internal/bus"
+	"chronomap/internal/model"
 )
 
 // fakeBus plays the store: it answers queries and commands like the real one.
@@ -213,5 +214,79 @@ func TestSayPublishesAJobAndAnswersHonestly(t *testing.T) {
 	// no agent exists yet: the dialog must not pretend that results arrived
 	if chat[2].Job != 0 {
 		t.Fatalf("%+v", chat[2])
+	}
+}
+
+func TestManualEditsCarryTheEditorAndInvalidate(t *testing.T) {
+	b, f := newBackend()
+	b.Cohorts()
+	sig := 7
+	if _, err := b.SaveCohort("alice", model.Cohort{Title: "T", Summary: "S", Category: "art", Year: -44, Significance: sig,
+		Source: "https://e.org", Entities: []model.Ref{{ID: 3}}, Locations: []model.Ref{{ID: 4, Role: "where"}}}); err != nil {
+		t.Fatal(err)
+	}
+	var c bus.CohortUpsert
+	_ = f.commands[0].Decode(&c)
+	if f.commands[0].Type != bus.TypeCohortUpsert || c.EditedBy != "alice" || c.YearFrom != -44 || c.YearTo != -44 ||
+		len(c.Entities) != 1 || c.Entities[0].ID != 3 || len(c.Sources) != 1 || c.Generated || c.ID != 0 {
+		t.Fatalf("%+v", c)
+	}
+	if _, err := b.SaveEntity("alice", model.Entity{ID: 5, Kind: "person", Name: "N"}); err != nil {
+		t.Fatal(err)
+	}
+	var e bus.EntityUpsert
+	_ = f.commands[1].Decode(&e)
+	if e.ID != 5 || e.EditedBy != "alice" || e.Description == nil {
+		t.Fatalf("%+v", e)
+	}
+	lon, lat := 1.5, 2.5
+	if _, err := b.SaveLocation("alice", model.Location{Kind: "city", Name: "L", Lon: lon, Lat: lat, HasGeo: true}); err != nil {
+		t.Fatal(err)
+	}
+	var l bus.LocationUpsert
+	_ = f.commands[2].Decode(&l)
+	if l.EditedBy != "alice" || l.Lon == nil || *l.Lon != lon || *l.Lat != lat {
+		t.Fatalf("%+v", l)
+	}
+	if _, err := b.SaveConnection("alice", model.Connection{From: 1, To: 2, Direction: "forward", Category: "cause", Description: "d", Effect: "e", EffectReverse: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	var k bus.ConnectionUpsert
+	_ = f.commands[3].Decode(&k)
+	if k.EditedBy != "alice" || k.FromCohortID != 1 || k.ToCohortID != 2 || k.EffectReverse != nil {
+		t.Fatalf("effect_reverse must be sent for two-way links only: %+v", k)
+	}
+	before := f.queries
+	b.Cohorts() // a save clears the caches, so the next read asks again
+	if f.queries != before+1 {
+		t.Fatal("cache not cleared by a manual edit")
+	}
+}
+
+func TestManualDeleteSendsRowDeleteAndReturnsTheStoresWords(t *testing.T) {
+	b, f := newBackend()
+	if err := b.Delete("alice", "cohort", 9, true); err != nil {
+		t.Fatal(err)
+	}
+	var d bus.RowDelete
+	_ = f.commands[0].Decode(&d)
+	if f.commands[0].Type != bus.TypeCohortDelete || d.ID != 9 || d.EditedBy != "alice" || !d.WithConnections {
+		t.Fatalf("%+v %+v", f.commands[0], d)
+	}
+	for target, typ := range map[string]string{"entity": bus.TypeEntityDelete, "location": bus.TypeLocationDelete, "connection": bus.TypeConnectionDelete} {
+		if err := b.Delete("alice", target, 1, false); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.commands[len(f.commands)-1].Type; got != typ {
+			t.Errorf("%s -> %s", target, got)
+		}
+	}
+	if err := b.Delete("alice", "bogus", 1, false); err == nil {
+		t.Fatal("unknown kind must fail")
+	}
+	f.failNext = true
+	err := b.Delete("alice", "entity", 1, false)
+	if err == nil || err.Error() != "rejected" {
+		t.Fatalf("the store's own text must come back: %v", err)
 	}
 }

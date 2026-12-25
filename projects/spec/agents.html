@@ -72,7 +72,7 @@
 <h1>Container: agents</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The only container that calls the internet and the LLM. A Go worker process that runs the research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, reliability and safety. It has no database connection.</p>
-<p><span class="st planned">planned</span>Not built. Web shows a mock agent with five canned topics (M1 builds the real one, M4 adds the LLM).</p>
+<p><span class="st planned">planned</span>Not built. Nothing consumes <code>jobs.manual</code>; web shows a mock agent with five canned topics only without the store (M1 builds the real one, M4 adds the LLM).</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#flow">2 Flow</a></li>
@@ -105,7 +105,7 @@
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>agents collects, structures and proposes information. It is the <strong>only</strong> container with outbound internet access and the only one that sees the LLM key. It has <strong>no database credentials</strong> and no inbound port (an optional health port only). Everything it must store or look up goes to the <a href="store.html">store</a> as a Kafka message (<a href="event-driven-design.html#rules">event-driven design</a>).</p>
 <p>The worker runs a configurable number of goroutines per agent type. Each agent type is a Kafka consumer group on one topic. A job is created either by the scheduler (automatic backfill, <code>jobs.scheduled</code>) or by the user in the Agent Console (<code>jobs.manual</code>, see <a href="agents.html#console">the console</a>).</p>
-<div class="box"><p><strong>Implementation status.</strong> Nothing in this document is built. The Agents tab of web talks to an in-memory mock (<a href="web.html#backend">web</a>); its dialog, candidates and review screens are the target look of the console (<a href="web-ui.html#agent-console">web UI</a>).</p></div>
+<div class="box"><p><strong>Implementation status.</strong> The agents container is not built: there is no <code>cmd/agents</code>, and <code>jobs.manual</code> messages from web are published and not consumed. What exists around it: the store commands an agent will use (<code>entity.upsert</code>, <code>location.upsert</code>, <code>cohort.upsert</code>, <code>connection.upsert</code>, <code>raw_document.save</code>, <code>review.decide</code>) and the job tables in the database (with mock rows). The Agents tab of web shows database candidates and review screens, or a mock agent without <code>KAFKA_BROKERS</code> (<a href="web.html#backend">web</a>); they are the target look of the console (<a href="web-ui.html#agent-console">web UI</a>). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent; that path is specified in <a href="store.html#commands">store</a> and not yet built in web.</p></div>
 <h2 id="flow"><span class="n">2</span>Flow</h2>
 <p>Every stage hands its result to the next as a Kafka message:</p>
 <pre><code>jobs.manual / jobs.scheduled
@@ -158,7 +158,7 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <p><strong>Hallucination guards.</strong> The quote must occur literally in the source text; the year (and month and day if given) must appear in or be derivable from the chunk. Items that fail are discarded and counted in the run statistics.</p>
 <p><strong>Calendar.</strong> The extractor copies the calendar the text states ("O.S.", "Julian", "N.S.") into <code>when.calendar</code> and leaves it null when the text is silent. It never converts dates. The Validator applies the rule of <a href="data-model.html#calendar">the calendar policy</a> (null means Julian before 15 Oct 1582 and Gregorian from then on, with <code>calendar_inferred = true</code>).</p>
 <h3 id="resolver"><span class="n">3.5</span>Resolver</h3>
-<p>Turns extracted names into dictionary ids. The dictionaries start empty and are filled only here (D7). The agent holds no dictionary: each "local" step below is a lookup request to the store (<code>lookup.requests</code>), and creating a row is a <code>store.commands</code> upsert whose reply (or the <code>dictionary.changed</code> event) returns the id. The agent may keep a small in-memory cache fed by <code>dictionary.changed</code>.</p>
+<p>Turns extracted names into dictionary ids. The dictionaries start empty; agents fill them here, and the user can also create, edit and delete rows by hand (D7). The agent holds no dictionary: each "local" step below is a lookup request to the store (<code>lookup.requests</code>), and creating a row is a <code>store.commands</code> upsert whose reply (or the <code>dictionary.changed</code> event) returns the id. The agent may keep a small in-memory cache fed by <code>dictionary.changed</code>.</p>
 <table><thead><tr><th>Kind</th><th>Steps</th></tr></thead><tbody>
 <tr><td>Entity</td><td>1. local row by wikidata id. 2. local exact match in <code>entity_name</code> valid for the event year. 3. authority lookup (Wikidata search, cached in <code>authority_lookup</code>) filtered by kind and life span. 4. create the row from the authority answer (status "auto", <code>created_by_job</code> = current job) with names, life span and external ids.</td></tr>
 <tr><td>Location</td><td>1. local row by geonames, pleiades or wikidata id. 2. local match in <code>location_name</code> valid for the event year. 3. authority lookup (GeoNames, Pleiades, Wikidata, cached). 4. create the row through the Geocoder and create the missing parents up to country level (lazy hierarchy, D7).</td></tr>
@@ -297,7 +297,7 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Preview: a "show on map" link opens <code>/map</code> with <code>job=ID</code>, so only that job's results are drawn (a query facet), highlighted before approval.
 </li></ul>
-<p>Built today on the mock: the dialog, the candidate list, Approve, Reject and "Approve all above" (see <a href="web.html#status">web</a>).</p>
+<p>Built today: the dialog (publishes the job; no agent answers), the candidate list read from the database, Approve, Reject and "Approve all above" as <code>review.decide</code> commands to the store (see <a href="web.html#status">web</a>). On the mock backend the same screens run against canned topics.</p>
 <h3 id="safety"><span class="n">8.5</span>Safety and limits</h3>
 <ul>
 <li>One local user (D11). Planned: a CSRF token on all POST forms, a rate limit on job creation, a limit on concurrent manual jobs. Every job records who started it (a fixed "local" user for now).

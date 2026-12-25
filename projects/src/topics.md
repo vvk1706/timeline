@@ -35,7 +35,7 @@ Kubernetes Jobs are immutable, so `make up` deletes the old Job before applying.
 
 ## Dependencies {#dependencies}
 
-Later containers wait for it: store starts only after `topics` completed successfully ([start order](building-blocks#compose)).
+In the target, later containers wait for it. Today the compose service `store` waits only for a healthy kafka and db; `make up` runs `topics` right after kafka is healthy ([start order](building-blocks#compose)).
 
 ## Planned {#planned}
 

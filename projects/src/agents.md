@@ -1,7 +1,7 @@
 title: Container: agents
 group: container
 order: 20
-status: planned Not built. Web shows a mock agent with five canned topics (M1 builds the real one, M4 adds the LLM).
+status: planned Not built. Nothing consumes `jobs.manual`; web shows a mock agent with five canned topics only without the store (M1 builds the real one, M4 adds the LLM).
 summary: The only container that calls the internet and the LLM. A Go worker process that runs the research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, reliability and safety. It has no database connection.
 ---
 ## Role {#role}
@@ -10,7 +10,7 @@ agents collects, structures and proposes information. It is the **only** contain
 
 The worker runs a configurable number of goroutines per agent type. Each agent type is a Kafka consumer group on one topic. A job is created either by the scheduler (automatic backfill, `jobs.scheduled`) or by the user in the Agent Console (`jobs.manual`, see [the console](agents#console)).
 
-> **Implementation status.** Nothing in this document is built. The Agents tab of web talks to an in-memory mock ([web](web#backend)); its dialog, candidates and review screens are the target look of the console ([web UI](web-ui#agent-console)).
+> **Implementation status.** The agents container is not built: there is no `cmd/agents`, and `jobs.manual` messages from web are published and not consumed. What exists around it: the store commands an agent will use (`entity.upsert`, `location.upsert`, `cohort.upsert`, `connection.upsert`, `raw_document.save`, `review.decide`) and the job tables in the database (with mock rows). The Agents tab of web shows database candidates and review screens, or a mock agent without `KAFKA_BROKERS` ([web](web#backend)); they are the target look of the console ([web UI](web-ui#agent-console)). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent; that path is specified in [store](store#commands) and not yet built in web.
 
 ## Flow {#flow}
 
@@ -82,7 +82,7 @@ Prehistory: `when` may be `{"year_from": -40000, "year_to": -38000, "precision":
 
 ### Resolver {#resolver}
 
-Turns extracted names into dictionary ids. The dictionaries start empty and are filled only here (D7). The agent holds no dictionary: each "local" step below is a lookup request to the store (`lookup.requests`), and creating a row is a `store.commands` upsert whose reply (or the `dictionary.changed` event) returns the id. The agent may keep a small in-memory cache fed by `dictionary.changed`.
+Turns extracted names into dictionary ids. The dictionaries start empty; agents fill them here, and the user can also create, edit and delete rows by hand (D7). The agent holds no dictionary: each "local" step below is a lookup request to the store (`lookup.requests`), and creating a row is a `store.commands` upsert whose reply (or the `dictionary.changed` event) returns the id. The agent may keep a small in-memory cache fed by `dictionary.changed`.
 
 | Kind | Steps |
 |---|---|
@@ -224,7 +224,7 @@ Common options: maximum documents, maximum LLM tokens, allowed domains, language
 - Approve, reject and edit are `store.commands` messages. Approved rows become `published`; the store emits `cohort.published` and web invalidates the cached map for the affected decades, so the cohort appears within about a second.
 - Preview: a "show on map" link opens `/map` with `job=ID`, so only that job's results are drawn (a query facet), highlighted before approval.
 
-Built today on the mock: the dialog, the candidate list, Approve, Reject and "Approve all above" (see [web](web#status)).
+Built today: the dialog (publishes the job; no agent answers), the candidate list read from the database, Approve, Reject and "Approve all above" as `review.decide` commands to the store (see [web](web#status)). On the mock backend the same screens run against canned topics.
 
 ### Safety and limits {#safety}
 

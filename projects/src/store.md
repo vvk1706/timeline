@@ -8,7 +8,7 @@ summary: The only container with a database connection. It consumes commands, ke
 
 store is the **only** component with database credentials and the only one on the database network ([db](db#access)). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages ([APIs](apis#bus-api)).
 
-> **Implementation status.** Built in `cmd/store` and `internal/store` on top of `internal/bus`; it runs as the `store` compose service. Web uses it when `KAFKA_BROKERS` is set and falls back to the mock otherwise ([web](web#backend)). Not yet built: job projections, `lookup.requests`, the AST compiler (queries are fixed kinds for now), `setting.set`, `entity.merge`, and the `migrate` and `topics` subcommands. Migrations and topics are still applied by the db image and `kafka/create-topics.sh`.
+> **Implementation status.** Built in `cmd/store` and `internal/store` on top of `internal/bus`; it runs as the `store` compose service against the built [db](db). Web uses it when `KAFKA_BROKERS` is set and falls back to the mock otherwise ([web](web#backend)). Since 0.5 it also handles manual edits and the four delete commands ([manual edit](store#manual-edit)). Not yet built: job projections, `lookup.requests`, the AST compiler (queries are fixed kinds for now), `setting.set`, `entity.merge`, and the `migrate` and `topics` subcommands. Migrations and topics are still applied by the db image and `kafka/create-topics.sh`. There is no Kubernetes manifest for the store yet. Tests: unit tests run by default; the 8 database tests need `TEST_DB_URL`.
 
 ## The boundary {#boundary}
 
@@ -36,13 +36,26 @@ Commands on `store.commands` (type names follow the envelope convention `name.vN
 | Command | Effect |
 |---|---|
 | `raw_document.save` (built) | Insert a cleaned document keyed by its sha256 id; no effect if it exists. |
-| `entity.upsert`, `location.upsert` (built) | Create or update a dictionary row with names, life span, external ids, status and `created_by_job`. Emits `dictionary.changed`. |
+| `entity.upsert`, `location.upsert` (built) | Create or update a dictionary row with names, life span, external ids, status and `created_by_job`. Emits `dictionary.changed`. With `edited_by` it is a manual edit ([below](store#manual-edit)). |
 | `cohort.upsert` (built) | Create or merge a cohort with its sources; applies the publish policy of the sender's status ([agents](agents#publishing)). Emits `cohort.published`. |
 | `review.decide` (built) | Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (`cohorts_above`). Approved cohorts become `published`. Merge and pick are planned. |
 | `category.edit` (built) | Create, update (rename, recolour, reorder), archive, restore or merge a category. `other` cannot be archived or merged away. |
 | `connection.upsert` (built), `connection.category.edit` (planned) | Create or merge a connection between two cohorts and edit the connection categories ([connections](data-model#connections)). Applies rules 1 to 4 of the connection rules and starts as `needs_review` when proposed by an agent. |
 | `setting.set` (planned) | Validate and write a runtime setting and an audit row from the [command-center](command-center#settings); emits `settings.changed`. |
-| `entity.merge` and relation edits | Admin merge with redirects; state relations (D8). |
+| `entity.merge` and relation edits | Admin merge with redirects; state relations (D8). Not built. |
+| `entity.delete`, `location.delete`, `cohort.delete`, `connection.delete` (built, 0.5) | Remove one row by id on the request of a person (G3, D7): payload `{id, edited_by, with_connections?}`; `edited_by` is required. Refused with `conflict` while something points at the row ([rules](data-model#manual-edit)); `cohort.delete` with `with_connections` removes the cohort's connections in the same transaction. Emits `dictionary.changed` or `cohort.published` (and `connection.changed` for each removed connection) with change `deleted`. |
+
+### Manual edits {#manual-edit}
+
+A command with `edited_by` set is a manual edit (0.5). It goes through the same handlers as an agent's, with these differences ([rules](data-model#manual-edit)):
+
+- the row gets `edited_by` and `edited_at = now()` in the same transaction; the emitted event carries `edited_by`;
+- a create that matches an existing row (same wikidata id, kind and name, title and year within one, the same pair and category) answers `conflict` and names the existing row; it does not merge;
+- a new cohort or connection is `published` unless the command says otherwise, and a connection is `needs_review` while an end is not published; a connection never points at a rejected cohort;
+- an update by id writes the form fields (an empty optional field becomes null, a cleared year range is cleared) and keeps `tags`, `generated`, `confidence` and a connection's stored status;
+- a delete needs `edited_by`, locks the row, checks the usage counts and refuses with `conflict` and a message that says how many cohorts, connections or other rows still use it.
+
+The query kind `usage` returns the same counts, so web can show them before the person asks. The checks run in the store (G12); web never decides them.
 
 The store stores descriptions as they arrive and applies no length limit (D22); it rejects only an empty required description. Handling rule: for every command, in **one transaction**: check `processed_message (message_id, consumer)`, apply the change, insert the outbox rows, record the message id. A redelivered command has no second effect. Offsets are committed after the transaction.
 
@@ -79,7 +92,7 @@ Failed commands go through `store.commands.retry.1m|10m|1h` and finally `store.c
 - Networks: `busnet` and `dbnet`. No published port.
 - Environment: `KAFKA_BROKERS` (default `kafka:9092`), `DB_URL` (without password), `DB_PASSWORD_FILE` (path of the mounted secret `db_store_password`), `HEALTH_ADDR` (default `:8081`), `OUTBOX_POLL_INTERVAL`, `PROCESSED_RETENTION`. Only store (and migrate) see the database password. The role is `store_rw`.
 - Health: `/healthz` on `HEALTH_ADDR` and the `-healthcheck` flag used by the compose healthcheck: process alive, database reachable, Kafka reachable. The console shows "data service unavailable" when store is down; commands wait in Kafka.
-- Compose service: [target additions](building-blocks#compose-target).
+- Compose service: `store` in `deployments/docker/docker-compose.yml` (read-only root, `cap_drop: ALL`, `no-new-privileges`, secret `db_store_password`). Kubernetes: no manifest yet.
 
 ## Testing {#testing}
 

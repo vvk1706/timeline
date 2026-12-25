@@ -1,14 +1,14 @@
 title: Container: db-companion
 group: container
 order: 61
-status: planned Not built. A read-only window on the database for the operator (D23). Technology is decided later (Q22).
+status: built pgAdmin 4 (image timeline-db-companion:0.1) on Docker Compose and Kubernetes, role companion_ro, http://127.0.0.1:8082. Custom entity views are not built.
 summary: The operator's read-only view of the database, the counterpart of the Kafka companion. Browse tables, follow relations, run read-only queries. It cannot change anything.
 ---
 ## Role {#role}
 
 db-companion lets the operator look inside the database: dictionaries, cohorts, connections, sources, job projections, the outbox. It answers "what is actually stored" without writing a query tool each time. Like the [Kafka UI](kafka-ui) it is **an operator tool, not part of the product**: no other container depends on it, and it can be stopped at any time.
 
-> **Implementation status.** Not built; neither is the [database](db) it would read.
+> **Implementation status.** Built with an off-the-shelf tool: pgAdmin 4 (`dpage/pgadmin4:9.15`, image `timeline-db-companion:0.1` from `db/companion/Dockerfile`) with the database pre-registered through `servers.json`. It connects as `companion_ro` (`SELECT` only, `default_transaction_read_only = on`, statement timeout 30 s, idle-in-transaction timeout 60 s, 5 connections) and reads the password from the mounted file `db_companion_pgpass`. It runs on `dbnet` and `uinet`, host port 8082 (loopback), Kubernetes NodePort 31082 (`make db-ui` forwards it). Browsing, read-only SQL and the schema view come from pgAdmin; the connection and cohort views, the CSV and JSON export and the health page of the function table below are not custom-built. No replica.
 
 ## Read-only guarantee {#readonly}
 
@@ -37,13 +37,13 @@ This is the single, deliberate exception to P2 for **reading**: `store` is still
 
 Large text (raw documents, descriptions) is shown in full on request and folded by default, because description fields have no length limit (D22).
 
-## Deployment (proposed) {#deployment}
+## Deployment {#deployment}
 
-- Image: decided with the technology (an off-the-shelf database web client or our own server-rendered pages).
+- Image: `timeline-db-companion:0.1`, pgAdmin 4 in server mode with the master password switched off (one local user, D11). The login (`admin@example.org`, password file `pgadmin_password`) and the database password come from secret files, not from the image.
 - Networks: `dbnet` and `uinet`. It is **not** on `busnet`.
-- Host port 8082, loopback only (D11, D20 pattern); Kubernetes NodePort 31082, with a NetworkPolicy that admits only this pod to the database next to store and migrate. Proposed, not reserved.
-- Environment: database host, database name, role, password file.
-- Same hardening as the other containers ([building blocks](building-blocks#hardening)).
+- Host port 8082, loopback only (D11, D20 pattern); Kubernetes NodePort 31082, and the pod carries `timeline/db-client=true` so the NetworkPolicy `db-clients-only` admits it.
+- Environment: `PGADMIN_DEFAULT_EMAIL`, `PGADMIN_DEFAULT_PASSWORD_FILE`, `PGPASS_FILE`. Volume `pgadmindata`.
+- Hardening: `cap_drop: ALL` plus `NET_BIND_SERVICE` (the image's python needs it), `no-new-privileges`; the root file system is writable. See [building blocks](building-blocks#hardening).
 
 ## Risks {#risks}
 

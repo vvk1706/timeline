@@ -72,7 +72,7 @@
 <h1>Container: kafka</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The message broker: one Apache Kafka node in KRaft mode, the durable log of all commands and events. Image, listeners, limits, retention, the differences between Compose and Kubernetes, the topic script and the build Makefile.</p>
-<p><span class="st built">built</span>Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. No container uses it yet.</p>
+<p><span class="st built">built</span>Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. Used by web and store; agents are not built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#image">2 Image</a></li>
@@ -121,7 +121,7 @@
 <tr><td>Workload</td><td>one container, <code>restart: unless-stopped</code></td><td>StatefulSet, 1 replica</td></tr>
 <tr><td>Network</td><td><code>busnet</code> (internal)</td><td>headless Service <code>kafka</code>, <code>publishNotReadyAddresses: true</code>; NetworkPolicy allows only pods labelled <code>timeline/bus-client=true</code></td></tr>
 <tr><td>Storage</td><td>volume <code>kafkadata</code></td><td>volumeClaimTemplate <code>kafkadata</code>, 5 Gi</td></tr>
-<tr><td>Health</td><td><code>kafka-broker-api-versions.sh</code> every 10 s, start period 20 s, 12 retries</td><td>the same command as startup probe (12 x 10 s) and readiness probe</td></tr>
+<tr><td>Health</td><td><code>nc -z 127.0.0.1:9092</code> every 30 s, start period 20 s, 12 retries (the heavier <code>kafka-broker-api-versions.sh</code> check is commented out in the file)</td><td><code>kafka-broker-api-versions.sh</code> as startup probe (12 x 10 s) and readiness probe</td></tr>
 <tr><td>Resources</td><td>none set</td><td>request 250m CPU and 768 Mi, limit 1536 Mi</td></tr>
 <tr><td>User</td><td>image default</td><td>1000, <code>fsGroup</code> 1000, <code>enableServiceLinks: false</code> (a Service named <code>kafka</code> would inject a bogus <code>KAFKA_PORT</code>), capabilities dropped, <code>RuntimeDefault</code> seccomp</td></tr>
 </tbody></table>

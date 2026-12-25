@@ -91,9 +91,14 @@ other. Consequences:
   | store.commands and query.requests and publishes through the outbox (store
   | [store.txt]). web uses the bus when KAFKA_BROKERS is set: it sends queries
   | and commands, and listens to cohort.published to clear its caches
-  | (dictionary.changed is not used yet; categories expire after 60 s) (web
-  | [web.txt, section 3]). Not built: agents, job projections, lookup requests.
-  | web publishes jobs.manual but nothing consumes it yet.
+  | (dictionary.changed clears the entity and location lists since 0.5;
+  | categories expire after 60 s) (web [web.txt, section 3]). Since 0.5 the
+  | delete commands and the manual edited_by on upserts exist, web also listens
+  | to dictionary.changed, and the events carry the change deleted (APIs
+  | [apis.txt, section 7]). Not built: agents, job projections, lookup
+  | requests. web publishes jobs.manual but nothing consumes it yet. In
+  | Kubernetes web has no KAFKA_BROKERS and there is no store, so the bus
+  | carries traffic only in Docker Compose.
 
 
 -------------------------------------------------------------------------------
@@ -414,8 +419,9 @@ example in the repository.
   |                      |                         | consumer-group metadata, |
   |                      |                         | *.dlq                    |
   +----------------------+-------------------------+--------------------------+
-  | db-companion         | none                    | none (reads the          |
-  | (planned)            |                         | database, read-only)     |
+  | db-companion (built) | none                    | none (reads the          |
+  |                      |                         | database, read-only; not |
+  |                      |                         | on busnet)               |
   +----------------------+-------------------------+--------------------------+
 
 

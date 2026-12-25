@@ -6,8 +6,9 @@
 PostgreSQL with PostGIS, the single source of truth for history data. Reachable
 only from store and the migrate job on an internal network.
 
-Status: planned Not built. Target image postgis/postgis:16-3.4, volume pgdata,
-internal network dbnet.
+Status: built Docker Compose and Kubernetes (StatefulSet). Image
+postgis/postgis:16-3.4, volume pgdata, internal network dbnet. Schema and mock
+data come from init scripts; the migrate job is not built.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -56,9 +57,10 @@ CONTENTS
   1  Role
   2  Image and storage
   3  Access
-  4  Health
-  5  Backup
-  6  Sizing
+  4  Migration 0002: manual edit tags
+  5  Health
+  6  Backup
+  7  Sizing
 
 
 -------------------------------------------------------------------------------
@@ -70,9 +72,16 @@ the messaging bookkeeping (data model [data-model.txt, section 1]). It is a
 plain database with no logic of its own. Every application read and write comes
 from store [store.txt]; the db-companion [db-companion.txt] only observes.
 
-  | Implementation status. Not built. No db service exists in
-  | deployments/docker or deployments/k8s, and migrations/ does not exist. The
-  | compose fragment is in target additions [building-blocks.txt, section 6.1].
+  | Implementation status. Built. The db service is in
+  | deployments/docker/docker-compose.yml and a StatefulSet in
+  | deployments/k8s/db. On the first start of an empty volume the init scripts
+  | run in this order: 00-roles.sh (roles store_rw and companion_ro),
+  | migrations/0001_init.sql (the schema, 27 tables), 20-grants.sql,
+  | 30-mock-data.sql and 31-mock-cohorts.sql (development data: 19 locations,
+  | 25 entities, 18 cohorts, 6 connections). There is no migrate job yet, so a
+  | later migration needs a volume reset (make db-reset) or a manual psql. The
+  | store connects as store_rw; the db-companion [db-companion.txt] as
+  | companion_ro.
 
 
 -------------------------------------------------------------------------------
@@ -87,7 +96,7 @@ from store [store.txt]; the db-companion [db-companion.txt] only observes.
     password comes from a secret file (POSTGRES_PASSWORD_FILE), never from the
     environment.
   - Extensions needed by the schema: postgis and pg_trgm (name search), created
-    by the first migration (SQL schema [data-model.txt, section 13]).
+    by the first migration (SQL schema [data-model.txt, section 14]).
 
 
 -------------------------------------------------------------------------------
@@ -102,15 +111,17 @@ P2. Only store and migrate can reach the database for writing. The db-companion
   | Rule              | How                                                   |
   +===================+=======================================================+
   | Separate network  | dbnet, Docker internal: true, members: db, store,     |
-  |                   | migrate and (planned) the db-companion. web, agents,  |
+  |                   | db-companion and (planned) migrate. web, agents,      |
   |                   | kafka and the other companions are not on it.         |
   +-------------------+-------------------------------------------------------+
-  | Kubernetes        | A NetworkPolicy that admits only pods labelled for    |
-  |                   | the store and the migrate Job (planned, same pattern  |
-  |                   | as networkpolicy.yaml for kafka).                     |
+  | Kubernetes        | The NetworkPolicy db-clients-only admits only pods    |
+  |                   | labelled timeline/db-client=true. Today only the      |
+  |                   | db-companion carries the label; the store and the     |
+  |                   | migrate Job get it when they have manifests.          |
   +-------------------+-------------------------------------------------------+
   | No published port | Nothing is mapped to the host. For a manual look use  |
-  |                   | docker compose exec db psql or kubectl exec.          |
+  |                   | docker compose exec db psql or kubectl exec (make     |
+  |                   | db-psql).                                             |
   +-------------------+-------------------------------------------------------+
   | Roles             | chronomap (owner, migrations), store_rw (the running  |
   |                   | store: DML on the schema, no DDL), companion_ro (the  |
@@ -118,22 +129,42 @@ P2. Only store and migrate can reach the database for writing. The db-companion
   |                   | timeouts). A read-only role for the query executor is |
   |                   | optional.                                             |
   +-------------------+-------------------------------------------------------+
-  | Secrets           | Only store and migrate mount the db_password secret;  |
-  |                   | the db-companion has a password of its own for its    |
-  |                   | read-only role.                                       |
+  | Secrets           | Files generated by make secrets in                    |
+  |                   | deployments/docker/secrets: db_password (owner),      |
+  |                   | db_store_password (store), db_companion_password and  |
+  |                   | db_companion_pgpass (db-companion). Kubernetes: the   |
+  |                   | Secrets db-secrets and db-companion-secrets, made     |
+  |                   | from the same files.                                  |
   +-------------------+-------------------------------------------------------+
 
 
 -------------------------------------------------------------------------------
-4. HEALTH
+4. MIGRATION 0002: MANUAL EDIT TAGS
 -------------------------------------------------------------------------------
 
-pg_isready -U chronomap every 5 s, 10 retries. Store and migrate start only
-after the database is healthy (start order [building-blocks.txt, section 6]).
+Version 0.5 adds edited_by text and edited_at timestamptz to entity, location,
+cohort and connection (migrations/0002_manual_edit.sql, ADD COLUMN IF NOT
+EXISTS, so it can be run twice). The init scripts run it as 11-manual-edit.sql
+(Compose mount and Kubernetes kustomization.yaml), but only on an empty volume.
+An existing database needs it once:
+
+    cd deployments/docker && make db-migrate
+
+Without it the store fails on the new columns. The columns are described in
+data model [data-model.txt, section 6].
 
 
 -------------------------------------------------------------------------------
-5. BACKUP
+5. HEALTH
+-------------------------------------------------------------------------------
+
+pg_isready -U chronomap -d chronomap every 5 s, 10 retries. The store starts
+only after the database is healthy (start order [building-blocks.txt, section
+6]).
+
+
+-------------------------------------------------------------------------------
+6. BACKUP
 -------------------------------------------------------------------------------
 
 Planned: a nightly pg_dump to a mounted volume with a documented restore. The
@@ -143,12 +174,13 @@ dictionaries or cohorts that were edited by hand.
 
 
 -------------------------------------------------------------------------------
-6. SIZING
+7. SIZING
 -------------------------------------------------------------------------------
 
 Design target: up to 1 million cohorts with the indexes in data model
-[data-model.txt, section 11]. Time-bucket page under 200 ms at the store
-(performance [quality-roadmap.txt, section 1.1]). Nothing is measured yet.
+[data-model.txt, section 12]. Time-bucket page under 200 ms at the store
+(performance [quality-roadmap.txt, section 1.1]). Nothing is measured yet; the
+database holds 18 mock cohorts.
 
 
 ===============================================================================

@@ -82,8 +82,9 @@ browser window.
   2. G2. Time is navigated through a time gauge. The target gauge steps one
      decade at a time from 3000 BCE to now and uses wider steps (100 / 1,000 /
      10,000 years) in prehistory (see time buckets [data-model.txt, section
-     6.1]).
-  3. G3. Information is collected from the internet automatically by agents.
+     7.1]).
+  3. G3. Information can be obtained from internet with help of AI agents as
+     well as created/edited/deleted manually.
   4. G4. Every fact is normalised into the shape ENTITY / FIGURE, then WHAT
      HAPPENED, then WHERE, then WHEN, and stored in a database. This record is
      called a cohort (data model [data-model.txt, section 3]).
@@ -92,7 +93,7 @@ browser window.
      operator companions and the command-center (see building blocks
      [building-blocks.txt, section 1]).
   7. G7. Go is the main language, pages are server-rendered HTML, JavaScript is
-     kept small and optional (web UI rules [web-ui.txt, section 8]).
+     kept small and optional (web UI rules [web-ui.txt, section 9]).
   8. G8. Two key dictionaries, one for entities (persons, countries,
      organisations, ...) and one for locations (places with their historical
      names). All cohorts point into them, so one person or place is one row
@@ -101,7 +102,7 @@ browser window.
      real date, in addition to the time bucket used by the gauge.
   10. G10. The browser is connected to the agents: the user can run requests
       manually, watch progress live and approve results (the Agent Console, see
-      web UI [web-ui.txt, section 6]).
+      web UI [web-ui.txt, section 7]).
   11. G11. Interactive query: the user can narrow the view to specific sets of
       cohort attributes, and the gauge, map and lists all follow that selection
       (query panel [web-ui.txt, section 3]).
@@ -124,9 +125,7 @@ browser window.
 -------------------------------------------------------------------------------
 
   - No user accounts, comments or social features. There is one local user
-    (D11).
-  - No editing of history by end users; review is done by the single local
-    user.
+    (D11); manual edits carry that user's configured id (D27).
   - No 3D globe and no native mobile app.
   - No attempt to be a complete encyclopaedia; coverage grows over time.
 
@@ -155,10 +154,10 @@ new decision in the register below.
   |      | free-text names.             |                                     |
   +------+------------------------------+-------------------------------------+
   | P4   | Every fact keeps its source, | data model [data-model.txt, section |
-  |      | licence and retrieval time.  | 8]                                  |
+  |      | licence and retrieval time.  | 9]                                  |
   +------+------------------------------+-------------------------------------+
   | P5   | HTML first. Every feature    | web UI rules [web-ui.txt, section   |
-  |      | works without JavaScript;    | 8]                                  |
+  |      | works without JavaScript;    | 9]                                  |
   |      | scripts only enhance.        |                                     |
   +------+------------------------------+-------------------------------------+
   | P6   | One local user, everything   | web security [web.txt, section 6]   |
@@ -214,7 +213,7 @@ The v1 range is about 300,000 BCE to the current year (D10). Prehistory is part
 of v1 on a coarser scale. Years are signed integers: 1 BCE is -1, 44 BCE is
 -44, and there is no year 0. Earlier years are rejected by the validator. The
 rules for time buckets and dates are in the data model [data-model.txt, section
-6].
+7].
 
 
 5.2 Geography
@@ -250,9 +249,10 @@ details.
   |       | the cohort date, dictionaries   |                                 |
   |       | feed the facets.                |                                 |
   +-------+---------------------------------+---------------------------------+
-  | D7    | Dictionaries grow only through  | data model [data-model.txt,     |
-  |       | agent runs. No bulk import and  | section 2.3], agents            |
-  |       | no seed data.                   | [agents.txt, section 3.5]       |
+  | D7    | Dictionaries can grow or        | data model [data-model.txt,     |
+  |       | decrease by agents or user.     | section 2.3], agents            |
+  |       | User can edit dictionaries      | [agents.txt, section 3.5]       |
+  |       | (create/edit/delete).           |                                 |
   +-------+---------------------------------+---------------------------------+
   | D8    | Historical countries are        | data model [data-model.txt,     |
   |       | separate entity rows linked by  | section 2.3]                    |
@@ -264,7 +264,7 @@ details.
   |       | container (D24).                |                                 |
   +-------+---------------------------------+---------------------------------+
   | D10   | Prehistory is in v1; the gauge  | data model [data-model.txt,     |
-  |       | uses time buckets of 10 / 100 / | section 6.1]                    |
+  |       | uses time buckets of 10 / 100 / | section 7.1]                    |
   |       | 1,000 / 10,000 years.           |                                 |
   +-------+---------------------------------+---------------------------------+
   | D11   | One user, all containers local, | web [web.txt, section 6]        |
@@ -272,7 +272,7 @@ details.
   |       | only.                           |                                 |
   +-------+---------------------------------+---------------------------------+
   | D12   | Categories are an editable      | data model [data-model.txt,     |
-  |       | table. The fixed list is only   | section 7]                      |
+  |       | table. The fixed list is only   | section 8]                      |
   |       | the starter set.                |                                 |
   +-------+---------------------------------+---------------------------------+
   | D13   | (0.4) One Dockerfile per        | building blocks                 |
@@ -311,7 +311,7 @@ details.
   |       | the mock without touching the   |                                 |
   |       | handlers.                       |                                 |
   +-------+---------------------------------+---------------------------------+
-  | D17   | (0.4) The JavaScript rule is    | web UI [web-ui.txt, section 8]  |
+  | D17   | (0.4) The JavaScript rule is    | web UI [web-ui.txt, section 9]  |
   |       | relaxed from "one file of at    |                                 |
   |       | most 3 KB" to "a few small      |                                 |
   |       | plain scripts, no framework, no |                                 |
@@ -397,6 +397,24 @@ details.
   |       | cohorts; a person reviews them; |                                 |
   |       | nothing is published            |                                 |
   |       | automatically.                  |                                 |
+  +-------+---------------------------------+---------------------------------+
+  | D27   | (0.5) Manual edits are tagged   | data model [data-model.txt,     |
+  |       | with a user id. A person can    | section 6], store [store.txt,   |
+  |       | create, change and delete       | section 4.1], web UI            |
+  |       | cohorts, entities, locations    | [web-ui.txt, section 6]         |
+  |       | and connections in the Edit     |                                 |
+  |       | tab. Every row changed by hand  |                                 |
+  |       | carries edited_by (the user id) |                                 |
+  |       | and edited_at (the time). The   |                                 |
+  |       | user id is a configured value   |                                 |
+  |       | (EDITOR_ID, default             |                                 |
+  |       | local-editor) because D11 means |                                 |
+  |       | there is no login; it is a      |                                 |
+  |       | label, not proof of identity. A |                                 |
+  |       | manual create never merges into |                                 |
+  |       | an existing row, and a delete   |                                 |
+  |       | is refused while something      |                                 |
+  |       | still points at the row.        |                                 |
   +-------+---------------------------------+---------------------------------+
 
 

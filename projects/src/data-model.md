@@ -52,10 +52,12 @@ Where it happens. One row per place or area.
 4. **D4.** Merging two rows is an explicit operation. All cohort references are re-pointed and the old id stays as a redirect (`merged_into_id`).
 5. **D5.** The UI shows the name valid for the cohort date ("Constantinople" for 1200, "Istanbul" for 2000); filters always work on the stable id.
 6. **D6.** Dictionaries have their own pages and APIs ([APIs](apis#web-routes)) and are the source of the facets in the query panel.
-7. **D7.** Dictionaries grow **only** through agent runs. There is no bulk import of Wikidata or GeoNames and no shipped seed data; a fresh installation starts with empty dictionaries (only the Natural Earth base map exists). Every row is created by the [Resolver](agents#resolver) while it processes a job, always with its authority id and a link to the job. Consequences:
+7. **D7.** Dictionaries can grow or decrease by agents or user. The user can edit dictionaries (create/edit/delete). Both ways go through the store as commands (`entity.upsert`, `location.upsert`, `entity.delete`, `location.delete`). Consequences:
+  - Agents: there is no bulk import of Wikidata or GeoNames; a fresh installation starts with empty dictionaries (only the Natural Earth base map exists) unless the optional mock data of the db init scripts is loaded. Every agent row is created by the [Resolver](agents#resolver) while it processes a job, with its authority id and a link to the job.
   - Exactness comes from authority ids, not from a local copy. When the local dictionary has no match, the Resolver asks the authority (Wikidata, GeoNames, Pleiades) and creates the row with that id.
   - Hierarchies are built lazily: when a cohort needs a location, the Resolver also creates its missing parents up to country level.
-  - Pickers, facets and dictionary browsers show only what the agents have collected so far. A name that is not found offers "Research this name", a manual job.
+  - User: rows created or edited by hand have no `created_by_job` and carry `edited_by` and `edited_at` ([manual editing](data-model#manual-edit)). The Edit tab and the delete commands are built (0.5).
+  - Pickers, facets and dictionary browsers show what the agents and the user have stored so far. A name that is not found offers "Research this name", a manual job.
   - `/about` shows dictionary size and coverage per bucket, so users see how complete the data is.
 8. **D8.** Historical countries are separate entity rows. "Roman Republic", "Roman Empire", "Western Roman Empire", "Kingdom of Italy" and "Italy" are five rows, never one row per modern country. They are connected through `entity_relation`:
   - `successor_of`: Roman Empire to Roman Republic, and so on up to Italy.
@@ -114,7 +116,7 @@ Consequences:
 
 D25. A **connection** is a link between two cohorts: "this event is connected to that event, in this way, with this effect". Cohorts stay atomic statements; connections add the story between them (causes, consequences, influence, parallels) without copying facts. This section fixes the **concept and the data shape**; the technology, the vocabularies and the way connections are queried and drawn are decided later (Q19 to Q21).
 
-> **Implementation status.** Not built. The shape below is the draft in [the SQL schema](data-model#sql).
+> **Implementation status.** Partly built. The tables `connection`, `connection_category` and `connection_source` exist in the schema, the store handles `connection.upsert` and the review of connections, and the query kind `connections` returns the connections of a cohort. The database holds mock connections (5 categories, 6 connections). Not built: the connection builder agent, the connection part of the cohort card in web, the connection browser and `connection.category.edit`.
 
 ### Shape {#connection-shape}
 
@@ -148,6 +150,35 @@ Target, not fixed: the cohort card lists its connections with category, directio
 - The **connection builder agent** proposes candidates from the cohorts already stored ([agents](agents#connections), D26). Nothing it proposes is published without review.
 - A person can create or edit a connection in the review (Agent Console, later the command-center).
 - A source that states a link outright (a Wikipedia sentence "as a result of ...") can be extracted together with the cohort. This is a possible later extension of the extractor and is not specified.
+
+## Manual editing {#manual-edit}
+
+Since 0.5 a person can create, change and delete the four data entities by hand (G3, D7, D27). The rows say who did it.
+
+| Column | Table | Meaning |
+|---|---|---|
+| `edited_by` | `entity`, `location`, `cohort`, `connection` | The user id of the person who last changed the row by hand. Null: no person has touched it. |
+| `edited_at` | the same four | When that edit was committed (database time). Null together with `edited_by`. |
+
+Rules:
+
+1. **Only a person sets the tag.** The store writes `edited_by` and `edited_at` when the command carries `edited_by` (a manual command) and never when it does not (an agent). An agent that updates a row afterwards leaves the tag as it is, so the tag always names the last **human** editor.
+2. **One tag, no history.** Only the last manual edit is kept. The outbox events carry `edited_by` as well, so Kafka keeps the trail within its retention (Q25).
+3. **A create does not merge.** An agent that finds a near-duplicate merges into it (D3, connection rule 3). A person who asks for a new row gets `conflict` with the id of the row that exists.
+4. **A person's cohort and connection are published at once**; a connection becomes `needs_review` while one of its ends is not published, as for agents.
+5. **An update by id replaces the fields of the Edit form** (so an optional field can be cleared) and leaves the agent bookkeeping alone: tags, `generated`, `confidence`, and the review status of a connection.
+6. **Delete is checked** against what still points at the row:
+
+| Delete of | Refused while | The person may |
+|---|---|---|
+| entity | a cohort uses it, or it was merged into this row | change those first |
+| location | a cohort uses it, a child place has it as parent, an entity has it as home, or it was merged into this row | change those first |
+| cohort | it has connections | confirm deleting its connections with it (`with_connections`) |
+| connection | never | delete it |
+
+A cohort delete removes its entity, location, decade and source links (they cascade). Sources and dictionary rows stay.
+
+The user id is a short label (`EDITOR_ID`); see D27 and Q25 for why it is not an account.
 
 ## Time {#time}
 
@@ -275,21 +306,23 @@ Resolution keys:
 
 ## What is built today {#built}
 
-The web container maps the store's replies into `internal/model` (`internal/remote`), or reads `internal/mock` when no bus is configured. This is a deliberately reduced shape behind the seam ([web](web#backend)). The mock rows below exist only in the mock; the database holds its own mock data from the db init scripts.
+The database is built: `migrations/0001_init.sql` creates 27 tables, the `db` container applies it on the first start together with two roles (`store_rw`, `companion_ro`) and mock data, and the `store` container reads and writes it. The web container maps the store's replies into `internal/model` (`internal/remote`), or reads `internal/mock` when no bus is configured. This is a deliberately reduced shape behind the seam ([web](web#backend)).
 
-| Real model | Built today (`internal/model`) |
+| Real model | Built today |
 |---|---|
-| Cohort with `entity_id`, `location_id` | `Cohort` with `Entity` and `Place` as plain strings, `Lon`, `Lat`, `Year`, `Significance`, `Source`. No month, day, calendar, bucket or confidence. |
-| Editable category table | `Category` {slug, name, colour, glyph}. Starter set plus three Russian categories (Literature, Music, Architecture): 15 in total. |
-| Candidate from an agent | `Candidate` = cohort + confidence + status + job. The mock agent answers five fixed topics. |
-| Query parameters (section 11 of the old spec) | `Query`: `f`, `cat`, `ent`, `loc`, `from`, `to`, `q`, `cs`, `es`, `ls`. Fields are AND, values in a field are OR. |
-| 12 categories, empty dictionaries | 75 cohorts, 73 entity names and 57 place names as seed data, 15 of the cohorts Russian. This seed exists only in the mock and breaks D7 on purpose until the agents exist. |
+| Full schema (section [SQL schema](data-model#sql)) | Created in the database by `migrations/0001_init.sql` (27 tables, PostGIS, pg_trgm). Applied by the db init scripts, not yet by a `migrate` job. |
+| Dictionaries and cohorts | Written through the store commands `entity.upsert`, `location.upsert`, `cohort.upsert` and `category.edit`. Deleting a dictionary row, `entity.merge` and relation edits are not built. No web page edits them yet. |
+| Cohort with `entity_id`, `location_id` | In the database: the full shape (dates, calendar, precision, confidence, time buckets in `cohort_decade`). In web: `Cohort` with `Entity` and `Place` as plain strings, `Lon`, `Lat`, `Year`, `Significance`, `Source`. No month, day, calendar, bucket or confidence. |
+| Editable category table | Database: the 12 starter categories from the migration, editable through `category.edit`. Web mock: `Category` {slug, name, colour, glyph}, starter set plus three Russian categories: 15 in total. |
+| Candidate from an agent | `Candidate` = cohort + confidence + status + job. Database: cohorts with status `needs_review` or `rejected`. The mock agent answers five fixed topics; no real agent exists. |
+| Query parameters | `Query`: `f`, `cat`, `ent`, `loc`, `from`, `to`, `q`, `cs`, `es`, `ls`. Fields are AND, values in a field are OR. Filters run in web over the list returned by the store. |
+| Data | Database (mock data from `deployments/docker/db`): 19 locations, 25 entities, 18 cohorts (16 published on the map, 1 needs review, 1 rejected), 5 connection categories, 6 connections, 4 jobs. Web mock (only without `KAFKA_BROKERS`): 75 cohorts, 73 entity names, 57 place names, 15 of the cohorts Russian. |
 
 Search folding (`model.Fold`) lower-cases and treats "e with diaeresis" as "e", so "петр" finds "Пётр". The same rule runs in `app.js`. Transliteration is not supported.
 
 ## SQL schema {#sql}
 
-The full target schema (PostgreSQL 16, PostGIS 3, pg_trgm). Not yet created; it is the input of the first store migration.
+The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by `migrations/0001_init.sql`; the listing below is the design copy.
 
 ```include schema.sql
 ```

@@ -72,7 +72,7 @@
 <h1>Container: web</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The presentation container. Server-rendered HTML pages with an inline SVG Earth map, a query panel, the Agents tab, and small optional scripts. It is the only container a user talks to. Its UI is specified in a separate document.</p>
-<p><span class="st built">built</span>Runs on the store over Kafka when <code>KAFKA_BROKERS</code> is set, otherwise on an in-memory mock. Image chronomap-web:0.1, 11 MB.</p>
+<p><span class="st built">built</span>Runs on the store over Kafka when <code>KAFKA_BROKERS</code> is set (Docker Compose does this by default), otherwise on an in-memory mock (Kubernetes today). Image chronomap-web:0.1, 11 MB.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#status">2 Status</a></li>
@@ -95,7 +95,10 @@
 <tr><td>Zoom and pan, live in-place query, hover link, time gauge</td><td>built</td></tr>
 <tr><td>Static assets embedded in the binary, <code>/healthz</code>, health command</td><td>built</td></tr>
 <tr><td>Security headers, request body limit, HTML escaping</td><td>built</td></tr>
-<tr><td>Kafka client, query request/reply, reply cache (<code>internal/remote</code>): categories, published cohorts, candidates, review decisions</td><td>built</td></tr>
+<tr><td>Kafka client, query request/reply, reply cache (<code>internal/remote</code>): categories, published cohorts, candidates, review decisions</td><td>built (Docker Compose); Kubernetes: <code>web.yaml</code> has no <code>KAFKA_BROKERS</code> and there is no store manifest, so web there runs on the mock</td></tr>
+<tr><td>Agents tab dialog: sends <code>job.requested</code> on <code>jobs.manual</code> and answers that no agent has picked it up</td><td>built; no agent consumes the job</td></tr>
+<tr><td>Edit tab: create, edit and delete cohorts, entities, locations and connections, tagged with the user id and the time (G3, D7, D27)</td><td>built (0.5)</td></tr>
+<tr><td>Manual edit of categories and connection categories</td><td>planned (M10)</td></tr>
 <tr><td>Query AST, facets and coverage from the store (filters still run in web over the full list)</td><td>planned (M2, M3)</td></tr>
 <tr><td>Agent Console job pages, SSE progress</td><td>planned (M1)</td></tr>
 <tr><td>Connections on the cohort card, connection browser, review of connection candidates</td><td>planned (after D25 is built)</td></tr>
@@ -112,7 +115,7 @@
 <tr><td><code>Review(id, approve)</code>, <code>ApproveAbove(min)</code></td><td>Decisions.</td><td><code>store.commands</code> <code>review.decide.v1</code>, with <code>reply_to</code>; the cache is cleared after the answer</td></tr>
 <tr><td><code>Categories()</code></td><td>The editable categories.</td><td><code>query.requests</code> kind <code>categories</code>; cached 60 s</td></tr>
 </tbody></table>
-<p>remote.Backend keeps the last good value of each cache, so a stopped store does not blank the pages. The remote backend shows only what the database holds (published cohorts with a place); the 75 mock cohorts and the Russian category names exist only in the mock.</p>
+<p>remote.Backend keeps the last good value of each cache, so a stopped store does not blank the pages. The remote backend shows only what the database holds (today the 16 published mock cohorts of the db init scripts, each with a place); the 75 mock cohorts and the Russian category names exist only in the mock.</p>
 <p>The mock (<code>internal/mock</code>) holds 75 cohorts, 73 entity names, 57 place names and 15 categories as seed data. The mock agent knows five topics (Silk Road, Black Death, Rome, Vikings, space), finds nothing for anything else, and answers only in English. All state is in memory and resets on restart. A mutex guards it.</p>
 <h2 id="process"><span class="n">4</span>Process</h2>
 <p><code>cmd/web/main.go</code>:</p>
@@ -129,7 +132,7 @@
 </li></ul>
 <h2 id="rendering"><span class="n">5</span>Rendering</h2>
 <ul>
-<li>Templates: <code>html/template</code>, three files (<code>layout.html</code> with the shared head, header and legend, <code>map.html</code>, <code>agents.html</code>), parsed from the embedded file system.
+<li>Templates: <code>html/template</code>, five files (<code>layout.html</code> with the shared head, header and legend, <code>panel.html</code> with the query form and the results list that Map and Edit share, <code>map.html</code>, <code>edit.html</code>, <code>agents.html</code>), parsed from the embedded file system.
 </li>
 <li>Map: <code>internal/mapsvg</code> projects lon/lat with the Equal Earth formula into a 1000 by 487 canvas, turns the GeoJSON country layer into one path (one decimal), and draws each marker in its own <code>&lt;g class="pt" data-x data-y&gt;</code> at the origin so the script can keep markers a constant size while zooming. Glyphs: circle, square, diamond, triangle, cross, star. Pending candidates are hollow and dashed; the selected one gets a ring.
 </li>
@@ -148,11 +151,13 @@
 </li>
 <li>The container runs as 65532, read-only root file system, no capabilities (<a href="building-blocks.html#hardening">building blocks</a>).
 </li>
-<li>Planned: CSRF tokens on POST, rate limit on job creation, a limit on concurrent manual jobs. A login (basic auth or reverse proxy) is required before any non-local deployment.
+<li>Manual edits (0.5): the user id comes from the environment variable <code>EDITOR_ID</code> (default <code>local-editor</code>; Compose and the Kubernetes manifest set it). It is a label for the edit tag, not a login (D27). A POST whose <code>Origin</code> differs from the host is refused (403); edit bodies are limited to 64 KB; every write goes to the store, which validates it (G12).
+</li>
+<li>Planned: CSRF tokens on POST, rate limit on job creation, a limit on concurrent manual jobs. A login (basic auth or reverse proxy) is required before any non-local deployment, and then <code>EDITOR_ID</code> is replaced by the logged-in user (Q25).
 </li></ul>
 <h2 id="bus"><span class="n">7</span>Bus use</h2>
-<table><thead><tr><th>Produces</th><th>built: <code>store.commands</code> (review decisions), <code>query.requests</code>, <code>jobs.manual</code>. Planned: <code>job.control</code>, category edits</th></tr></thead><tbody>
-<tr><td>Consumes</td><td>built: <code>query.replies</code>, <code>cohort.published</code> (cache invalidation). Planned: <code>job.events</code> (own consumer group, for SSE), <code>dictionary.changed</code>, <code>agent.heartbeat</code> ("no agent online")</td></tr>
+<table><thead><tr><th>Produces</th><th>built: <code>store.commands</code> (review decisions; manual upserts and the four deletes with <code>edited_by</code>), <code>query.requests</code>, <code>jobs.manual</code>. Planned: <code>job.control</code>, category edits</th></tr></thead><tbody>
+<tr><td>Consumes</td><td>built: <code>query.replies</code>, <code>cohort.published</code> and <code>dictionary.changed</code> (cache invalidation; a manual write also clears the caches at once). Planned: <code>job.events</code> (own consumer group, for SSE), <code>agent.heartbeat</code> ("no agent online")</td></tr>
 </tbody></table>
 <p>Query and command timeout is 5 s (built). Planned: pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).</p>
 <h2 id="config"><span class="n">8</span>Configuration</h2>
@@ -168,7 +173,7 @@
 <h2 id="roadmap"><span class="n">10</span>Roadmap</h2>
 <p>Order of work for this container:</p>
 <ol>
-<li>Done: the bus-backed backend behind the seam. Next: send the query AST instead of filtering in web, and drop the mock from the default run.
+<li>Done: the bus-backed backend behind the seam; Docker Compose already runs web on it. Next: send the query AST instead of filtering in web, a Kubernetes manifest for the store and <code>KAFKA_BROKERS</code> in <code>web.yaml</code>, and drop the mock.
 </li>
 <li>Agent Console: job form, job page with SSE and meta-refresh fallback, pause, resume, cancel (M1).
 </li>

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"chronomap/internal/bus"
 )
@@ -65,6 +66,25 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 		total, rows, err = s.queryCategories(ctx, q.Offset, limit)
 	case bus.KindCohorts:
 		total, rows, err = s.queryCohorts(ctx, "c.status = 'published'", q.Offset, limit)
+	case bus.KindCohortsAll:
+		total, rows, err = s.queryCohorts(ctx, "true", q.Offset, limit)
+	case bus.KindEntities:
+		total, rows, err = s.queryEntities(ctx, q.Offset, limit)
+	case bus.KindLocations:
+		total, rows, err = s.queryLocations(ctx, q.Offset, limit)
+	case bus.KindConnCats:
+		total, rows, err = s.queryConnCats(ctx, q.Offset, limit)
+	case bus.KindUsage:
+		var p bus.UsageParams
+		if err := json.Unmarshal(q.Params, &p); err != nil || p.ID == 0 {
+			return bus.QueryReply{}, invalid("usage query needs params {\"target\": ..., \"id\": n}")
+		}
+		u, err := usageOf(ctx, s.DB, p.Target, p.ID)
+		if err != nil {
+			return bus.QueryReply{}, err
+		}
+		b, _ := json.Marshal(u.view())
+		return pageOf(q, 1, []json.RawMessage{b}, limit), nil
 	case bus.KindCandidates:
 		total, rows, err = s.queryCohorts(ctx, "c.generated", q.Offset, limit)
 	case bus.KindCohort:
@@ -142,7 +162,7 @@ const cohortSelect = `
 	       c.year_from, c.significance,
 	       COALESCE((SELECT COALESCE(s.title, s.url) FROM cohort_source cs JOIN source s ON s.id = cs.source_id
 	                 WHERE cs.cohort_id = c.id ORDER BY s.id LIMIT 1), ''),
-	       c.status::text, c.confidence, c.generated
+	       c.status::text, c.confidence, c.generated, c.year_to, COALESCE(c.edited_by, ''), c.edited_at
 	FROM cohort c
 	JOIN category cat ON cat.id = c.category_id
 	LEFT JOIN LATERAL (
@@ -150,7 +170,11 @@ const cohortSelect = `
 	  WHERE cl.cohort_id = c.id AND l.geom IS NOT NULL ORDER BY cl.ordinal, cl.id LIMIT 1
 	) pl ON true`
 
+// queryCohorts runs cohortSelect with a where clause made of constants and
+// integers. A where of the form "c.id = n" is a single-cohort query.
 func (s *Store) queryCohorts(ctx context.Context, where string, offset, limit int) (int, []json.RawMessage, error) {
+	single := strings.HasPrefix(where, "c.id = ")
+	var views []bus.CohortView
 	var total int
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM cohort c WHERE `+where).Scan(&total); err != nil {
 		return 0, nil, err
@@ -164,13 +188,59 @@ func (s *Store) queryCohorts(ctx context.Context, where string, offset, limit in
 	for rows.Next() {
 		var v bus.CohortView
 		if err := rows.Scan(&v.ID, &v.Title, &v.Summary, &v.Category, &v.Entity, &v.Place, &v.Lon, &v.Lat,
-			&v.Year, &v.Significance, &v.Source, &v.Status, &v.Confidence, &v.Generated); err != nil {
+			&v.Year, &v.Significance, &v.Source, &v.Status, &v.Confidence, &v.Generated,
+			&v.YearTo, &v.EditedBy, &v.EditedAt); err != nil {
 			return 0, nil, err
+		}
+		views = append(views, v)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return 0, nil, err
+	}
+	for _, v := range views {
+		if single { // the Edit form needs every link with its role, not only the first
+			if err := s.cohortLinks(ctx, &v); err != nil {
+				return 0, nil, err
+			}
 		}
 		b, _ := json.Marshal(v)
 		out = append(out, b)
 	}
-	return total, out, rows.Err()
+	return total, out, nil
+}
+
+// cohortLinks fills the entity and location links of one cohort view.
+func (s *Store) cohortLinks(ctx context.Context, v *bus.CohortView) error {
+	er, err := s.DB.Query(ctx, `SELECT entity_id, role FROM cohort_entity WHERE cohort_id = $1 ORDER BY ordinal, entity_id`, v.ID)
+	if err != nil {
+		return err
+	}
+	for er.Next() {
+		var r bus.EntityRef
+		if err := er.Scan(&r.ID, &r.Role); err != nil {
+			er.Close()
+			return err
+		}
+		v.Entities = append(v.Entities, r)
+	}
+	er.Close()
+	if err := er.Err(); err != nil {
+		return err
+	}
+	lr, err := s.DB.Query(ctx, `SELECT location_id, role FROM cohort_location WHERE cohort_id = $1 ORDER BY ordinal, id`, v.ID)
+	if err != nil {
+		return err
+	}
+	defer lr.Close()
+	for lr.Next() {
+		var r bus.LocationRef
+		if err := lr.Scan(&r.ID, &r.Role); err != nil {
+			return err
+		}
+		v.Locations = append(v.Locations, r)
+	}
+	return lr.Err()
 }
 
 func (s *Store) queryConnections(ctx context.Context, p bus.ConnectionsParams, offset, limit int) (int, []json.RawMessage, error) {
@@ -180,9 +250,10 @@ func (s *Store) queryConnections(ctx context.Context, p bus.ConnectionsParams, o
 		return 0, nil, err
 	}
 	rows, err := s.DB.Query(ctx, `
-		SELECT k.id, k.from_cohort_id, k.to_cohort_id, k.direction::text, cc.slug, k.description, k.effect,
-		       COALESCE(k.effect_reverse, ''), k.status::text, k.confidence, k.generated
+		SELECT k.id, k.from_cohort_id, k.to_cohort_id, fc.title, tc.title, k.direction::text, cc.slug, k.description, k.effect,
+		       COALESCE(k.effect_reverse, ''), k.status::text, k.confidence, k.generated, COALESCE(k.edited_by, ''), k.edited_at
 		FROM connection k JOIN connection_category cc ON cc.id = k.category_id
+		JOIN cohort fc ON fc.id = k.from_cohort_id JOIN cohort tc ON tc.id = k.to_cohort_id
 		WHERE `+where+` ORDER BY k.id OFFSET $3 LIMIT $4`, p.CohortID, p.PublishedOnly, offset, limit)
 	if err != nil {
 		return 0, nil, err
@@ -191,8 +262,91 @@ func (s *Store) queryConnections(ctx context.Context, p bus.ConnectionsParams, o
 	var out []json.RawMessage
 	for rows.Next() {
 		var v bus.ConnectionView
-		if err := rows.Scan(&v.ID, &v.FromCohortID, &v.ToCohortID, &v.Direction, &v.Category, &v.Description,
-			&v.Effect, &v.EffectReverse, &v.Status, &v.Confidence, &v.Generated); err != nil {
+		if err := rows.Scan(&v.ID, &v.FromCohortID, &v.ToCohortID, &v.FromTitle, &v.ToTitle, &v.Direction, &v.Category, &v.Description,
+			&v.Effect, &v.EffectReverse, &v.Status, &v.Confidence, &v.Generated, &v.EditedBy, &v.EditedAt); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryEntities lists the entity rows that were not merged away, with the
+// number of cohorts that use each (the Edit tab).
+func (s *Store) queryEntities(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var total int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM entity WHERE merged_into_id IS NULL`).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT e.id, e.kind::text, e.name, COALESCE(e.description, ''), e.start_year, e.end_year, e.significance,
+		       (SELECT count(DISTINCT cohort_id) FROM cohort_entity WHERE entity_id = e.id),
+		       COALESCE(e.edited_by, ''), e.edited_at
+		FROM entity e WHERE e.merged_into_id IS NULL ORDER BY lower(e.name), e.id OFFSET $1 LIMIT $2`, offset, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.EntityView
+		if err := rows.Scan(&v.ID, &v.Kind, &v.Name, &v.Description, &v.StartYear, &v.EndYear, &v.Significance,
+			&v.Cohorts, &v.EditedBy, &v.EditedAt); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryLocations lists the location rows that were not merged away, with the
+// point and the number of cohorts that use each (the Edit tab).
+func (s *Store) queryLocations(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var total int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM location WHERE merged_into_id IS NULL`).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT l.id, l.kind::text, l.name, COALESCE(ST_X(ST_PointOnSurface(l.geom)), 0), COALESCE(ST_Y(ST_PointOnSurface(l.geom)), 0),
+		       l.geom IS NOT NULL, l.precision, l.significance,
+		       (SELECT count(DISTINCT cohort_id) FROM cohort_location WHERE location_id = l.id),
+		       COALESCE(l.edited_by, ''), l.edited_at
+		FROM location l WHERE l.merged_into_id IS NULL ORDER BY lower(l.name), l.id OFFSET $1 LIMIT $2`, offset, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.LocationView
+		if err := rows.Scan(&v.ID, &v.Kind, &v.Name, &v.Lon, &v.Lat, &v.HasGeo, &v.Precision, &v.Significance,
+			&v.Cohorts, &v.EditedBy, &v.EditedAt); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryConnCats lists the active connection categories.
+func (s *Store) queryConnCats(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var total int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM connection_category WHERE is_active`).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+	rows, err := s.DB.Query(ctx, `SELECT slug, name, colour, is_directed FROM connection_category WHERE is_active
+		ORDER BY sort_order, id OFFSET $1 LIMIT $2`, offset, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.ConnectionCategoryView
+		if err := rows.Scan(&v.Slug, &v.Name, &v.Colour, &v.IsDirected); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(v)

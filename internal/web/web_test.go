@@ -399,7 +399,7 @@ func TestMapZoomEnhancement(t *testing.T) {
 func TestShowMeHiddenOnlyWhenScriptsRun(t *testing.T) {
 	_, h := newTestServer(t)
 	_, css := do(h, "GET", "/static/style.css", nil)
-	if !strings.Contains(css, ".js .actions { display: none; }") {
+	if !strings.Contains(css, ".js .query .actions { display: none; }") {
 		t.Error("Show me must be hidden only under the .js class")
 	}
 	_, body := do(h, "GET", "/map", nil)

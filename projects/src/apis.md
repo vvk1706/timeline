@@ -7,34 +7,37 @@ summary: Every interface of the system on one page: the bus API (topics and payl
 
 | Interface | Between | Status | Document |
 |---|---|---|---|
-| HTTP pages and forms | Browser and web | partly built (Map, Agents) | [routes](apis#web-routes) |
+| HTTP pages and forms | Browser and web | built (Map, Agents, Edit with forms for manual data entry) | [routes](apis#web-routes) |
 | Static assets | Browser and web | built | [web UI](web-ui#assets) |
 | Query string (the query is a URL) | Browser and web | stage 1 built | [below](apis#query-params) |
 | Server-Sent Events | web to Browser | planned | [below](apis#sse) |
 | JSON read API | Tools and web | planned | [below](apis#json-api) |
 | Bus API (Kafka topics) | All containers | built for store and web (commands, queries, events); agents planned | [event-driven design](event-driven-design#topics) |
-| Health | Orchestrator and web | built for web and Kafka UI | [below](apis#health) |
+| Health | Orchestrator and web | built for web, store and Kafka UI | [below](apis#health) |
 | Kafka UI | Browser and Kafka | built | [Kafka UI](kafka-ui) |
-| Companions (database, agents) | Browser and the operated container | planned, read-only | [db-companion](db-companion), [agents-companion](agents-companion) |
+| Companions (database, agents) | Browser and the operated container | database: built (pgAdmin, read-only); agents: planned | [db-companion](db-companion), [agents-companion](agents-companion) |
 | Command center | Browser and the control bus | planned | [command-center](command-center) |
 
 ## HTTP routes of the web container {#web-routes}
 
 ### Built {#routes-built}
 
-These routes exist in `internal/web/web.go`, run on the mock and are covered by tests. Only GET and POST are used. Pages send `Cache-Control: no-store`.
+These routes exist in `internal/web/web.go`, run on the store over Kafka (or on the mock without `KAFKA_BROKERS`) and are covered by tests. Only GET and POST are used. Pages send `Cache-Control: no-store`.
 
 | Method and path | Purpose | Parameters |
 |---|---|---|
 | `GET /` | Redirect (303) to `/map`. | none |
 | `GET /map` | Map tab: map, query panel, results, selected card. | The [query string](apis#query-params) and `sel` (cohort id). |
-| `GET /agents` | Agents tab: map with published cohorts (solid) and pending candidates (dashed), dialog with the AI agent, review list. | `from`, `to` narrow the map (years only); `sel` selects a candidate; `notice` shows a message after "Approve all". |
+| `GET /agents` | Agents tab: map with published cohorts (solid) and pending candidates (dashed), dialog with the AI agent (no agent answers yet on the store backend), review list. | `from`, `to` narrow the map (years only); `sel` selects a candidate; `notice` shows a message after "Approve all". |
 | `POST /agents/chat` | Send a message to the agent. 303 to `/agents#chat-end`. | form: `text`. The mock caps it at 500 characters and the body at 8 KB as transport safeguards; the data model has no limit on descriptions (D22). |
 | `POST /agents/review` | Approve or reject. 303 to `/agents#review`. | form: `action` = `approve`, `reject` or `approve_all`; `id` for the first two; `min` (0.5 to 0.9) for `approve_all`. |
+| `GET /edit` | Edit tab: the Map layout (map, query panel, results) with an editor under the map. Markers and result rows link to `/edit?sel=`. | The [query string](apis#query-params), `sel` (cohort id), `do` = `new`, `entity`, `location` or `connection` (which form), `id` (the entity, location or connection to edit), `dq` (name search in the entity and location lists), `notice` (message after a save). |
+| `POST /edit/{kind}/save` | Create (`id` empty or 0) or change a row; `kind` = `cohort`, `entity`, `location` or `connection`. 303 to `/edit` with a notice; a refusal re-renders the form with the typed values and the reason (422). | form fields of each kind (see [Edit tab](web-ui#edit-tab)), `back` = the query string to return to. |
+| `POST /edit/{kind}/delete` | Delete a row. Needs `confirm=yes`; a cohort with connections also needs `with_connections=yes`. 303 on success; 409 with the reason when the store refuses. | form: `id`, `confirm`, `with_connections`, `back`. |
 | `GET /healthz` | Liveness: plain text `ok`. | none |
 | `GET /static/*` | Embedded assets: `style.css`, `app.js`, `map.js`, `gauge.js`. | none |
 
-Errors: a body that cannot be parsed or an unknown action gives 400; a wrong method gives 405.
+Errors: a body that cannot be parsed or an unknown action gives 400; a wrong method gives 405; an unknown `kind` in `/edit/{kind}/...` gives 404. A `POST` whose `Origin` header names another host gives 403 (there is no login, D11, so this is what keeps another site from editing). Edit bodies are limited to 64 KB. Every manual write is stamped with the configured user id ([D27](principles-goals#decisions)).
 
 ### Planned {#routes-planned}
 
@@ -118,14 +121,15 @@ The contract between containers is the topic catalogue and envelope in [event-dr
 | `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | step, message, counters, result rows. |
 | `doc.fetched.v1` | `doc.fetched` | raw_document_id, url, section number, text. |
 | `cohort.candidate.v1` | `cohort.candidates` | extractor JSON: entity name, what, category slug, place name, when, quote. |
-| `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` (built) | `store.commands` | the data to write. Details: `category.edit` has an action (create, update, archive, restore, merge); `entity.upsert` and `location.upsert` match an existing row by id, authority id or name; `cohort.upsert` applies the publish policy when no status is given; `review.decide` targets `cohort`, `connection` or `cohorts_above` with approve or reject; `raw_document.save` checks that the id is the sha256 of the body. |
+| `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` (built) | `store.commands` | the data to write. The four upserts accept `edited_by` (0.5): the command is then a manual edit, the store tags the row with the user id and the time and answers `conflict` instead of merging ([rules](data-model#manual-edit)). Details: `category.edit` has an action (create, update, archive, restore, merge); `entity.upsert` and `location.upsert` match an existing row by id, authority id or name; `cohort.upsert` applies the publish policy when no status is given; `review.decide` targets `cohort`, `connection` or `cohorts_above` with approve or reject; `raw_document.save` checks that the id is the sha256 of the body. |
 | `command.result.v1` (built) | `query.replies` | the store's answer to a command: ok, code (`invalid`, `not_found`, `conflict`, `duplicate`, `internal`), created id, ids or count. |
 | `connection.upsert.v1` (built), `connection.category.edit.v1` (planned) | `store.commands` | a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list. |
+| `entity.delete.v1`, `location.delete.v1`, `cohort.delete.v1`, `connection.delete.v1` (built, 0.5) | `store.commands` | `{id, edited_by, with_connections?}`: remove a row on the request of a person; refused with `conflict` while something points at it ([rules](data-model#manual-edit)). |
 | `setting.set.v1`, `agent.control.v1` (planned) | `store.commands`, `agent.control` | an operator command from the [command-center](command-center#settings). |
-| `query.run.v1` (built, fixed kinds) | `query.requests` | kind `ping`, `categories`, `cohorts`, `candidates`, `cohort` or `connections`, typed params, offset and limit. The AST form is planned. |
+| `query.run.v1` (built, fixed kinds) | `query.requests` | kind `ping`, `categories`, `cohorts`, `candidates`, `cohort` or `connections`, typed params, offset and limit. Added in 0.5: `cohorts_all` (every status, also without a place), `entities` and `locations` (every row with the number of cohorts that use it), `connection_categories`, and `usage` (params `{target, id}`: what still points at a row). `cohort` (one id) also returns every entity and location link with its role; `connections` includes both titles and every status unless `published_only`. The AST form is planned. |
 | `query.reply.v1` (built) | `query.replies` | kind, ok, offset, next (0 on the last page), total, items. Coverage and facets are planned. |
 | `lookup.run.v1` / `lookup.reply.v1` | `lookup.*` | dictionary or authority lookup. |
-| `cohort.published.v1`, `dictionary.changed.v1` (built) | events | the changed row id and the kind of change; sent from the outbox. |
+| `cohort.published.v1`, `dictionary.changed.v1` (built) | events | the changed row id and the kind of change (`created`, `updated`, `reviewed`, `deleted`) and, for a manual edit, `edited_by`; sent from the outbox. |
 | `connection.changed.v1` (built) | `cohort.published` | a connection was created, reviewed or changed; a variant of `cohort.published`. |
 | `agent.heartbeat.v1` | `agent.heartbeat` | agent id, type, current job, stats. |
 
@@ -152,8 +156,11 @@ The LLM produces names, never ids. Ids are added by the [Resolver](agents#resolv
 |---|---|---|
 | web | `GET /healthz` returns `ok`. The binary also answers `web -healthcheck` (exit code 0 or 1) because the image has no shell or curl. | Built. |
 | kafka-companion | `GET /actuator/health` | Built. |
-| kafka | `kafka-broker-api-versions.sh --bootstrap-server localhost:9092` | Used as the Docker healthcheck and Kubernetes probes. |
-| store, agents | `/healthz` on an internal port, `/metrics` in Prometheus text format | Planned. |
+| kafka | Docker: `nc -z 127.0.0.1:9092`; Kubernetes: `kafka-broker-api-versions.sh --bootstrap-server localhost:9092` | Built. |
+| store | `/healthz` on `HEALTH_ADDR` (default `:8081`, internal): 200 when the database and Kafka answer, else 503. The binary also answers `store -healthcheck`. | Built. |
+| db | `pg_isready -U chronomap -d chronomap` | Built. |
+| db-companion | `GET /misc/ping` (pgAdmin) | Built. |
+| agents, `/metrics` of store and agents | `/healthz` on an internal port, `/metrics` in Prometheus text format | Planned. |
 | web (planned) | `/healthz` also reports Kafka reachability and the age of the last query reply; `/metrics` | Planned. |
 
 ## Security headers {#headers}
