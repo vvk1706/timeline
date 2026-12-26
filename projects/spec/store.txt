@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: STORE
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The only container with a database connection. It consumes commands, keeps the
@@ -61,13 +61,14 @@ CONTENTS
   3  Responsibilities
   4  Command handlers
       4.1  Manual edits
-  5  Projections
-  6  Query executor
-  7  Outbox relay
-  8  Bus use
-  9  Process and image
-  10  Testing
-  11  Roadmap
+  5  Conversations and agent log
+  6  Projections
+  7  Query executor
+  8  Outbox relay
+  9  Bus use
+  10  Process and image
+  11  Testing
+  12  Roadmap
 
 
 -------------------------------------------------------------------------------
@@ -102,40 +103,47 @@ P2 / G12. The boundary of the store is its set of topics and nothing else:
   - Out: replies, and change events through the outbox.
   - Never: a direct call from another container, or a SQL statement written by
     another container. A query travels as an AST and is compiled to
-    parameterised SQL inside the store (query executor [section 6]).
+    parameterised SQL inside the store (query executor [section 7]).
 
 
 -------------------------------------------------------------------------------
 3. RESPONSIBILITIES
 -------------------------------------------------------------------------------
 
-  +-----------------------+---------------------------------------------------+
-  | Part                  | What it does                                      |
-  +=======================+===================================================+
-  | Command handlers      | Consume store.commands and write dictionaries,    |
-  |                       | cohorts, raw documents, review decisions and      |
-  |                       | category edits. Each command is validated,        |
-  |                       | deduplicated and applied in one transaction.      |
-  +-----------------------+---------------------------------------------------+
-  | Projections           | Consume jobs.manual, jobs.scheduled, job.events   |
-  |                       | and agent.heartbeat and keep job, job_event,      |
-  |                       | job_result, agent_status up to date (data model   |
-  |                       | [data-model.txt, section 10]).                    |
-  +-----------------------+---------------------------------------------------+
-  | Query executor        | Consume query.requests, compile the AST to SQL,   |
-  |                       | run it, publish a paged reply on query.replies.   |
-  +-----------------------+---------------------------------------------------+
-  | Lookup service        | Answer lookup.requests from the Resolver on       |
-  |                       | lookup.replies.                                   |
-  +-----------------------+---------------------------------------------------+
-  | Outbox relay          | Publish rows of the outbox table as               |
-  |                       | cohort.published and dictionary.changed, then     |
-  |                       | mark them sent.                                   |
-  +-----------------------+---------------------------------------------------+
-  | Migrations and topics | The same image later runs the one-shot commands   |
-  |                       | store migrate and store topics (migrate           |
-  |                       | [migrate.txt], topics [topics.txt]).              |
-  +-----------------------+---------------------------------------------------+
+  +---------------------------+-----------------------------------------------+
+  | Part                      | What it does                                  |
+  +===========================+===============================================+
+  | Command handlers          | Consume store.commands and write              |
+  |                           | dictionaries, cohorts, raw documents, review  |
+  |                           | decisions and category edits. Each command is |
+  |                           | validated, deduplicated and applied in one    |
+  |                           | transaction.                                  |
+  +---------------------------+-----------------------------------------------+
+  | Projections               | Consume jobs.manual, jobs.scheduled,          |
+  |                           | job.events and agent.heartbeat and keep job,  |
+  |                           | job_event, job_result, agent_status up to     |
+  |                           | date (data model [data-model.txt, section     |
+  |                           | 10]).                                         |
+  +---------------------------+-----------------------------------------------+
+  | Query executor            | Consume query.requests, compile the AST to    |
+  |                           | SQL, run it, publish a paged reply on         |
+  |                           | query.replies.                                |
+  +---------------------------+-----------------------------------------------+
+  | Lookup service            | Answer lookup.requests from the Resolver on   |
+  |                           | lookup.replies.                               |
+  +---------------------------+-----------------------------------------------+
+  | Conversation writer (0.6) | Consume chat.messages and agent.log and write |
+  |                           | conversation, conversation_message and        |
+  |                           | agent_log (below [section 5]).                |
+  +---------------------------+-----------------------------------------------+
+  | Outbox relay              | Publish rows of the outbox table as           |
+  |                           | cohort.published and dictionary.changed, then |
+  |                           | mark them sent.                               |
+  +---------------------------+-----------------------------------------------+
+  | Migrations and topics     | The same image later runs the one-shot        |
+  |                           | commands store migrate and store topics       |
+  |                           | (migrate [migrate.txt], topics [topics.txt]). |
+  +---------------------------+-----------------------------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -162,7 +170,7 @@ see event-driven design [event-driven-design.txt, section 3]):
   | cohort.upsert (built)               | Create or merge a cohort with its   |
   |                                     | sources; applies the publish policy |
   |                                     | of the sender's status (agents      |
-  |                                     | [agents.txt, section 4]). Emits     |
+  |                                     | [agents.txt, section 6]). Emits     |
   |                                     | cohort.published.                   |
   +-------------------------------------+-------------------------------------+
   | review.decide (built)               | Approve or reject a cohort or a     |
@@ -249,7 +257,35 @@ definitions: internal/bus/messages.go and APIs [apis.txt, section 7].
 
 
 -------------------------------------------------------------------------------
-5. PROJECTIONS
+5. CONVERSATIONS AND AGENT LOG
+-------------------------------------------------------------------------------
+
+Since 0.6 the store persists the dialog and the agents' log (D28). It is the
+only writer; web and the agents never touch these tables.
+
+  - HandleChat (internal/store/conversation.go) consumes chat.message.v1. It
+    checks the message (conversation_id at most 100 characters, sender_kind
+    user or agent, a sender, a kind of message, handoff, llm_call or error,
+    non-empty content; there is no length limit on the content, D22), creates
+    the conversation row on the first message (started_by is the first user),
+    and inserts the message with ON CONFLICT (message_id) DO NOTHING, so a
+    redelivered message adds no row. A message that is wrong on its merits is
+    logged and dropped, because a retry cannot fix it; only a database failure
+    returns an error and sends the message through the retry topics.
+  - HandleAgentLog does the same for agent.log.v1 into agent_log (level one of
+    debug, info, warn, error; an agent, an event and a message are required).
+  - Query conversation (params {id, limit}) returns the last limit messages
+    (default 200, at most 1000) of a conversation, oldest first, with the
+    model, tokens and latency of model calls. Unknown conversations return an
+    empty list.
+  - The store does not decide who may read a conversation: any holder of the id
+    can (the id is a random uuid in the browser's cookie; D11 has no login).
+    The tables hold what people typed, so a backup and the read-only role
+    companion_ro see it too.
+
+
+-------------------------------------------------------------------------------
+6. PROJECTIONS
 -------------------------------------------------------------------------------
 
 The job queue is Kafka, not the database. The store builds read-only tables
@@ -259,7 +295,7 @@ idempotent. Details of the tables: data model [data-model.txt, section 10].
 
 
 -------------------------------------------------------------------------------
-6. QUERY EXECUTOR
+7. QUERY EXECUTOR
 -------------------------------------------------------------------------------
 
   - Input: the query AST sent by web (never SQL), plus paging. Output: a reply
@@ -274,12 +310,12 @@ idempotent. Details of the tables: data model [data-model.txt, section 10].
     filter and a guard on result size apply (quality [quality-roadmap.txt,
     section 1.1], APIs [apis.txt, section 3]).
   - Reads use a read-only role where possible; the database keeps the indexes
-    of data model [data-model.txt, section 12].
+    of data model [data-model.txt, section 13].
   - Replies live on short-retention topics (1 day).
 
 
 -------------------------------------------------------------------------------
-7. OUTBOX RELAY
+8. OUTBOX RELAY
 -------------------------------------------------------------------------------
 
 The change and its outbox row commit together. A relay polls outbox where
@@ -290,7 +326,7 @@ PROCESSED_RETENTION (168 h).
 
 
 -------------------------------------------------------------------------------
-8. BUS USE
+9. BUS USE
 -------------------------------------------------------------------------------
 
   +----------+----------------------------------------------------------------+
@@ -299,17 +335,19 @@ PROCESSED_RETENTION (168 h).
   |          | connection.changed.v1), dictionary.changed, settings.changed   |
   |          | (planned) (outbox)                                             |
   +==========+================================================================+
-  | Consumes | store.commands, query.requests (built); lookup.requests,       |
-  |          | job.events, agent.heartbeat, jobs.manual, jobs.scheduled       |
-  |          | (planned)                                                      |
+  | Consumes | store.commands, query.requests, chat.messages, agent.log       |
+  |          | (built; the last two since 0.6); lookup.requests, job.events,  |
+  |          | agent.heartbeat, jobs.manual, jobs.scheduled (planned)         |
   +----------+----------------------------------------------------------------+
 
 Failed commands go through store.commands.retry.1m|10m|1h and finally
-store.commands.dlq (failure handling [event-driven-design.txt, section 2.4]).
+store.commands.dlq; the same holds for chat.messages and agent.log, which the
+store reads in the groups store-chat and store-agent-log (failure handling
+[event-driven-design.txt, section 2.4]).
 
 
 -------------------------------------------------------------------------------
-9. PROCESS AND IMAGE
+10. PROCESS AND IMAGE
 -------------------------------------------------------------------------------
 
   - Binary cmd/store runs the service. The subcommands migrate and topics are
@@ -330,7 +368,7 @@ store.commands.dlq (failure handling [event-driven-design.txt, section 2.4]).
 
 
 -------------------------------------------------------------------------------
-10. TESTING
+11. TESTING
 -------------------------------------------------------------------------------
 
 Built: unit tests of validation and publish policy
@@ -343,7 +381,7 @@ letter, ordering per key (strategy [quality-roadmap.txt, section 2.1]).
 
 
 -------------------------------------------------------------------------------
-11. ROADMAP
+12. ROADMAP
 -------------------------------------------------------------------------------
 
   1. M0: skeleton, command consumer, processed_message, outbox relay, hello

@@ -35,7 +35,7 @@ footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px soli
 <main>
 <h1 id="database">Database</h1>
 <p>PostgreSQL 16 with PostGIS 3.4 (<code>postgis/postgis:16-3.4</code>), database <code>chronomap</code>. The schema is
-<code>migrations/0001_init.sql</code>. It is owned and written by the <code>store</code> container only (G12); <code>web</code> has no connection.</p>
+<code>migrations/0001_init.sql</code>, <code>migrations/0002_manual_edit.sql</code> (v0.5) and <code>migrations/0003_conversations.sql</code> (v0.6). It is owned and written by the <code>store</code> container only (G12); <code>web</code> has no connection.</p>
 <p>Extensions: <code>postgis</code> (geometry) and <code>pg_trgm</code> (trigram indexes for name search).</p>
 <h2 id="entity-relationship-diagrams">Entity-relationship diagrams</h2>
 <p>The schema is shown in three parts so each stays readable. Join tables (<code>cohort_entity</code>, <code>cohort_location</code>, <code>cohort_source</code>,
@@ -293,6 +293,30 @@ Indexes: <code>(year_from, year_to)</code>, <code>category_id</code>, GIN on <co
   Unique <code>(from_cohort_id, to_cohort_id, category_id)</code>; indexes on from, to and category.</li>
 <li><strong><code>connection_source</code></strong> <code>(connection_id, source_id)</code> + <code>quote</code>, <code>extraction_run_id</code>.</li>
 </ul>
+<h3 id="manual-edit-columns-0002_manual_editsql">Manual edit columns (<code>0002_manual_edit.sql</code>)</h3>
+<p>In v0.5, <code>entity</code>, <code>location</code>, <code>cohort</code> and <code>connection</code> each gained two nullable columns:</p>
+<table>
+<thead>
+<tr>
+<th>Column</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>edited_by</code></td>
+<td>text</td>
+<td>User id stamped when a manual command carries <code>edited_by</code>; <code>NULL</code> if never edited by a person</td>
+</tr>
+<tr>
+<td><code>edited_at</code></td>
+<td>timestamptz</td>
+<td>Timestamp of the last manual edit</td>
+</tr>
+</tbody>
+</table>
+<p>Agent writes leave these columns unchanged.</p>
 <h3 id="job-projections-reserved-for-agents">Job projections (reserved for agents)</h3>
 <p>No Go code reads or writes these yet.</p>
 <table>
@@ -340,6 +364,36 @@ Indexes: <code>(year_from, year_to)</code>, <code>category_id</code>, GIN on <co
 </tr>
 </tbody>
 </table>
+<h3 id="conversation-and-agent-log-v06-migration-0003">Conversation and agent log (v0.6, migration 0003)</h3>
+<p>Written by the store only, from the Kafka topics <code>chat.messages</code> and <code>agent.log</code>. Kafka is the log; these tables are
+its queryable copy. <code>message_id</code> is the envelope id and makes every write idempotent. <code>job_id</code> is plain text with no
+foreign key, because the <code>job</code> projection is not filled yet.</p>
+<table>
+<thead>
+<tr>
+<th>Table</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversation</code></td>
+<td><code>id</code> text PK (uuid made by <code>web</code>), <code>started_by</code>, <code>created_at</code>, <code>last_message_at</code></td>
+</tr>
+<tr>
+<td><code>conversation_message</code></td>
+<td><code>id</code> bigserial, <code>message_id</code> uuid unique, <code>conversation_id</code> FK (cascade), <code>at</code>, <code>sender_kind</code> (<code>user</code>/<code>agent</code>), <code>sender</code>, <code>recipient</code>, <code>kind</code> (<code>message</code>/<code>handoff</code>/<code>llm_call</code>/<code>error</code>), <code>content</code> (no length limit), <code>job_id</code>, <code>model</code>, <code>prompt_tokens</code>, <code>completion_tokens</code>, <code>latency_ms</code>, <code>data jsonb</code>. Index on <code>(conversation_id, at, id)</code>; partial index on <code>job_id</code></td>
+</tr>
+<tr>
+<td><code>agent_log</code></td>
+<td><code>id</code> bigserial, <code>message_id</code> uuid unique, <code>at</code>, <code>level</code> (<code>debug</code>/<code>info</code>/<code>warn</code>/<code>error</code>), <code>agent</code>, <code>instance</code>, <code>event</code>, <code>message</code>, <code>conversation_id</code> (no FK), <code>job_id</code>, <code>data jsonb</code>. Indexes on <code>at</code>, <code>(agent, at)</code>, and partial ones on conversation and job</td>
+</tr>
+</tbody>
+</table>
+<figure class="diagram"><svg id="d5m3" width="100%" xmlns="http://www.w3.org/2000/svg" class="erDiagram" style="max-width: 220.546875px;" viewBox="0 0 220.546875 285" role="graphics-document document" aria-roledescription="er"><style>#d5m3{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;fill:#333;}@keyframes edge-animation-frame{from{stroke-dashoffset:0;}}@keyframes dash{to{stroke-dashoffset:0;}}#d5m3 .edge-animation-slow{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 50s linear infinite;stroke-linecap:round;}#d5m3 .edge-animation-fast{stroke-dasharray:9,5!important;stroke-dashoffset:900;animation:dash 20s linear infinite;stroke-linecap:round;}#d5m3 .error-icon{fill:#552222;}#d5m3 .error-text{fill:#552222;stroke:#552222;}#d5m3 .edge-thickness-normal{stroke-width:1px;}#d5m3 .edge-thickness-thick{stroke-width:3.5px;}#d5m3 .edge-pattern-solid{stroke-dasharray:0;}#d5m3 .edge-thickness-invisible{stroke-width:0;fill:none;}#d5m3 .edge-pattern-dashed{stroke-dasharray:3;}#d5m3 .edge-pattern-dotted{stroke-dasharray:2;}#d5m3 .marker{fill:#333333;stroke:#333333;}#d5m3 .marker.cross{stroke:#333333;}#d5m3 svg{font-family:"trebuchet ms",verdana,arial,sans-serif;font-size:16px;}#d5m3 p{margin:0;}#d5m3 .entityBox{fill:#ECECFF;stroke:#9370DB;}#d5m3 .relationshipLabelBox{fill:hsl(80, 100%, 96.2745098039%);opacity:0.7;background-color:hsl(80, 100%, 96.2745098039%);}#d5m3 .relationshipLabelBox rect{opacity:0.5;}#d5m3 .labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m3 .edgeLabel{background-color:rgba(232,232,232, 0.8);}#d5m3 .edgeLabel .label rect{fill:rgba(232,232,232, 0.8);}#d5m3 .edgeLabel .label text{fill:#333;}#d5m3 .edgeLabel .label{fill:#9370DB;font-size:14px;}#d5m3 .label{font-family:"trebuchet ms",verdana,arial,sans-serif;color:#333;}#d5m3 .edge-pattern-dashed{stroke-dasharray:8,8;}#d5m3 .node rect,#d5m3 .node circle,#d5m3 .node ellipse,#d5m3 .node polygon{fill:#ECECFF;stroke:#9370DB;stroke-width:1px;}#d5m3 .relationshipLine{stroke:#333333;stroke-width:1px;fill:none;}#d5m3 .marker{fill:none!important;stroke:#333333!important;stroke-width:1;}#d5m3 [data-look=neo].labelBkg{background-color:rgba(248.6666666666, 255, 235.9999999999, 0.5);}#d5m3 .cluster rect{fill:#ffffde;stroke:#aaaa33;stroke-width:1px;}#d5m3 .cluster text{fill:#333;}#d5m3 .cluster-label text{fill:#333;}#d5m3 .node .neo-node{stroke:#9370DB;}#d5m3 [data-look="neo"].node rect,#d5m3 [data-look="neo"].cluster rect,#d5m3 [data-look="neo"].node polygon{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m3 [data-look="neo"].swimlane.cluster rect{filter:none;}#d5m3 [data-look="neo"].node path{stroke:#9370DB;stroke-width:1px;}#d5m3 [data-look="neo"].node .outer-path{filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m3 [data-look="neo"].node .neo-line path{stroke:#9370DB;filter:none;}#d5m3 [data-look="neo"].node circle{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m3 [data-look="neo"].node circle .state-start{fill:#000000;}#d5m3 [data-look="neo"].icon-shape .icon{fill:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m3 [data-look="neo"].icon-shape .icon-neo path{stroke:#9370DB;filter:drop-shadow(1px 2px 2px rgba(185, 185, 185, 1));}#d5m3 :root{--mermaid-font-family:"trebuchet ms",verdana,arial,sans-serif;}</style><g><defs><marker id="d5m3_er-onlyOneStart" class="marker onlyOne er" refX="0" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M9,0 L9,18 M15,0 L15,18"></path></marker></defs><defs><marker id="d5m3_er-onlyOneEnd" class="marker onlyOne er" refX="18" refY="9" markerWidth="18" markerHeight="18" orient="auto"><path d="M3,0 L3,18 M9,0 L9,18"></path></marker></defs><defs><marker id="d5m3_er-zeroOrOneStart" class="marker zeroOrOne er" refX="0" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="21" cy="9" r="6"></circle><path d="M9,0 L9,18"></path></marker></defs><defs><marker id="d5m3_er-zeroOrOneEnd" class="marker zeroOrOne er" refX="30" refY="9" markerWidth="30" markerHeight="18" orient="auto"><circle fill="white" cx="9" cy="9" r="6"></circle><path d="M21,0 L21,18"></path></marker></defs><defs><marker id="d5m3_er-oneOrMoreStart" class="marker oneOrMore er" refX="18" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M0,18 Q 18,0 36,18 Q 18,36 0,18 M42,9 L42,27"></path></marker></defs><defs><marker id="d5m3_er-oneOrMoreEnd" class="marker oneOrMore er" refX="27" refY="18" markerWidth="45" markerHeight="36" orient="auto"><path d="M3,9 L3,27 M9,18 Q27,0 45,18 Q27,36 9,18"></path></marker></defs><defs><marker id="d5m3_er-zeroOrMoreStart" class="marker zeroOrMore er" refX="18" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="48" cy="18" r="6"></circle><path d="M0,18 Q18,0 36,18 Q18,36 0,18"></path></marker></defs><defs><marker id="d5m3_er-zeroOrMoreEnd" class="marker zeroOrMore er" refX="39" refY="18" markerWidth="57" markerHeight="36" orient="auto"><circle fill="white" cx="9" cy="18" r="6"></circle><path d="M21,18 Q39,0 57,18 Q39,36 21,18"></path></marker></defs><g class="root"><g class="clusters"></g><g class="edgePaths"><path d="M110.273,92L110.273,100.417C110.273,108.833,110.273,125.667,110.273,142.5C110.273,159.333,110.273,176.167,110.273,184.583L110.273,193" id="d5m3-id_entity-conversation-0_entity-conversation_message-1_0" class=" edge-thickness-normal edge-pattern-solid relationshipLine" style="undefined;;;undefined" data-edge="true" data-et="edge" data-id="id_entity-conversation-0_entity-conversation_message-1_0" data-points="W3sieCI6MTEwLjI3MzQzNzUsInkiOjkyfSx7IngiOjExMC4yNzM0Mzc1LCJ5IjoxNDIuNX0seyJ4IjoxMTAuMjczNDM3NSwieSI6MTkzfV0=" data-look="classic" marker-start="url(#d5m3_er-onlyOneStart)" marker-end="url(#d5m3_er-zeroOrMoreEnd)"></path></g><g class="edgeLabels"><g class="edgeLabel" transform="translate(110.2734375, 142.5)"><g class="label" data-id="id_entity-conversation-0_entity-conversation_message-1_0" transform="translate(-49.03125, -10.5)"><foreignObject width="98.0625" height="21"><div xmlns="http://www.w3.org/1999/xhtml" class="labelBkg" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="edgeLabel "><p>conversation_id</p></span></div></foreignObject></g></g></g><g class="nodes"><g class="node default " id="d5m3-entity-conversation-0" data-look="classic" transform="translate(110.2734375, 50)"><rect class="basic label-container" style="" x="-65.359375" y="-42" width="130.71875" height="84"></rect><g class="label" style="" transform="translate(-45.359375, -12)"><rect></rect><foreignObject width="90.71875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>conversation</p></span></div></foreignObject></g></g><g class="node default " id="d5m3-entity-conversation_message-1" data-look="classic" transform="translate(110.2734375, 235)"><rect class="basic label-container" style="" x="-102.2734375" y="-42" width="204.546875" height="84"></rect><g class="label" style="" transform="translate(-82.2734375, -12)"><rect></rect><foreignObject width="164.546875" height="24"><div xmlns="http://www.w3.org/1999/xhtml" style="display: table-cell; white-space: nowrap; line-height: 1.5; max-width: 200px; text-align: center;"><span class="nodeLabel markdown-node-label"><p>conversation_message</p></span></div></foreignObject></g></g></g></g></g><defs><filter id="d5m3-drop-shadow" height="130%" width="130%"><feDropShadow dx="4" dy="4" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs><defs><filter id="d5m3-drop-shadow-small" height="150%" width="150%"><feDropShadow dx="2" dy="2" stdDeviation="0" flood-opacity="0.06" flood-color="#000000"></feDropShadow></filter></defs></svg></figure>
+<p>The store writes a message in one transaction: insert the <code>conversation</code> row if new, insert the message (<code>ON CONFLICT
+(message_id) DO NOTHING</code>), and move <code>last_message_at</code> forward. <code>store_rw</code> has full DML on the tables; <code>companion_ro</code>
+can read them.</p>
 <h3 id="other">Other</h3>
 <ul>
 <li><strong><code>setting</code></strong> <code>key</code>, <code>value jsonb</code>, <code>updated_at</code>, <code>updated_by</code> - runtime configuration (LLM provider, model, budget); never secrets.</li>
@@ -426,6 +480,14 @@ inserts one row per bucket <strong>and per cohort location</strong>.</p>
 <tr>
 <td><code>10-schema.sql</code></td>
 <td><code>migrations/0001_init.sql</code></td>
+</tr>
+<tr>
+<td><code>11-manual-edit.sql</code></td>
+<td><code>migrations/0002_manual_edit.sql</code> (for an existing database run <code>make db-migrate</code>)</td>
+</tr>
+<tr>
+<td><code>12-conversations.sql</code></td>
+<td><code>migrations/0003_conversations.sql</code> (v0.6; <code>make db-migrate</code> applies it to an existing database)</td>
 </tr>
 <tr>
 <td><code>20-grants.sql</code></td>

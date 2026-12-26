@@ -82,7 +82,7 @@ Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers
 |---|---|
 | Consumes | `agent.heartbeat`, `job.events`, `settings.changed`, the `*.dlq` topics (read), `query.replies` (for lists) |
 
-`agent.control` and `settings.changed` are **planned topics that do not exist yet** ([event-driven design](event-driven-design#topics-planned)). The 34 topics created today do not change until these are built.
+`agent.control` and `settings.changed` are **planned topics that do not exist yet** ([event-driven design](event-driven-design#topics-planned)). The 44 topics created today do not change until these are built.
 
 ## Deployment (proposed) {#deployment}
 

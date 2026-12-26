@@ -6,7 +6,7 @@ summary: The operator's window on the bus: Provectus Kafka UI in a thin image of
 ---
 ## Role {#role}
 
-kafka-companion lets a developer or operator look inside Kafka: the 34 topics, the messages on them, consumer groups and lag, and the dead-letter topics ([failure handling](event-driven-design#topics-failure)). It is not part of the product and no other container depends on it. It consumes any topic for display and produces nothing.
+kafka-companion lets a developer or operator look inside Kafka: the 44 topics, the messages on them, consumer groups and lag, and the dead-letter topics ([failure handling](event-driven-design#topics-failure)). It is not part of the product and no other container depends on it. It consumes any topic for display and produces nothing.
 
 ## Image {#image}
 
@@ -44,7 +44,7 @@ The Kafka UI is the first of three read-only operator tools (D23): [db-companion
 
 ## Typical use {#use}
 
-- Check that the topics job ran: the topic list shows 34 topics.
+- Check that the topics job ran: the topic list shows 44 topics.
 - Watch a job: `job.events` messages, keyed by `job_id`.
 - Find failures: open `<topic>.dlq` and read the error attached to the message.
 - Check lag of the `store` and `agents` consumer groups when those containers exist.

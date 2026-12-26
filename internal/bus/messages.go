@@ -442,3 +442,160 @@ type JobRequested struct {
 	Params json.RawMessage `json:"params,omitempty"`
 	Origin string          `json:"origin"` // manual | scheduled | follow_up
 }
+
+// ---------------------------------------------------------------------------
+// Conversation log and agent log (v0.6). Both travel as envelopes on their own
+// topic and are persisted by the store (tables conversation_message and
+// agent_log). The Kafka topic is the log; the database is its queryable copy.
+// ---------------------------------------------------------------------------
+
+// Sender kinds and message kinds of chat.message.v1.
+const (
+	SenderUser  = "user"
+	SenderAgent = "agent"
+
+	ChatMessageKind = "message" // said to the other side; shown as a bubble
+	ChatHandoff     = "handoff" // one agent passes work to another
+	ChatLLMCall     = "llm_call"
+	ChatError       = "error" // an agent could not do what was asked; shown as a bubble
+
+	LogDebug = "debug"
+	LogInfo  = "info"
+	LogWarn  = "warn"
+	LogError = "error"
+)
+
+// ChatMessage is the payload of chat.message.v1 on chat.messages (key =
+// conversation id). The envelope message_id is the idempotency key of the row.
+// Content has no length limit (D22).
+type ChatMessage struct {
+	ConversationID   string          `json:"conversation_id"`
+	SenderKind       string          `json:"sender_kind"`         // user | agent
+	Sender           string          `json:"sender"`              // person id, or agent name such as "concierge"
+	Recipient        string          `json:"recipient,omitempty"` // addressed party, empty = the other side of the dialog
+	Kind             string          `json:"kind"`                // message | handoff | llm_call | error
+	Content          string          `json:"content"`
+	JobID            string          `json:"job_id,omitempty"`
+	Model            string          `json:"model,omitempty"` // llm_call: the model that answered
+	PromptTokens     int             `json:"prompt_tokens,omitempty"`
+	CompletionTokens int             `json:"completion_tokens,omitempty"`
+	LatencyMS        int             `json:"latency_ms,omitempty"`
+	Data             json.RawMessage `json:"data,omitempty"`
+}
+
+// AgentLog is the payload of agent.log.v1 on agent.log (key = agent name).
+type AgentLog struct {
+	Level          string          `json:"level"` // debug | info | warn | error
+	Agent          string          `json:"agent"` // concierge, researcher, runtime, ...
+	Instance       string          `json:"instance,omitempty"`
+	Event          string          `json:"event"` // short machine name: started, job.failed, llm.error
+	Message        string          `json:"message"`
+	ConversationID string          `json:"conversation_id,omitempty"`
+	JobID          string          `json:"job_id,omitempty"`
+	Data           json.RawMessage `json:"data,omitempty"`
+}
+
+// AgentHeartbeat is the payload of agent.heartbeat.v1.
+type AgentHeartbeat struct {
+	AgentID     string    `json:"agent_id"`
+	Types       []string  `json:"types"`
+	StartedAt   time.Time `json:"started_at"`
+	Model       string    `json:"model,omitempty"`
+	TokensToday int       `json:"tokens_today"`
+}
+
+// ConversationParams are the params of the conversation query: the last Limit
+// messages of conversation ID, oldest first (Limit 0 = 200, at most 1000).
+type ConversationParams struct {
+	ID    string `json:"id"`
+	Limit int    `json:"limit,omitempty"`
+}
+
+// ConversationMessageView is one stored message of a conversation, oldest first.
+type ConversationMessageView struct {
+	MessageID        string    `json:"message_id"`
+	At               time.Time `json:"at"`
+	SenderKind       string    `json:"sender_kind"`
+	Sender           string    `json:"sender"`
+	Recipient        string    `json:"recipient,omitempty"`
+	Kind             string    `json:"kind"`
+	Content          string    `json:"content"`
+	JobID            string    `json:"job_id,omitempty"`
+	Model            string    `json:"model,omitempty"`
+	PromptTokens     int       `json:"prompt_tokens,omitempty"`
+	CompletionTokens int       `json:"completion_tokens,omitempty"`
+	LatencyMS        int       `json:"latency_ms,omitempty"`
+}
+
+// ---------------------------------------------------------------------------
+// Research pipeline messages of the agents container (v0.6).
+// ---------------------------------------------------------------------------
+
+// JobResearchTopic is the JobRequested.Type the researcher agent handles.
+const JobResearchTopic = "research_topic"
+
+// ResearchParams are the Params of a job.requested.v1 of type research_topic.
+type ResearchParams struct {
+	Topic          string `json:"topic"`
+	ConversationID string `json:"conversation_id,omitempty"` // where the agents report back
+	RequestedBy    string `json:"requested_by,omitempty"`
+	MaxItems       int    `json:"max_items,omitempty"` // 0 = the researcher's default
+}
+
+// JobEvent is the payload of job.progress.v1, job.warning.v1 and
+// job.finished.v1 on job.events (key = job id).
+type JobEvent struct {
+	Level   string          `json:"level,omitempty"` // info | warn | error
+	Step    string          `json:"step,omitempty"`  // research | resolve | ...
+	Message string          `json:"message"`
+	Status  string          `json:"status,omitempty"` // job.finished only: done | failed
+	Data    json.RawMessage `json:"data,omitempty"`
+}
+
+// CandidatePlace is the "where" of a candidate: a name, and coordinates only
+// when the model knows them.
+type CandidatePlace struct {
+	Name string   `json:"name"`
+	Kind string   `json:"kind,omitempty"` // location_kind
+	Lat  *float64 `json:"lat,omitempty"`
+	Lon  *float64 `json:"lon,omitempty"`
+}
+
+// CandidateEntity is the "who" of a candidate.
+type CandidateEntity struct {
+	Name string `json:"name"`
+	Kind string `json:"kind,omitempty"` // entity_kind
+}
+
+// CandidateCohort is one proposal of the researcher. It carries names, never
+// ids: the resolver turns them into dictionary ids through the store (agents,
+// "The LLM produces names, never ids").
+type CandidateCohort struct {
+	Title       string          `json:"title"`
+	Summary     string          `json:"summary"`
+	Category    string          `json:"category"`
+	Entity      CandidateEntity `json:"entity"`
+	Place       CandidatePlace  `json:"place"`
+	YearFrom    int             `json:"year_from"`
+	YearTo      int             `json:"year_to"`
+	MonthFrom   *int            `json:"month_from,omitempty"`
+	DayFrom     *int            `json:"day_from,omitempty"`
+	MonthTo     *int            `json:"month_to,omitempty"`
+	DayTo       *int            `json:"day_to,omitempty"`
+	Calendar    string          `json:"calendar,omitempty"` // julian | gregorian | "" (silent)
+	Precision   string          `json:"precision,omitempty"`
+	DisplayDate string          `json:"display_date,omitempty"` // as the model wrote it
+	Confidence  float64         `json:"confidence"`
+	SourceTitle string          `json:"source_title,omitempty"` // suggested reading, e.g. a Wikipedia article title
+}
+
+// CohortCandidates is the payload of cohort.candidates.v1 (key = job id): the
+// whole result of one research job, so the resolver reports once.
+type CohortCandidates struct {
+	JobID          string            `json:"job_id"`
+	ConversationID string            `json:"conversation_id,omitempty"`
+	Topic          string            `json:"topic"`
+	Model          string            `json:"model"`
+	RequestedBy    string            `json:"requested_by,omitempty"`
+	Candidates     []CandidateCohort `json:"candidates"`
+}

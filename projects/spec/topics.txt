@@ -1,13 +1,13 @@
 ===============================================================================
  CHRONOMAP - JOB: TOPICS
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The one-shot job that creates all Kafka topics. It reuses the broker image and
 runs kafka/create-topics.sh. Idempotent, so it can run on every start.
 
 Status: built One-shot job on Docker Compose (service topics) and Kubernetes
-(Job topics). Creates the 34 topics.
+(Job topics). Creates the 44 topics.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -77,7 +77,7 @@ exits with code 0. Running it again changes nothing (--if-not-exists).
 The script is kafka/create-topics.sh (details [kafka.txt, section 6]); the
 topic list and their purpose are in event-driven design
 [event-driven-design.txt, section 2]. It prints the topic list at the end,
-which is the check that the job worked: 34 topics.
+which is the check that the job worked: 44 topics.
 
 
 -------------------------------------------------------------------------------
@@ -147,7 +147,7 @@ healthy (start order [building-blocks.txt, section 6]).
 -------------------------------------------------------------------------------
 
 The job moves into the store image as store topics, so there is one image for
-all one-shot database and bus setup (store [store.txt, section 9]). The topic
+all one-shot database and bus setup (store [store.txt, section 10]). The topic
 list then lives in Go next to the message types in internal/bus.
 
 

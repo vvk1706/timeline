@@ -20,8 +20,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 HUB = "specifications"
-VERSION = "0.4 (draft)"
-DATE = "2026-12-02"
+VERSION = "0.6 (draft)"
+DATE = "2026-12-26"
 WIDTH = 79
 
 GROUPS = [("hub", "Hub"), ("general", "General part"), ("container", "Containers")]

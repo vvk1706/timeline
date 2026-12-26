@@ -1,7 +1,7 @@
 title: Chronomap specification (hub)
 group: hub
 order: 0
-status: partial Version 0.5 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27). Not built: agents, agents-companion, command-center, migrate job, the store on Kubernetes.
+status: partial Version 0.6 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.
 summary: Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.
 ---
 ## How to read this set {#how-to-read}
@@ -23,7 +23,7 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 |---|---|---|
 | [Principles, goals and decisions](principles-goals) | Vision, goals, principles P1-P13, scope, decisions D1-D27, glossary. | current |
 | [Data model](data-model) | Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today. | schema built, manual editing built (0.5); agents not |
-| [Event-driven design](event-driven-design) | Why Kafka only, the 34 topics, the envelope, patterns, reliability, rules. | topics and bus code built; carries web and store traffic |
+| [Event-driven design](event-driven-design) | Why Kafka only, the 44 topics, the envelope, patterns, reliability, rules. | topics and bus code built; carries web and store traffic |
 | [APIs](apis) | HTTP routes, query string, SSE, JSON API, bus API, headers. | routes and store messages built |
 | [Building blocks](building-blocks) | Containers, diagram, networks, ports, images, hardening, Compose, Kubernetes, build order. | current |
 | [Quality, roadmap and risks](quality-roadmap) | Non-functional targets, tests, milestones, risks, open questions. | current |
@@ -35,7 +35,7 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | [web](web) | Presentation server, backend seam (store over Kafka or mock), security, process. | **built** |
 | [Web UI](web-ui) | Pages (Map, Agents, Edit), map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
 | [command-center](command-center) | Control plane: agents, settings, budgets, jobs, dead letters, audit. | planned (D24) |
-| [agents](agents) | Research pipeline, connection builder, publishing policy, LLM configuration, Agent Console behaviour. | planned |
+| [agents](agents) | Agents (0.6: concierge, researcher, resolver; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour. | **partial** (no fetching, scheduler or connection builder) |
 | [agents-companion](agents-companion) | Read-only view of the agents. | planned (D23) |
 | [store](store) | Command handlers, projections, query executor, outbox. | **partial** (no projections, lookups or AST compiler) |
 | [kafka](kafka) | Broker image, listeners, per-deployment settings, topic script, build. | **built** |
@@ -44,6 +44,20 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | [db-companion](db-companion) | Read-only view of the database. | **built** (pgAdmin 4) |
 | [topics](topics) | One-shot job that creates the topics. | **built** |
 | [migrate](migrate) | One-shot job that creates the schema. | planned (init scripts do it today) |
+
+## Changes in 0.6 {#changes-06}
+
+Version 0.6 builds the **agents container** and the **human to AI dialog**, and records every conversation. Everything below is built and tested; the notes say where it is specified.
+
+- **A new container, `agents`** (`chronomap-agents:0.1`, `cmd/agents`): three agents, **concierge** (talks to the person, answers questions, hands research on), **researcher** (asks the model for dated, placed facts) and **resolver** (turns names into dictionary rows and proposes cohorts) ([agents](agents#roster)). They call the **Gemini API** over HTTPS ([LLM configuration](agents#llm)). The key is a mounted secret file; the container has no database and no inbound port, and joins a new network `internet` (outbound only).
+- **The Agents tab is a real dialog.** The person's message goes to `chat.messages`; the concierge answers, or hands a `research_topic` job to the researcher; the researcher publishes `cohort.candidates`; the resolver stores the proposals as `needs_review` cohorts for the person to approve. The page shows each agent by name, the hand-offs and every model call with its tokens and time, and reloads itself while the agents work (no script, R1). One conversation per browser (cookie, D11: no login) ([web UI](web-ui#agent-console), [routes](apis#web-routes)).
+- **Logging over Kafka, stored in the database.** Two new topics, `chat.messages` (the dialog, hand-offs and model calls) and `agent.log` (operational lines). The store consumes both and keeps them in the new tables `conversation`, `conversation_message` and `agent_log` ([data model](data-model#conversations), [store](store#conversations)). The topic list is now 44 ([event-driven design](event-driven-design#topics)).
+- **Bus:** messages `chat.message.v1`, `agent.log.v1`, `cohort.candidates.v1`, a filled `agent.heartbeat.v1`, the query kind `conversation` ([APIs](apis#bus-api)).
+- **Database:** migration `migrations/0003_conversations.sql` (idempotent). A new database gets it from the init scripts (`12-conversations.sql`); an existing one needs `make db-migrate` once ([db](db#migration-0003)).
+- **Deployment:** the compose service `agents` with `read_only`, `cap_drop: ALL` and a health check by the binary; the Kubernetes Deployment `agents`; `make gemini-key KEY=...` (Compose) and `make gemini-secret KEY=...` (Kubernetes) store the key. Without a key the agents start and tell the person that the LLM is not configured ([building blocks](building-blocks#config)).
+- **Decisions D28 and D29** ([principles](principles-goals#decisions)).
+
+Not part of 0.6: fetching and extracting from web pages (the researcher uses what the model knows, and says so on every source it attaches), the scheduler, the connection builder, agents-companion, and `job.control` (pause and cancel).
 
 ## Changes in 0.5 {#changes-05}
 

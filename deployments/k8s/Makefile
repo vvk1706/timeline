@@ -1,5 +1,5 @@
 # Kubernetes counterpart of deployments/docker/Makefile. Run from this directory:
-#   make image | up | topics | debug | ui | web | down | logs | ps | reset
+#   make image | up | topics | debug | ui | web | down | logs | ps | reset | gemini-secret
 #   make db-image | db-secrets | db | db-ui | db-psql | db-down | db-reset   (database + pgAdmin)
 # Your kubeconfig may contain remote clusters, so the context is explicit.
 # Default is the local OrbStack cluster; override with CONTEXT=<name>.
@@ -12,20 +12,22 @@ KIND_CLUSTER ?= $(patsubst kind-%,%,$(CONTEXT))
 WEB_IMAGE    ?= chronomap-web:0.1
 STORE_IMAGE  ?= chronomap-store:0.1
 CC_IMAGE     ?= chronomap-command-center:0.1
+AGENTS_IMAGE ?= chronomap-agents:0.1
 DB_IMAGE     ?= timeline-db-companion:0.1
 DB_RENDER    = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone db
 
-.PHONY: up topics debug ui web command-center image down logs ps reset render db-image db-secrets db db-ui db-psql db-down db-reset
+.PHONY: up topics debug ui web command-center gemini-secret image down logs ps reset render db-image db-secrets db db-migrate db-ui db-psql db-down db-reset
 
 render:        ## print the manifests that would be applied
 	@$(RENDER)
 
-image:         ## build the web, store, command-center and Kafka images (loaded into the cluster only for kind-* contexts)
+image:         ## build the web, store, agents, command-center and Kafka images (loaded into the cluster only for kind-* contexts)
 	docker build -f ../../cmd/web/Dockerfile -t $(WEB_IMAGE) ../..
 	docker build -f ../../cmd/store/Dockerfile -t $(STORE_IMAGE) ../..
+	docker build -f ../../cmd/agents/Dockerfile -t $(AGENTS_IMAGE) ../..
 	docker build -f ../../cmd/command-center/Dockerfile -t $(CC_IMAGE) ../..
 	$(MAKE) -C ../../kafka build
-	@case "$(CONTEXT)" in kind-*) kind load docker-image $(WEB_IMAGE) $(STORE_IMAGE) $(CC_IMAGE) timeline-kafka:0.1 timeline-kafka-companion:0.1 --name $(KIND_CLUSTER);; *) echo "context $(CONTEXT) shares the local image store, no load needed";; esac
+	@case "$(CONTEXT)" in kind-*) kind load docker-image $(WEB_IMAGE) $(STORE_IMAGE) $(AGENTS_IMAGE) $(CC_IMAGE) timeline-kafka:0.1 timeline-kafka-companion:0.1 --name $(KIND_CLUSTER);; *) echo "context $(CONTEXT) shares the local image store, no load needed";; esac
 
 up:            ## start Kafka, create topics, start Kafka UI, store, web and command-center (run "make db" and "make image" first)
 	-$(KUBECTL) -n $(NS) delete job topics --ignore-not-found
@@ -34,6 +36,7 @@ up:            ## start Kafka, create topics, start Kafka UI, store, web and com
 	$(KUBECTL) -n $(NS) rollout status deployment/kafka-companion --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/store --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/web --timeout=240s
+	$(KUBECTL) -n $(NS) rollout status deployment/agents --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/command-center --timeout=240s
 	$(KUBECTL) -n $(NS) wait --for=condition=complete job/topics --timeout=240s
 	$(KUBECTL) -n $(NS) logs job/topics | tail -n 40
@@ -49,11 +52,17 @@ ui:            ## forward Kafka UI to http://127.0.0.1:8081 (Ctrl-C to stop)
 web:           ## forward web to http://127.0.0.1:8086 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/web 8086:8080
 
+gemini-secret: ## store the Gemini API key for the agents as a Secret: make gemini-secret KEY=...; then restart the pod
+	@test -n "$(KEY)" || { echo "usage: make gemini-secret KEY=<your Gemini API key>"; exit 2; }
+	$(KUBECTL) apply -f namespace.yaml
+	@printf '%s' "$(KEY)" | $(KUBECTL) -n $(NS) create secret generic gemini-secrets --from-file=gemini_api_key=/dev/stdin --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	$(KUBECTL) -n $(NS) rollout restart deployment/agents
+
 command-center: ## forward command-center to http://127.0.0.1:8087 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/command-center 8087:8080
 
 down:          ## remove Kafka, Kafka UI, store, web, command-center and the Job, keep the data (PVC)
-	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion deployment/store deployment/web service/web deployment/command-center service/command-center statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
+	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion deployment/store deployment/agents deployment/web service/web deployment/command-center service/command-center statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
 
 logs:
 	$(KUBECTL) -n $(NS) logs -f statefulset/kafka
@@ -87,6 +96,10 @@ db: db-secrets ## start the database and pgAdmin (run "make db-image" first); ht
 	$(DB_RENDER) | $(KUBECTL) apply -f -
 	$(KUBECTL) -n $(NS) rollout status statefulset/db --timeout=300s
 	$(KUBECTL) -n $(NS) rollout status deployment/db-companion --timeout=300s
+
+db-migrate:    ## apply migrations 0002 and 0003 (conversations) to an EXISTING database (idempotent)
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0002_manual_edit.sql
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0003_conversations.sql
 
 db-ui:         ## forward pgAdmin to http://127.0.0.1:8082 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/db-companion 8082:8080

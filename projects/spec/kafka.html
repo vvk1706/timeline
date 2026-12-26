@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: kafka</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The message broker: one Apache Kafka node in KRaft mode, the durable log of all commands and events. Image, listeners, limits, retention, the differences between Compose and Kubernetes, the topic script and the build Makefile.</p>
 <p><span class="st built">built</span>Single KRaft broker, image timeline-kafka:0.1 (382 MB), on Docker Compose and Kubernetes. Used by web and store; agents are not built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -128,7 +128,7 @@
 <h2 id="data"><span class="n">5</span>Data and reset</h2>
 <p>The log lives in <code>kafkadata</code>. <code>make down</code> keeps it; <code>make reset</code> deletes it (Compose: the volume; Kubernetes: the namespace including the claim). After a reset run the topics job again.</p>
 <h2 id="topics-script"><span class="n">6</span>Topic script</h2>
-<p><code>kafka/create-topics.sh</code> creates the 34 topics, is idempotent (<code>--if-not-exists</code>) and is safe to run on every start. Defaults: 6 partitions, replication factor 1. Special cases: <code>dictionary.changed</code> has <code>cleanup.policy=compact</code>; the four request/reply topics have <code>retention.ms=86400000</code> (1 day); the five pipeline topics each get <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code> and <code>.dlq</code>. <code>KAFKA_BROKERS</code> (default <code>kafka:9092</code>) selects the broker. The catalogue is in <a href="event-driven-design.html#topics">event-driven design</a>; the runner is the <a href="topics.html">topics</a> job. Later the script moves into the store image (<code>store topics</code>).</p>
+<p><code>kafka/create-topics.sh</code> creates the 44 topics, is idempotent (<code>--if-not-exists</code>) and is safe to run on every start. Defaults: 6 partitions, replication factor 1. Special cases: <code>dictionary.changed</code> has <code>cleanup.policy=compact</code>; the four request/reply topics have <code>retention.ms=86400000</code> (1 day); the seven pipeline topics (the five of before 0.6, plus <code>chat.messages</code> and <code>agent.log</code>) each get <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code> and <code>.dlq</code>. <code>KAFKA_BROKERS</code> (default <code>kafka:9092</code>) selects the broker. The catalogue is in <a href="event-driven-design.html#topics">event-driven design</a>; the runner is the <a href="topics.html">topics</a> job. Later the script moves into the store image (<code>store topics</code>).</p>
 <h2 id="build"><span class="n">7</span>Build</h2>
 <p><code>kafka/Makefile</code>, run from <code>kafka/</code>:</p>
 <table><thead><tr><th>Target</th><th>Effect</th></tr></thead><tbody>

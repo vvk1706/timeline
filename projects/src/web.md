@@ -15,12 +15,12 @@ Related documents: the pages, forms and scripts are specified in [web UI](web-ui
 | Capability | State |
 |---|---|
 | Map tab: map, query panel, results, selected card | built |
-| Agents tab: map, dialog with the agent, review (approve, reject, approve all) | built (mock agent) |
+| Agents tab: map, dialog with the agents, review (approve, reject, approve all) | built (0.6: real agents over Kafka; the mock agent without `KAFKA_BROKERS`) |
 | Zoom and pan, live in-place query, hover link, time gauge | built |
 | Static assets embedded in the binary, `/healthz`, health command | built |
 | Security headers, request body limit, HTML escaping | built |
 | Kafka client, query request/reply, reply cache (`internal/remote`): categories, published cohorts, candidates, review decisions | built (Docker Compose); Kubernetes: `web.yaml` has no `KAFKA_BROKERS` and there is no store manifest, so web there runs on the mock |
-| Agents tab dialog: sends `job.requested` on `jobs.manual` and answers that no agent has picked it up | built; no agent consumes the job |
+| Agents tab dialog: sends `chat.message.v1` on `chat.messages`, reads the conversation back with the `conversation` query, reloads itself while the agents work (meta refresh), conversation id in a cookie | built (0.6) |
 | Edit tab: create, edit and delete cohorts, entities, locations and connections, tagged with the user id and the time (G3, D7, D27) | built (0.5) |
 | Manual edit of categories and connection categories | planned (M10) |
 | Query AST, facets and coverage from the store (filters still run in web over the full list) | planned (M2, M3) |
@@ -38,7 +38,7 @@ D16. Handlers depend only on the interface `web.Backend`. Two types implement it
 | `Cohorts()` | All published cohorts. | `query.requests` kind `cohorts`; cached 30 s, cleared by `cohort.published` |
 | `Cohort(id)` | One cohort, for the selected card. | `query.requests` kind `cohort`, or the cached list |
 | `Candidates()` | Candidates with status pending, approved or rejected. | `query.requests` kind `candidates` (job projection planned) |
-| `Chat()`, `Say(text)` | The dialog with the agent. `Say` creates a job and candidates. | `jobs.manual` publish (built); replies from `job.events` (planned: today the dialog says that no agent has picked the request up) |
+| `Chat(conv)`, `Say(conv, by, text)` | The dialog of one conversation. `Say` publishes the person's message (0.6). | `chat.messages` publish (built); `Chat` is the `conversation` query plus the person's own messages that the store has not stored yet (shown for at most 10 minutes). web never creates a job: the concierge does. |
 | `Review(id, approve)`, `ApproveAbove(min)` | Decisions. | `store.commands` `review.decide.v1`, with `reply_to`; the cache is cleared after the answer |
 | `Categories()` | The editable categories. | `query.requests` kind `categories`; cached 60 s |
 
@@ -76,7 +76,7 @@ D11: one local user. web listens inside its container on 8080 and is published o
 
 ## Bus use {#bus}
 
-| Produces | built: `store.commands` (review decisions; manual upserts and the four deletes with `edited_by`), `query.requests`, `jobs.manual`. Planned: `job.control`, category edits |
+| Produces | built: `store.commands` (review decisions; manual upserts and the four deletes with `edited_by`), `query.requests`, `chat.messages` (0.6; replaces the `jobs.manual` that web published before). Planned: `job.control`, category edits |
 |---|---|
 | Consumes | built: `query.replies`, `cohort.published` and `dictionary.changed` (cache invalidation; a manual write also clears the caches at once). Planned: `job.events` (own consumer group, for SSE), `agent.heartbeat` ("no agent online") |
 
@@ -84,7 +84,7 @@ Query and command timeout is 5 s (built). Planned: pages that must render when t
 
 ## Configuration {#config}
 
-See [building blocks](building-blocks#config). Built: `HTTP_ADDR`, `KAFKA_BROKERS`. Compose adds `WEB_PORT` for the published host port.
+See [building blocks](building-blocks#config). Built: `HTTP_ADDR`, `KAFKA_BROKERS`, `EDITOR_ID` (also the person id on chat messages). Compose adds `WEB_PORT` for the published host port.
 
 ## Build and run {#build-run}
 

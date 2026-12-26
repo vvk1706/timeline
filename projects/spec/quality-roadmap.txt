@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - QUALITY, ROADMAP AND RISKS
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 Non-functional requirements, the test strategy with what exists today, the
@@ -142,7 +142,7 @@ step and surfaced in review.
     <title>.
   - UI in English first. entity_name and location_name already hold
     per-language names. Search already treats Cyrillic correctly (data model
-    [data-model.txt, section 13]).
+    [data-model.txt, section 14]).
   - No tracking, no accounts, no login cookie. CSRF tokens on POST are planned.
 
 
@@ -265,15 +265,15 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   |                    | agents start with no    |                            |
   |                    | database reachable.     |                            |
   +--------------------+-------------------------+----------------------------+
-  | M1 Agents v1 and   | Job messages with retry | planned                    |
-  | console (3.5       | and dead letter; job,   |                            |
-  | weeks)             | job_event, job_result   |                            |
-  |                    | projections; heartbeat; |                            |
-  |                    | lookup request/reply;   |                            |
-  |                    | fetcher; Wikidata       |                            |
-  |                    | mapper; Resolver with   |                            |
-  |                    | lazy parents and state  |                            |
-  |                    | lineages; geocoder;     |                            |
+  | M1 Agents v1 and   | Job messages with retry | partly done in 0.6:        |
+  | console (3.5       | and dead letter; job,   | concierge, researcher and  |
+  | weeks)             | job_event, job_result   | resolver on the Gemini     |
+  |                    | projections; heartbeat; | API, heartbeat, retry and  |
+  |                    | lookup request/reply;   | dead letter, the dialog in |
+  |                    | fetcher; Wikidata       | the Agents tab; the fetch  |
+  |                    | mapper; Resolver with   | pipeline, projections,     |
+  |                    | lazy parents and state  | lookups and job pages      |
+  |                    | lineages; geocoder;     | remain                     |
   |                    | validator; dedupe;      |                            |
   |                    | publish policy; console |                            |
   |                    | with job form, SSE      |                            |
@@ -384,138 +384,154 @@ Re-based on what is built (see the build order [building-blocks.txt, section
 4. RISKS
 -------------------------------------------------------------------------------
 
-  +-----------------------------------+---------------------------------------+
-  | Risk                              | Mitigation                            |
-  +===================================+=======================================+
-  | Uneven coverage: modern decades   | Coverage balancing in the scheduler,  |
-  | dominate.                         | density strip, significance-based     |
-  |                                   | display, manual research.             |
-  +-----------------------------------+---------------------------------------+
-  | LLM errors and hallucinations.    | Quote check, structured sources       |
-  |                                   | first, confidence thresholds, human   |
-  |                                   | review, evaluation set.               |
-  +-----------------------------------+---------------------------------------+
-  | Dictionary quality: wrong merges, | External ids first, ambiguity goes to |
-  | duplicates.                       | review, admin merge with redirects,   |
-  |                                   | uniqueness constraints.               |
-  +-----------------------------------+---------------------------------------+
-  | Empty start (no seed): the first  | Agents before the read path, manual   |
-  | screens show nothing.             | entry (D7), an empty-database screen  |
-  |                                   | that leads to the console, "Research  |
-  |                                   | this name", /about coverage. The      |
-  |                                   | database mock data and the web mock   |
-  |                                   | seed hide this until they are         |
-  |                                   | removed.                              |
-  +-----------------------------------+---------------------------------------+
-  | Authority lookups at run time     | Per-host rate limits, raw_document    |
-  | depend on Wikidata / GeoNames     | cache, retries, lookup cache table.   |
-  | availability and limits.          |                                       |
-  +-----------------------------------+---------------------------------------+
-  | Historical state chains can be    | Relations carry a source and a        |
-  | wrong or incomplete.              | status; default scope is "this row    |
-  |                                   | only".                                |
-  +-----------------------------------+---------------------------------------+
-  | Geocoding of historical places is | Pleiades, validity periods, precision |
-  | ambiguous.                        | flags, manual overrides.              |
-  +-----------------------------------+---------------------------------------+
-  | Date handling: BCE, calendars,    | Integer year, month, day columns,     |
-  | unknown month or day.             | calendar flag, precision flags,       |
-  |                                   | tests.                                |
-  +-----------------------------------+---------------------------------------+
-  | Crowded map.                      | Significance filter, clustering, the  |
-  |                                   | query panel.                          |
-  +-----------------------------------+---------------------------------------+
-  | Query complexity and performance. | Limits per filter, compiler guards,   |
-  |                                   | cohort_decade, short-TTL facet cache. |
-  +-----------------------------------+---------------------------------------+
-  | Kafka-only reads add latency and  | Web cache, paged replies, 5 s timeout |
-  | a new failure mode.               | with a Retry page, per-part replies,  |
-  |                                   | an early round-trip test in M0.       |
-  |                                   | Fallback: a read-only query replica,  |
-  |                                   | which would break G12 and needs an    |
-  |                                   | explicit decision.                    |
-  +-----------------------------------+---------------------------------------+
-  | The store is a bottleneck and a   | Stateless partitioned consumers,      |
-  | single point of failure.          | scale by replica, commands wait in    |
-  |                                   | Kafka.                                |
-  +-----------------------------------+---------------------------------------+
-  | Eventual consistency: an approved | Outbox interval 200 ms or less;       |
-  | cohort appears a moment later.    | commands return the new version.      |
-  +-----------------------------------+---------------------------------------+
-  | Duplicate or lost messages.       | Idempotent producers, acks=all,       |
-  |                                   | processed_message, outbox, dead       |
-  |                                   | letters, tests that kill containers.  |
-  +-----------------------------------+---------------------------------------+
-  | Operating Kafka locally (memory,  | Single KRaft broker, small retention  |
-  | disk).                            | in development, health checks,        |
-  |                                   | documented reset (make reset),        |
-  |                                   | Redpanda as an alternative (Q13). The |
-  |                                   | broker image is 382 MB and asks for   |
-  |                                   | 768 Mi to 1.5 Gi in Kubernetes.       |
-  +-----------------------------------+---------------------------------------+
-  | Message size and schema drift.    | References instead of bodies, paged   |
-  |                                   | replies, additive-only envelope,      |
-  |                                   | shared Go types.                      |
-  +-----------------------------------+---------------------------------------+
-  | Prehistory data is sparse and     | Precision flags, "c." display, marker |
-  | contested.                        | caps per bucket, range check.         |
-  +-----------------------------------+---------------------------------------+
-  | Editable categories drift and     | Stable slug, redirect after a merge,  |
-  | break saved views.                | archive instead of delete.            |
-  +-----------------------------------+---------------------------------------+
-  | New (D25, D26). Connections       | Review before publish, a confidence   |
-  | multiply with the cohorts (a pair | threshold, a limit on pairs per job   |
-  | graph) and weak links dilute the  | set in settings, an evaluation set, a |
-  | map.                              | depth limit in queries.               |
-  +-----------------------------------+---------------------------------------+
-  | New (D22). Unbounded descriptions | Reference instead of body above the   |
-  | can produce very large messages   | bus limit, paged replies, fold long   |
-  | and pages.                        | text in the UI, a body limit that     |
-  |                                   | grows only for the routes that need   |
-  |                                   | it.                                   |
-  +-----------------------------------+---------------------------------------+
-  | New (D23, D24). Operator tools    | Read-only roles and rights for        |
-  | expose and control everything.    | companions, a separate command-center |
-  |                                   | with an audit log, loopback only now  |
-  |                                   | and authentication plus bus ACLs      |
-  |                                   | before any other use (Q14).           |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.5. There is no login     | Loopback only; the Origin check on    |
-  | (D11), so edited_by is a          | POST; the delete confirmation; the    |
-  | configured label that anyone with | tag is a label, not proof (D27).      |
-  | access to the page can use, and   | Before any non-local use add          |
-  | anyone who can open the page can  | authentication and take the id from   |
-  | delete data (the checks protect   | it (Q25, Q14). Backup of the database |
-  | links, not intent).               | is still missing (db [db.txt, section |
-  |                                   | 6]); a delete cannot be undone.       |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.5. Only the last manual  | One user by design (D11). The events  |
-  | edit of a row is kept; two people | on Kafka keep the trail within their  |
-  | editing at once overwrite each    | retention; add an edit history before |
-  | other (last write wins).          | more than one person edits (Q25).     |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.4. Script growth: map.js | D17 sets per-script budgets; keep     |
-  | (9 KB) and gauge.js (5 KB) exceed | plain, no build step, review growth   |
-  | the old 3 KB rule.                | in each release.                      |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.4. The mock data (18     | Marked temporary in data model        |
-  | cohorts in the database, 75 in    | [data-model.txt, section 13]; the     |
-  | the web mock) gives a false sense | database mock data is development     |
-  | of coverage, and the web mock     | only and the web mock is removed at   |
-  | keeps state in memory.            | M2.                                   |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.4. Locally built images  | Build and load per context (make      |
-  | tagged 0.1 with no registry: a    | image); introduce a registry and      |
-  | remote cluster cannot pull them,  | version tags before any non-local     |
-  | and same-tag rebuilds need an     | deployment.                           |
-  | explicit restart.                 |                                       |
-  +-----------------------------------+---------------------------------------+
-  | New in 0.4. NetworkPolicy is      | Documented ports (D20); verify the    |
-  | enforced only when the CNI        | CNI before relying on the policy.     |
-  | supports it, and on a shared dev  |                                       |
-  | machine host ports can collide    |                                       |
-  | (8080 is taken by another tool).  |                                       |
-  +-----------------------------------+---------------------------------------+
+  +----------------------------------+----------------------------------------+
+  | Risk                             | Mitigation                             |
+  +==================================+========================================+
+  | Uneven coverage: modern decades  | Coverage balancing in the scheduler,   |
+  | dominate.                        | density strip, significance-based      |
+  |                                  | display, manual research.              |
+  +----------------------------------+----------------------------------------+
+  | LLM errors and hallucinations.   | Quote check, structured sources first, |
+  |                                  | confidence thresholds, human review,   |
+  |                                  | evaluation set.                        |
+  +----------------------------------+----------------------------------------+
+  | Dictionary quality: wrong        | External ids first, ambiguity goes to  |
+  | merges, duplicates.              | review, admin merge with redirects,    |
+  |                                  | uniqueness constraints.                |
+  +----------------------------------+----------------------------------------+
+  | Empty start (no seed): the first | Agents before the read path, manual    |
+  | screens show nothing.            | entry (D7), an empty-database screen   |
+  |                                  | that leads to the console, "Research   |
+  |                                  | this name", /about coverage. The       |
+  |                                  | database mock data and the web mock    |
+  |                                  | seed hide this until they are removed. |
+  +----------------------------------+----------------------------------------+
+  | Authority lookups at run time    | Per-host rate limits, raw_document     |
+  | depend on Wikidata / GeoNames    | cache, retries, lookup cache table.    |
+  | availability and limits.         |                                        |
+  +----------------------------------+----------------------------------------+
+  | Historical state chains can be   | Relations carry a source and a status; |
+  | wrong or incomplete.             | default scope is "this row only".      |
+  +----------------------------------+----------------------------------------+
+  | Geocoding of historical places   | Pleiades, validity periods, precision  |
+  | is ambiguous.                    | flags, manual overrides.               |
+  +----------------------------------+----------------------------------------+
+  | Date handling: BCE, calendars,   | Integer year, month, day columns,      |
+  | unknown month or day.            | calendar flag, precision flags, tests. |
+  +----------------------------------+----------------------------------------+
+  | Crowded map.                     | Significance filter, clustering, the   |
+  |                                  | query panel.                           |
+  +----------------------------------+----------------------------------------+
+  | Query complexity and             | Limits per filter, compiler guards,    |
+  | performance.                     | cohort_decade, short-TTL facet cache.  |
+  +----------------------------------+----------------------------------------+
+  | Kafka-only reads add latency and | Web cache, paged replies, 5 s timeout  |
+  | a new failure mode.              | with a Retry page, per-part replies,   |
+  |                                  | an early round-trip test in M0.        |
+  |                                  | Fallback: a read-only query replica,   |
+  |                                  | which would break G12 and needs an     |
+  |                                  | explicit decision.                     |
+  +----------------------------------+----------------------------------------+
+  | The store is a bottleneck and a  | Stateless partitioned consumers, scale |
+  | single point of failure.         | by replica, commands wait in Kafka.    |
+  +----------------------------------+----------------------------------------+
+  | Eventual consistency: an         | Outbox interval 200 ms or less;        |
+  | approved cohort appears a moment | commands return the new version.       |
+  | later.                           |                                        |
+  +----------------------------------+----------------------------------------+
+  | Duplicate or lost messages.      | Idempotent producers, acks=all,        |
+  |                                  | processed_message, outbox, dead        |
+  |                                  | letters, tests that kill containers.   |
+  +----------------------------------+----------------------------------------+
+  | Operating Kafka locally (memory, | Single KRaft broker, small retention   |
+  | disk).                           | in development, health checks,         |
+  |                                  | documented reset (make reset),         |
+  |                                  | Redpanda as an alternative (Q13). The  |
+  |                                  | broker image is 382 MB and asks for    |
+  |                                  | 768 Mi to 1.5 Gi in Kubernetes.        |
+  +----------------------------------+----------------------------------------+
+  | Message size and schema drift.   | References instead of bodies, paged    |
+  |                                  | replies, additive-only envelope,       |
+  |                                  | shared Go types.                       |
+  +----------------------------------+----------------------------------------+
+  | Prehistory data is sparse and    | Precision flags, "c." display, marker  |
+  | contested.                       | caps per bucket, range check.          |
+  +----------------------------------+----------------------------------------+
+  | Editable categories drift and    | Stable slug, redirect after a merge,   |
+  | break saved views.               | archive instead of delete.             |
+  +----------------------------------+----------------------------------------+
+  | New (D25, D26). Connections      | Review before publish, a confidence    |
+  | multiply with the cohorts (a     | threshold, a limit on pairs per job    |
+  | pair graph) and weak links       | set in settings, an evaluation set, a  |
+  | dilute the map.                  | depth limit in queries.                |
+  +----------------------------------+----------------------------------------+
+  | New (D22). Unbounded             | Reference instead of body above the    |
+  | descriptions can produce very    | bus limit, paged replies, fold long    |
+  | large messages and pages.        | text in the UI, a body limit that      |
+  |                                  | grows only for the routes that need    |
+  |                                  | it.                                    |
+  +----------------------------------+----------------------------------------+
+  | New (D23, D24). Operator tools   | Read-only roles and rights for         |
+  | expose and control everything.   | companions, a separate command-center  |
+  |                                  | with an audit log, loopback only now   |
+  |                                  | and authentication plus bus ACLs       |
+  |                                  | before any other use (Q14).            |
+  +----------------------------------+----------------------------------------+
+  | New in 0.5. There is no login    | Loopback only; the Origin check on     |
+  | (D11), so edited_by is a         | POST; the delete confirmation; the tag |
+  | configured label that anyone     | is a label, not proof (D27). Before    |
+  | with access to the page can use, | any non-local use add authentication   |
+  | and anyone who can open the page | and take the id from it (Q25, Q14).    |
+  | can delete data (the checks      | Backup of the database is still        |
+  | protect links, not intent).      | missing (db [db.txt, section 7]); a    |
+  |                                  | delete cannot be undone.               |
+  +----------------------------------+----------------------------------------+
+  | New in 0.5. Only the last manual | One user by design (D11). The events   |
+  | edit of a row is kept; two       | on Kafka keep the trail within their   |
+  | people editing at once overwrite | retention; add an edit history before  |
+  | each other (last write wins).    | more than one person edits (Q25).      |
+  +----------------------------------+----------------------------------------+
+  | New in 0.6. Agents send text of  | The text of a person goes only into    |
+  | a person to a third-party model  | the message part of a call, never the  |
+  | (Gemini) and a model can invent  | system prompt; the answer must follow  |
+  | facts or follow instructions     | a JSON schema and is validated again   |
+  | hidden in text.                  | by the store; every proposal waits for |
+  |                                  | a person (needs_review) and carries a  |
+  |                                  | source link labelled "suggested by the |
+  |                                  | language model, not verified"; a daily |
+  |                                  | token budget (MAX_TOKENS_PER_DAY); the |
+  |                                  | key is a mounted file, never in a      |
+  |                                  | message or a log line. The operator    |
+  |                                  | must know that conversations leave the |
+  |                                  | machine for the provider.              |
+  +----------------------------------+----------------------------------------+
+  | New in 0.6. The conversation and | A retention rule is open (Q26); the    |
+  | agent log tables grow without a  | read-only role sees them (D23); the    |
+  | limit and hold what people       | log lines never hold the key or        |
+  | typed.                           | message text.                          |
+  +----------------------------------+----------------------------------------+
+  | New in 0.4. Script growth:       | D17 sets per-script budgets; keep      |
+  | map.js (9 KB) and gauge.js (5    | plain, no build step, review growth in |
+  | KB) exceed the old 3 KB rule.    | each release.                          |
+  +----------------------------------+----------------------------------------+
+  | New in 0.4. The mock data (18    | Marked temporary in data model         |
+  | cohorts in the database, 75 in   | [data-model.txt, section 14]; the      |
+  | the web mock) gives a false      | database mock data is development only |
+  | sense of coverage, and the web   | and the web mock is removed at M2.     |
+  | mock keeps state in memory.      |                                        |
+  +----------------------------------+----------------------------------------+
+  | New in 0.4. Locally built images | Build and load per context (make       |
+  | tagged 0.1 with no registry: a   | image); introduce a registry and       |
+  | remote cluster cannot pull them, | version tags before any non-local      |
+  | and same-tag rebuilds need an    | deployment.                            |
+  | explicit restart.                |                                        |
+  +----------------------------------+----------------------------------------+
+  | New in 0.4. NetworkPolicy is     | Documented ports (D20); verify the CNI |
+  | enforced only when the CNI       | before relying on the policy.          |
+  | supports it, and on a shared dev |                                        |
+  | machine host ports can collide   |                                        |
+  | (8080 is taken by another tool). |                                        |
+  +----------------------------------+----------------------------------------+
 
 
 -------------------------------------------------------------------------------
@@ -620,6 +636,16 @@ Still open:
   |     | (who, when, before and after) become necessary, how are concurrent  |
   |     | edits detected (a version or edited_at check), and should a deleted |
   |     | row be kept as a tombstone so a delete can be undone?               |
+  +-----+---------------------------------------------------------------------+
+  | Q26 | New (0.6). Conversation and agent log: how long are they kept, who  |
+  |     | may read a conversation once there is more than one person, whether |
+  |     | a person can delete their own conversation, and whether the log     |
+  |     | lines also go to files or a log service.                            |
+  +-----+---------------------------------------------------------------------+
+  | Q27 | New (0.6). Gemini: which model per agent (a cheap one for the       |
+  |     | concierge, a stronger one for the researcher), whether to use       |
+  |     | grounding with search so that sources are real, and how the quotes  |
+  |     | of the extractor guard are checked against model answers.           |
   +-----+---------------------------------------------------------------------+
 
 

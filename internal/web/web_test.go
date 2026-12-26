@@ -8,9 +8,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"chronomap/data/naturalearth"
 	"chronomap/internal/mock"
+	"chronomap/internal/model"
 )
 
 func newTestServer(t *testing.T) (*mock.Backend, http.Handler) {
@@ -551,5 +553,106 @@ func TestStaticAndHealth(t *testing.T) {
 	}
 	if rec, body := do(h, "GET", "/healthz", nil); rec.Code != 200 || strings.TrimSpace(body) != "ok" {
 		t.Error("healthz")
+	}
+}
+
+// chatBackend wraps the mock and answers the dialog with fixed lines, per conversation.
+type chatBackend struct {
+	*mock.Backend
+	lines map[string][]model.ChatMsg
+	said  []string // conv|by|text
+}
+
+func (c *chatBackend) Chat(conv string) []model.ChatMsg { return c.lines[conv] }
+func (c *chatBackend) Say(conv, by, text string) {
+	c.said = append(c.said, conv+"|"+by+"|"+text)
+}
+
+func TestConversationCookieAndAgentLines(t *testing.T) {
+	be := &chatBackend{Backend: mock.New(), lines: map[string][]model.ChatMsg{}}
+	s, err := New(be, naturalearth.Countries)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.SetEditor("alice")
+	h := s.Handler()
+
+	rec, _ := do(h, "GET", "/agents", nil)
+	var ck *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == convCookie {
+			ck = c
+		}
+	}
+	if ck == nil || !validConv(ck.Value) || !ck.HttpOnly || ck.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("cookie %+v", ck)
+	}
+
+	// A post with the cookie goes into that conversation, tagged with the editor id.
+	req := httptest.NewRequest("POST", "/agents/chat", strings.NewReader(url.Values{"text": {"Silk Road"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(ck)
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, req)
+	if out.Code != 303 || len(be.said) != 1 || be.said[0] != ck.Value+"|alice|Silk Road" {
+		t.Fatalf("%d %v", out.Code, be.said)
+	}
+
+	// A forged cookie is replaced, never passed on.
+	req = httptest.NewRequest("POST", "/agents/chat", strings.NewReader(url.Values{"text": {"x"}}.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.AddCookie(&http.Cookie{Name: convCookie, Value: "../../etc"})
+	h.ServeHTTP(httptest.NewRecorder(), req)
+	if strings.Contains(be.said[1], "etc") {
+		t.Fatalf("%v", be.said)
+	}
+
+	// The page shows agent names, hand-offs, model calls and errors, escaped, and
+	// refreshes itself while the agents work.
+	now := time.Now()
+	be.lines[ck.Value] = []model.ChatMsg{
+		{From: "user", Text: "research <b>x</b>", At: now},
+		{From: "agent", Agent: "concierge", Kind: "handoff", To: "researcher", Text: "Research x", At: now},
+		{From: "agent", Agent: "researcher", Kind: "llm_call", Model: "gemini-test", Tokens: 321, LatencyMS: 900, Text: "researching x", At: now},
+	}
+	req = httptest.NewRequest("GET", "/agents", nil)
+	req.AddCookie(ck)
+	page := httptest.NewRecorder()
+	h.ServeHTTP(page, req)
+	body := page.Body.String()
+	for _, want := range []string{"concierge &rarr; researcher", "gemini-test", "321 tokens", "900 ms", "research &lt;b&gt;x&lt;/b&gt;",
+		`http-equiv="refresh"`, `url=/agents?r=`, "this page updates itself"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+
+	// Once an agent has spoken last, the page stops reloading.
+	be.lines[ck.Value] = append(be.lines[ck.Value], model.ChatMsg{From: "agent", Agent: "resolver", Text: "Proposed 3", At: now})
+	page = httptest.NewRecorder()
+	h.ServeHTTP(page, req)
+	if strings.Contains(page.Body.String(), `http-equiv="refresh"`) {
+		t.Error("an answered conversation must not reload")
+	}
+	if !strings.Contains(page.Body.String(), "resolver") {
+		t.Error("agent name missing")
+	}
+}
+
+func TestWorking(t *testing.T) {
+	now := time.Now()
+	for name, tc := range map[string]struct {
+		chat []model.ChatMsg
+		want bool
+	}{
+		"empty":        {nil, false},
+		"user last":    {[]model.ChatMsg{{From: "user", At: now}}, true},
+		"agent last":   {[]model.ChatMsg{{From: "agent", At: now}}, false},
+		"handoff last": {[]model.ChatMsg{{From: "agent", Kind: "handoff", At: now}}, true},
+		"stale":        {[]model.ChatMsg{{From: "user", At: now.Add(-time.Hour)}}, false},
+	} {
+		if got := working(tc.chat, now); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
 	}
 }

@@ -177,9 +177,9 @@ automatic topic creation disabled.</p>
 <td><code>store.commands</code></td>
 <td>command</td>
 <td>default</td>
-<td>web (agents planned)</td>
+<td>web, agents (resolver)</td>
 <td>store (group <code>store</code>)</td>
-<td>The seven store commands</td>
+<td>The eleven store commands</td>
 </tr>
 <tr>
 <td><code>query.requests</code></td>
@@ -210,15 +210,15 @@ automatic topic creation disabled.</p>
 <td>event</td>
 <td><strong>compacted</strong>, key = dictionary row id</td>
 <td>store (outbox)</td>
-<td>nobody yet</td>
+<td>web (<code>Listener</code>)</td>
 <td><code>dictionary.changed.v1</code></td>
 </tr>
 <tr>
 <td><code>jobs.manual</code></td>
 <td>command</td>
 <td>default</td>
-<td>web</td>
-<td>nobody yet</td>
+<td>agents (concierge)</td>
+<td>agents (researcher)</td>
 <td><code>job.requested.v1</code></td>
 </tr>
 <tr>
@@ -241,7 +241,7 @@ automatic topic creation disabled.</p>
 <td><code>job.events</code></td>
 <td>event</td>
 <td>default</td>
-<td>planned (agents)</td>
+<td>agents (researcher, resolver)</td>
 <td>planned (store projection)</td>
 <td><code>job.progress/warning/finished.v1</code></td>
 </tr>
@@ -249,7 +249,7 @@ automatic topic creation disabled.</p>
 <td><code>agent.heartbeat</code></td>
 <td>event</td>
 <td>default</td>
-<td>planned (agents)</td>
+<td>agents</td>
 <td>planned</td>
 <td><code>agent.heartbeat.v1</code></td>
 </tr>
@@ -265,9 +265,25 @@ automatic topic creation disabled.</p>
 <td><code>cohort.candidates</code></td>
 <td>command</td>
 <td>default</td>
-<td>planned</td>
-<td>planned</td>
-<td>candidate cohorts</td>
+<td>agents (researcher)</td>
+<td>agents (resolver)</td>
+<td><code>cohort.candidates.v1</code></td>
+</tr>
+<tr>
+<td><code>chat.messages</code></td>
+<td>event</td>
+<td>default, key = conversation id</td>
+<td>web, agents</td>
+<td>agents (concierge), store (group <code>store-chat</code>)</td>
+<td><code>chat.message.v1</code> (v0.6)</td>
+</tr>
+<tr>
+<td><code>agent.log</code></td>
+<td>event</td>
+<td>default, key = agent name</td>
+<td>agents</td>
+<td>store (group <code>store-agent-log</code>)</td>
+<td><code>agent.log.v1</code> (v0.6)</td>
 </tr>
 <tr>
 <td><code>lookup.requests</code> / <code>lookup.replies</code></td>
@@ -279,14 +295,16 @@ automatic topic creation disabled.</p>
 </tr>
 </tbody>
 </table>
-<p>Constants exist in Go only for the first ten topics of <code>topics.go</code>; <code>doc.fetched</code>, <code>cohort.candidates</code>,
-<code>lookup.requests</code> and <code>lookup.replies</code> are created by the script but have no Go constant yet.</p>
+<p>Constants exist in Go for every topic of <code>topics.go</code> (including <code>chat.messages</code>, <code>agent.log</code> and
+<code>cohort.candidates</code>); <code>doc.fetched</code>, <code>lookup.requests</code> and <code>lookup.replies</code> are created by the script but have no Go
+constant yet.</p>
 <h3 id="retry-and-dead-letter-topics">Retry and dead-letter topics</h3>
 <p>For each consumed pipeline topic (<code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>store.commands</code>, <code>doc.fetched</code>,
-<code>cohort.candidates</code>) the script creates:</p>
+<code>cohort.candidates</code>, <code>chat.messages</code>, <code>agent.log</code>) the script creates:</p>
 <pre><code class="language-text">&lt;topic&gt;.retry.1m    &lt;topic&gt;.retry.10m    &lt;topic&gt;.retry.1h    &lt;topic&gt;.dlq
 </code></pre>
-<p>Only <code>store.commands</code> is actually consumed with retry handling today. Rules (<code>bus.Consumer</code>):</p>
+<p>Consumed with retry handling today: <code>store.commands</code>, <code>chat.messages</code> and <code>agent.log</code> (store), <code>jobs.manual</code>
+(researcher) and <code>cohort.candidates</code> (resolver). Rules (<code>bus.Consumer</code>):</p>
 <ol>
 <li>A record that cannot be parsed as an envelope (<strong>poison</strong>) goes straight to <code>&lt;topic&gt;.dlq</code>.</li>
 <li>A handler that returns an error moves the record, unchanged, to the next tier; after <code>retry.1h</code> it goes to <code>&lt;topic&gt;.dlq</code>.</li>
@@ -440,6 +458,11 @@ Result: <code>id</code>, plus <code>created</code> on create and <code>count</co
 <td>NameVariant[]</td>
 <td>If present, <strong>replaces</strong> all alias rows; absent leaves them</td>
 </tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Optional (v0.5). Marks a manual edit: stamps <code>edited_by</code>/<code>edited_at</code> and refuses matching creates with <code>conflict</code></td>
+</tr>
 </tbody>
 </table>
 <p>Matching order: <code>id</code>, then <code>wikidata_id</code>, then <code>kind</code> + case-insensitive <code>name</code> (and <code>start_year</code> when both rows
@@ -510,6 +533,11 @@ Result: <code>id</code>, <code>created</code>. Event: <code>dictionary.changed.v
 <td><code>names</code></td>
 <td>NameVariant[]</td>
 <td>Replaces alias rows when present</td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Optional (v0.5). Marks a manual edit: stamps <code>edited_by</code>/<code>edited_at</code> and refuses matching creates with <code>conflict</code></td>
 </tr>
 </tbody>
 </table>
@@ -616,6 +644,11 @@ Result: <code>id</code>, <code>created</code>. Event: <code>dictionary.changed.v
 <td>SourceRef[]</td>
 <td>Matched by <code>url</code>, created if new</td>
 </tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Optional (v0.5). Marks a manual edit: stamps <code>edited_by</code>/<code>edited_at</code>, refuses near-duplicate merges (<code>conflict</code>), publishes new cohorts by default, and leaves agent bookkeeping untouched on update</td>
+</tr>
 </tbody>
 </table>
 <p>Behaviour:</p>
@@ -691,6 +724,11 @@ Result: <code>id</code>, <code>created</code>. Event: <code>dictionary.changed.v
 <td>SourceRef[]</td>
 <td>Stored in <code>connection_source</code></td>
 </tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Optional (v0.5). Marks a manual edit: stamps <code>edited_by</code>/<code>edited_at</code>, refuses duplicate pair/category (<code>conflict</code>), publishes by default (downgraded to <code>needs_review</code> if an end is unpublished), keeps existing status on update when empty</td>
+</tr>
 </tbody>
 </table>
 <p>Rules: a two-way link is stored once with the <strong>lower cohort id as <code>from</code></strong>. The same pair and category exists once
@@ -745,6 +783,37 @@ Result: <code>id</code>, <code>created</code>. Event: <code>connection.changed.v
   Event: <code>connection.changed.v1</code> with <code>change = reviewed</code>.</li>
 </ul>
 <p>Event for each changed cohort: <code>cohort.published.v1</code> with <code>change = reviewed</code>.</p>
+<h3 id="entitydeletev1-locationdeletev1-cohortdeletev1-connectiondeletev1"><code>entity.delete.v1</code>, <code>location.delete.v1</code>, <code>cohort.delete.v1</code>, <code>connection.delete.v1</code></h3>
+<p>Payload <code>RowDelete</code> (v0.5). Removes one row on request of a person.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>id</code></td>
+<td>int64</td>
+<td>Required</td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Required (non-blank); recorded in change events</td>
+</tr>
+<tr>
+<td><code>with_connections</code></td>
+<td>bool</td>
+<td><code>cohort.delete.v1</code> only: deletes connections touching the cohort instead of refusing</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour: refuses with <code>conflict</code> if an entity or location is used by cohorts or other rows (child places, merged rows,
+entity homes), or if a cohort still has connections without <code>with_connections</code>. Emits <code>change: "deleted"</code> on
+<code>dictionary.changed</code> or <code>cohort.published</code>.</p>
 <h3 id="raw_documentsavev1"><code>raw_document.save.v1</code></h3>
 <p>Payload <code>RawDocumentSave</code>. Stores a cleaned document under its SHA-256.</p>
 <table>
@@ -910,6 +979,12 @@ flag, not the code.</p>
 <td>Cohorts with <code>status = published</code></td>
 </tr>
 <tr>
+<td><code>cohorts_all</code></td>
+<td>none</td>
+<td><code>CohortView[]</code></td>
+<td>Cohorts of every status, with or without a place (v0.5)</td>
+</tr>
+<tr>
 <td><code>candidates</code></td>
 <td>none</td>
 <td><code>CohortView[]</code></td>
@@ -919,13 +994,43 @@ flag, not the code.</p>
 <td><code>cohort</code></td>
 <td><code>IDParams {id}</code></td>
 <td><code>CohortView[]</code> (0 or 1)</td>
-<td>One cohort of any status</td>
+<td>One cohort of any status, including <code>entities</code> and <code>locations</code> links with roles</td>
 </tr>
 <tr>
 <td><code>connections</code></td>
 <td><code>ConnectionsParams {cohort_id, published_only}</code></td>
 <td><code>ConnectionView[]</code></td>
-<td>Connections touching the cohort</td>
+<td>Connections touching the cohort (with <code>from_title</code>, <code>to_title</code>)</td>
+</tr>
+<tr>
+<td><code>entities</code></td>
+<td>none</td>
+<td><code>EntityView[]</code></td>
+<td>Unmerged entity rows with cohort usage counts (v0.5)</td>
+</tr>
+<tr>
+<td><code>locations</code></td>
+<td>none</td>
+<td><code>LocationView[]</code></td>
+<td>Unmerged location rows with geometry flag and cohort usage counts (v0.5)</td>
+</tr>
+<tr>
+<td><code>connection_categories</code></td>
+<td>none</td>
+<td><code>ConnectionCategoryView[]</code></td>
+<td>Active connection categories (v0.5)</td>
+</tr>
+<tr>
+<td><code>usage</code></td>
+<td><code>UsageParams {target, id}</code></td>
+<td><code>UsageView[]</code> (1 row)</td>
+<td>Counts of cohorts, connections and children still pointing at a row (v0.5)</td>
+</tr>
+<tr>
+<td><code>conversation</code></td>
+<td><code>ConversationParams {id, limit}</code></td>
+<td><code>ConversationMessageView[]</code></td>
+<td>The last <code>limit</code> messages (default 200, at most 1000) of one conversation, oldest first (v0.6)</td>
 </tr>
 </tbody>
 </table>
@@ -1004,12 +1109,17 @@ envelopes (<code>producer: store</code>, <code>causation_id</code> = the command
 <tr>
 <td><code>status</code></td>
 <td>string</td>
-<td>Status after the change</td>
+<td>Status after the change (<code>deleted</code> for a delete)</td>
 </tr>
 <tr>
 <td><code>change</code></td>
 <td>string</td>
-<td><code>created</code>, <code>updated</code>, <code>reviewed</code></td>
+<td><code>created</code>, <code>updated</code>, <code>reviewed</code>, <code>deleted</code></td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Present on manual edits (v0.5)</td>
 </tr>
 </tbody>
 </table>
@@ -1038,7 +1148,12 @@ envelopes (<code>producer: store</code>, <code>causation_id</code> = the command
 <tr>
 <td><code>change</code></td>
 <td>string</td>
-<td><code>created</code>, <code>updated</code>, <code>reviewed</code></td>
+<td><code>created</code>, <code>updated</code>, <code>reviewed</code>, <code>deleted</code></td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Present on manual edits (v0.5)</td>
 </tr>
 </tbody>
 </table>
@@ -1066,7 +1181,12 @@ envelopes (<code>producer: store</code>, <code>causation_id</code> = the command
 <tr>
 <td><code>change</code></td>
 <td>string</td>
-<td><code>created</code>, <code>updated</code></td>
+<td><code>created</code>, <code>updated</code>, <code>deleted</code></td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td>Present on manual edits (v0.5)</td>
 </tr>
 </tbody>
 </table>
@@ -1080,10 +1200,124 @@ compaction. This is a property of the current key choice (key = row id without t
 <li>A publish failure stops the batch to keep order; the row stays unsent.</li>
 </ul>
 <hr />
-<h2 id="job-and-agent-messages">Job and agent messages</h2>
+<h2 id="conversation-and-agent-messages-v06">Conversation and agent messages (v0.6)</h2>
+<p>The agents container (<code>cmd/agents</code>) is the only producer of these messages besides <code>web</code>. The conversation and the
+agent log are Kafka topics first; the store consumes them and keeps a queryable copy in the database
+(<code>conversation</code>, <code>conversation_message</code>, <code>agent_log</code>; see <a href="database.html">database.md</a>).</p>
+<h3 id="chatmessagev1"><code>chat.message.v1</code></h3>
+<p>Topic <code>chat.messages</code>, key = conversation id. Payload <code>ChatMessage</code>. The envelope <code>message_id</code> is the idempotency
+key of the stored row. Produced by <code>web</code> (the person's text) and by every agent (replies, hand-offs, LLM calls,
+errors). Consumed by the <code>concierge</code> and by the store.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversation_id</code></td>
+<td>string</td>
+<td>UUID; <code>web</code> keeps it in the cookie <code>chronomap_conversation</code></td>
+</tr>
+<tr>
+<td><code>sender_kind</code></td>
+<td>string</td>
+<td><code>user</code>, <code>agent</code></td>
+</tr>
+<tr>
+<td><code>sender</code></td>
+<td>string</td>
+<td>Person id, or agent name (<code>concierge</code>, <code>researcher</code>, <code>resolver</code>)</td>
+</tr>
+<tr>
+<td><code>recipient</code></td>
+<td>string</td>
+<td>Optional addressed party</td>
+</tr>
+<tr>
+<td><code>kind</code></td>
+<td>string</td>
+<td><code>message</code>, <code>handoff</code>, <code>llm_call</code>, <code>error</code></td>
+</tr>
+<tr>
+<td><code>content</code></td>
+<td>string</td>
+<td>Text, no length limit (D22)</td>
+</tr>
+<tr>
+<td><code>job_id</code></td>
+<td>string</td>
+<td>Optional, links the line to a research job</td>
+</tr>
+<tr>
+<td><code>model</code>, <code>prompt_tokens</code>, <code>completion_tokens</code>, <code>latency_ms</code></td>
+<td></td>
+<td><code>llm_call</code> lines only</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>JSON</td>
+<td>Optional extra</td>
+</tr>
+</tbody>
+</table>
+<p><code>message</code> and <code>error</code> are shown as bubbles on the Agents tab; <code>handoff</code> and <code>llm_call</code> are shown as small lines.
+The concierge skips user messages older than 15 minutes (<code>MaxMessageAge</code>) so a restart does not answer old chat.</p>
+<h3 id="agentlogv1"><code>agent.log.v1</code></h3>
+<p>Topic <code>agent.log</code>, key = agent name. Payload <code>AgentLog</code>.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Values</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>level</code></td>
+<td>string</td>
+<td><code>debug</code>, <code>info</code>, <code>warn</code>, <code>error</code></td>
+</tr>
+<tr>
+<td><code>agent</code></td>
+<td>string</td>
+<td><code>concierge</code>, <code>researcher</code>, <code>resolver</code>, <code>runtime</code></td>
+</tr>
+<tr>
+<td><code>instance</code></td>
+<td>string</td>
+<td>Container instance</td>
+</tr>
+<tr>
+<td><code>event</code></td>
+<td>string</td>
+<td>Short machine name, e.g. <code>started</code>, <code>job.failed</code>, <code>llm.error</code></td>
+</tr>
+<tr>
+<td><code>message</code></td>
+<td>string</td>
+<td>Human text; never contains the API key</td>
+</tr>
+<tr>
+<td><code>conversation_id</code>, <code>job_id</code></td>
+<td>string</td>
+<td>Optional correlation</td>
+</tr>
+<tr>
+<td><code>data</code></td>
+<td>JSON</td>
+<td>Optional extra</td>
+</tr>
+</tbody>
+</table>
+<p>If Kafka cannot be reached the log line goes to stderr instead.</p>
 <h3 id="jobrequestedv1"><code>job.requested.v1</code></h3>
-<p>Topic <code>jobs.manual</code>, key = job id, <code>envelope.job_id</code> = <code>message_id</code>. Payload <code>JobRequested</code>. This is the <strong>only job
-message in use</strong>: <code>web</code> publishes it when the user sends a chat message on the Agents tab.</p>
+<p>Topic <code>jobs.manual</code>, key = job id, <code>envelope.job_id</code> = <code>message_id</code>. Payload <code>JobRequested</code>. Produced by the
+concierge when the person asks for research; consumed by the researcher.</p>
 <table>
 <thead>
 <tr>
@@ -1096,12 +1330,12 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 <tr>
 <td><code>type</code></td>
 <td>string</td>
-<td><code>research_topic</code> today</td>
+<td><code>research_topic</code></td>
 </tr>
 <tr>
 <td><code>params</code></td>
 <td>JSON</td>
-<td><code>{"topic": "&lt;text typed by the user&gt;"}</code></td>
+<td><code>ResearchParams</code>: <code>topic</code>, <code>conversation_id</code>, <code>requested_by</code>, <code>max_items</code></td>
 </tr>
 <tr>
 <td><code>origin</code></td>
@@ -1110,9 +1344,18 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 </tr>
 </tbody>
 </table>
-<h3 id="defined-not-yet-produced">Defined, not yet produced</h3>
-<p><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code> (topic <code>job.events</code>) and <code>agent.heartbeat.v1</code> (topic
-<code>agent.heartbeat</code>) have type constants but no payload struct and no producer. They are reserved for the agents.</p>
+<h3 id="cohortcandidatesv1"><code>cohort.candidates.v1</code></h3>
+<p>Topic <code>cohort.candidates</code>, key = job id. Payload <code>CohortCandidates</code>: <code>job_id</code>, <code>conversation_id</code>, <code>topic</code>, <code>model</code>,
+<code>requested_by</code> and a list of <code>CandidateCohort</code>. A candidate carries <strong>names, never ids</strong>: <code>title</code>, <code>summary</code>,
+<code>category</code>, <code>entity {name, kind}</code>, <code>place {name, kind, lat?, lon?}</code>, years, optional month/day, <code>calendar</code>,
+<code>precision</code>, <code>display_date</code>, <code>confidence</code> and <code>source_title</code>. The resolver turns the names into ids through the
+store and sends ordinary store commands (<code>needs_review</code> unless auto-publish).</p>
+<h3 id="jobprogressv1-jobwarningv1-jobfinishedv1"><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code></h3>
+<p>Topic <code>job.events</code>, key = job id. Payload <code>JobEvent</code> (<code>level</code>, <code>step</code>, <code>message</code>, <code>status</code> on finished, <code>data</code>).
+Produced by the researcher and resolver; no consumer yet.</p>
+<h3 id="agentheartbeatv1"><code>agent.heartbeat.v1</code></h3>
+<p>Topic <code>agent.heartbeat</code>, key = instance. Payload <code>AgentHeartbeat</code> (<code>agent_id</code>, <code>types</code>, <code>started_at</code>, <code>model</code>,
+<code>tokens_today</code>). Produced by the runtime; no consumer yet.</p>
 <h2 id="message-index">Message index</h2>
 <table>
 <thead>
@@ -1137,28 +1380,56 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 <td><code>store.commands</code></td>
 <td>to store</td>
 <td><code>EntityUpsert</code></td>
-<td>implemented</td>
+<td>implemented, used by web</td>
 </tr>
 <tr>
 <td><code>location.upsert.v1</code></td>
 <td><code>store.commands</code></td>
 <td>to store</td>
 <td><code>LocationUpsert</code></td>
-<td>implemented</td>
+<td>implemented, used by web</td>
 </tr>
 <tr>
 <td><code>cohort.upsert.v1</code></td>
 <td><code>store.commands</code></td>
 <td>to store</td>
 <td><code>CohortUpsert</code></td>
-<td>implemented</td>
+<td>implemented, used by web</td>
 </tr>
 <tr>
 <td><code>connection.upsert.v1</code></td>
 <td><code>store.commands</code></td>
 <td>to store</td>
 <td><code>ConnectionUpsert</code></td>
-<td>implemented</td>
+<td>implemented, used by web</td>
+</tr>
+<tr>
+<td><code>entity.delete.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>RowDelete</code></td>
+<td>implemented, used by web (v0.5)</td>
+</tr>
+<tr>
+<td><code>location.delete.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>RowDelete</code></td>
+<td>implemented, used by web (v0.5)</td>
+</tr>
+<tr>
+<td><code>cohort.delete.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>RowDelete</code></td>
+<td>implemented, used by web (v0.5)</td>
+</tr>
+<tr>
+<td><code>connection.delete.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>RowDelete</code></td>
+<td>implemented, used by web (v0.5)</td>
 </tr>
 <tr>
 <td><code>review.decide.v1</code></td>
@@ -1214,28 +1485,49 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 <td><code>dictionary.changed</code></td>
 <td>from store</td>
 <td><code>DictionaryChanged</code></td>
-<td>implemented</td>
+<td>implemented, consumed by web</td>
 </tr>
 <tr>
 <td><code>job.requested.v1</code></td>
 <td><code>jobs.manual</code></td>
-<td>from web</td>
+<td>concierge -&gt; researcher</td>
 <td><code>JobRequested</code></td>
-<td>produced, not consumed</td>
+<td>implemented (v0.6)</td>
 </tr>
 <tr>
 <td><code>job.progress.v1</code>, <code>job.warning.v1</code>, <code>job.finished.v1</code></td>
 <td><code>job.events</code></td>
-<td>agents</td>
-<td>-</td>
-<td>type name only</td>
+<td>researcher, resolver</td>
+<td><code>JobEvent</code></td>
+<td>produced, no consumer yet</td>
 </tr>
 <tr>
 <td><code>agent.heartbeat.v1</code></td>
 <td><code>agent.heartbeat</code></td>
 <td>agents</td>
-<td>-</td>
-<td>type name only</td>
+<td><code>AgentHeartbeat</code></td>
+<td>produced, no consumer yet</td>
+</tr>
+<tr>
+<td><code>chat.message.v1</code></td>
+<td><code>chat.messages</code></td>
+<td>web, agents</td>
+<td><code>ChatMessage</code></td>
+<td>implemented (v0.6), stored by the store</td>
+</tr>
+<tr>
+<td><code>agent.log.v1</code></td>
+<td><code>agent.log</code></td>
+<td>agents</td>
+<td><code>AgentLog</code></td>
+<td>implemented (v0.6), stored by the store</td>
+</tr>
+<tr>
+<td><code>cohort.candidates.v1</code></td>
+<td><code>cohort.candidates</code></td>
+<td>researcher -&gt; resolver</td>
+<td><code>CohortCandidates</code></td>
+<td>implemented (v0.6)</td>
 </tr>
 </tbody>
 </table>
@@ -1275,6 +1567,36 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 <td><code>Store.HandleCommand</code></td>
 </tr>
 <tr>
+<td><code>store-chat</code> (+ <code>-retry-1m/10m/1h</code>)</td>
+<td><code>chat.messages</code></td>
+<td>yes</td>
+<td><code>Store.HandleChat</code></td>
+</tr>
+<tr>
+<td><code>store-agent-log</code> (+ <code>-retry-1m/10m/1h</code>)</td>
+<td><code>agent.log</code></td>
+<td>yes</td>
+<td><code>Store.HandleAgentLog</code></td>
+</tr>
+<tr>
+<td><code>agent-concierge</code></td>
+<td><code>chat.messages</code></td>
+<td>no (the store group owns the tiers)</td>
+<td><code>concierge.handle</code></td>
+</tr>
+<tr>
+<td><code>agent-researcher</code> (+ <code>-retry-*</code>)</td>
+<td><code>jobs.manual</code></td>
+<td>yes</td>
+<td><code>researcher.handle</code></td>
+</tr>
+<tr>
+<td><code>agent-resolver</code> (+ <code>-retry-*</code>)</td>
+<td><code>cohort.candidates</code></td>
+<td>yes</td>
+<td><code>resolver.handle</code></td>
+</tr>
+<tr>
 <td><code>store-query</code></td>
 <td><code>query.requests</code></td>
 <td>no</td>
@@ -1290,7 +1612,13 @@ message in use</strong>: <code>web</code> publishes it when the user sends a cha
 <td>(none, from end)</td>
 <td><code>cohort.published</code></td>
 <td>no</td>
-<td><code>web</code>: cache invalidation</td>
+<td><code>web</code>: cohort cache invalidation</td>
+</tr>
+<tr>
+<td>(none, from end)</td>
+<td><code>dictionary.changed</code></td>
+<td>no</td>
+<td><code>web</code>: dictionary and cohort cache invalidation</td>
 </tr>
 </tbody>
 </table>

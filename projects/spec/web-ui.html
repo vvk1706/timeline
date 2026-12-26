@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Web UI (pages, map, query panel, gauge, scripts)</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>What the user sees and how it behaves: layout, the Map tab, the query panel, the time gauge, the map interaction, the Agents tab, the legend and the rules for HTML and JavaScript. Belongs to the web container.</p>
 <p><span class="st built">built</span>Map, Agents and Edit tabs, query panel stage 1, gauge stage 1. Target features are marked "planned".</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -211,11 +211,11 @@
 <li><strong>Not here (planned, M10):</strong> editing the category lists, merging rows, undoing a delete, a history of edits, picking a location by clicking the map (type longitude and latitude).
 </li></ul>
 <h2 id="agent-console"><span class="n">7</span>Agents tab</h2>
-<p>Today this tab is a stand-in for the Agent Console. With the store behind web, the candidates and the review decisions are real (stored in the database, <code>review.decide</code> commands); the dialog only publishes the job and answers that no agent has picked it up. Without <code>KAFKA_BROKERS</code> the mock agent answers. It already has the final structure:</p>
+<p>Today this tab is a stand-in for the Agent Console. With the store behind web, the candidates and the review decisions are real (stored in the database, <code>review.decide</code> commands), and since 0.6 the dialog talks to the real <a href="agents.html#roster">agents</a> (concierge, researcher, resolver) over Kafka. Without <code>KAFKA_BROKERS</code> the mock agent answers. It already has the final structure:</p>
 <ul>
 <li><strong>Map</strong>: published cohorts solid, pending candidates dashed, each candidate marker links to its review card. Below the legend, the Years form (boxes plus the gauge above) narrows the map. The review list is not filtered by years.
 </li>
-<li><strong>Dialog with the AI agent</strong>: a chat (the 500-character cap is a mock safeguard, not a rule of the data model, D22). On the mock the user types a topic and the agent answers with a job number and queues candidates ("Job 1 finished: 5 candidate cohorts"); unknown topics get a "found nothing" answer. On the store backend the message becomes a <code>job.requested</code> on <code>jobs.manual</code> and the reply says that no agent has picked it up yet. The chat history is kept in web memory.
+<li><strong>Dialog with the AI agents</strong> (0.6): a conversation per browser. The text box takes a question or a research request with no length limit (D22). A message goes to the topic <code>chat.messages</code>; the <strong>concierge</strong> answers it, or hands a research job to the researcher. The list shows, in order: your messages (right, blue), each agent's words under its name (concierge, researcher, resolver), <strong>hand-offs</strong> in a dashed grey line ("concierge -&gt; researcher, Research Silk Road"), <strong>model calls</strong> in a dashed grey line ("asked gemini-3.5-flash-lite: researching Silk Road, 1 204 tokens, 3 200 ms") and <strong>errors</strong> in red (for example "no LLM API key is configured"). While the last line is yours, a hand-off or a model call, and is younger than 3 minutes, the page reloads itself every 4 s with <code>&lt;meta http-equiv="refresh"&gt;</code> and says so; it needs no script (R1). The result of a research job appears in the review list on the right as pending candidates. The conversation belongs to the browser through the cookie <code>chronomap_conversation</code> (a random id; HttpOnly, SameSite=Lax); it is stored by the store and survives a restart of web, so the dialog is still there afterwards. A message that could not be sent is shown as an error and not as sent. On the mock backend (no <code>KAFKA_BROKERS</code>) one canned agent answers and the conversation id is ignored.
 </li>
 <li><strong>Review results (N pending)</strong>: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with Approve and Reject; decided ones show their state. "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice. Approved candidates appear on the Map tab.
 </li>

@@ -60,33 +60,37 @@ automatic topic creation disabled.
 
 | Topic | Kind | Config | Producer | Consumer | Carries |
 |---|---|---|---|---|---|
-| `store.commands` | command | default | web (agents planned) | store (group `store`) | The eleven store commands |
+| `store.commands` | command | default | web, agents (resolver) | store (group `store`) | The eleven store commands |
 | `query.requests` | request | retention 1 day | web | store (group `store-query`) | `query.run.v1` |
 | `query.replies` | reply | retention 1 day | store | web (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
 | `cohort.published` | event | default | store (outbox) | web (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
 | `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | web (`Listener`) | `dictionary.changed.v1` |
-| `jobs.manual` | command | default | web | nobody yet | `job.requested.v1` |
+| `jobs.manual` | command | default | agents (concierge) | agents (researcher) | `job.requested.v1` |
 | `jobs.scheduled` | command | default | planned | planned | job requests from a scheduler |
 | `job.control` | command | default | planned | planned | job control (cancel, ...) |
-| `job.events` | event | default | planned (agents) | planned (store projection) | `job.progress/warning/finished.v1` |
-| `agent.heartbeat` | event | default | planned (agents) | planned | `agent.heartbeat.v1` |
+| `job.events` | event | default | agents (researcher, resolver) | planned (store projection) | `job.progress/warning/finished.v1` |
+| `agent.heartbeat` | event | default | agents | planned | `agent.heartbeat.v1` |
 | `doc.fetched` | command | default | planned | planned | fetched documents |
-| `cohort.candidates` | command | default | planned | planned | candidate cohorts |
+| `cohort.candidates` | command | default | agents (researcher) | agents (resolver) | `cohort.candidates.v1` |
+| `chat.messages` | event | default, key = conversation id | web, agents | agents (concierge), store (group `store-chat`) | `chat.message.v1` (v0.6) |
+| `agent.log` | event | default, key = agent name | agents | store (group `store-agent-log`) | `agent.log.v1` (v0.6) |
 | `lookup.requests` / `lookup.replies` | request/reply | retention 1 day | planned | planned | authority lookups (Wikidata, GeoNames, Pleiades) |
 
-Constants exist in Go only for the first ten topics of `topics.go`; `doc.fetched`, `cohort.candidates`,
-`lookup.requests` and `lookup.replies` are created by the script but have no Go constant yet.
+Constants exist in Go for every topic of `topics.go` (including `chat.messages`, `agent.log` and
+`cohort.candidates`); `doc.fetched`, `lookup.requests` and `lookup.replies` are created by the script but have no Go
+constant yet.
 
 ### Retry and dead-letter topics
 
 For each consumed pipeline topic (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`,
-`cohort.candidates`) the script creates:
+`cohort.candidates`, `chat.messages`, `agent.log`) the script creates:
 
 ```text
 <topic>.retry.1m    <topic>.retry.10m    <topic>.retry.1h    <topic>.dlq
 ```
 
-Only `store.commands` is actually consumed with retry handling today. Rules (`bus.Consumer`):
+Consumed with retry handling today: `store.commands`, `chat.messages` and `agent.log` (store), `jobs.manual`
+(researcher) and `cohort.candidates` (resolver). Rules (`bus.Consumer`):
 
 1. A record that cannot be parsed as an envelope (**poison**) goes straight to `<topic>.dlq`.
 2. A handler that returns an error moves the record, unchanged, to the next tier; after `retry.1h` it goes to `<topic>.dlq`.
@@ -355,6 +359,7 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `locations` | none | `LocationView[]` | Unmerged location rows with geometry flag and cohort usage counts (v0.5) |
 | `connection_categories` | none | `ConnectionCategoryView[]` | Active connection categories (v0.5) |
 | `usage` | `UsageParams {target, id}` | `UsageView[]` (1 row) | Counts of cohorts, connections and children still pointing at a row (v0.5) |
+| `conversation` | `ConversationParams {id, limit}` | `ConversationMessageView[]` | The last `limit` messages (default 200, at most 1000) of one conversation, oldest first (v0.6) |
 
 Cohort rows are ordered by id. An unknown kind or missing params gives `ok: false, code: invalid`.
 
@@ -430,23 +435,77 @@ compaction. This is a property of the current key choice (key = row id without t
 
 ---
 
-## Job and agent messages
+## Conversation and agent messages (v0.6)
 
-### `job.requested.v1`
+The agents container (`cmd/agents`) is the only producer of these messages besides `web`. The conversation and the
+agent log are Kafka topics first; the store consumes them and keeps a queryable copy in the database
+(`conversation`, `conversation_message`, `agent_log`; see [database.md](database.md)).
 
-Topic `jobs.manual`, key = job id, `envelope.job_id` = `message_id`. Payload `JobRequested`. This is the **only job
-message in use**: `web` publishes it when the user sends a chat message on the Agents tab.
+### `chat.message.v1`
+
+Topic `chat.messages`, key = conversation id. Payload `ChatMessage`. The envelope `message_id` is the idempotency
+key of the stored row. Produced by `web` (the person's text) and by every agent (replies, hand-offs, LLM calls,
+errors). Consumed by the `concierge` and by the store.
 
 | Field | Type | Values |
 |---|---|---|
-| `type` | string | `research_topic` today |
-| `params` | JSON | `{"topic": "<text typed by the user>"}` |
+| `conversation_id` | string | UUID; `web` keeps it in the cookie `chronomap_conversation` |
+| `sender_kind` | string | `user`, `agent` |
+| `sender` | string | Person id, or agent name (`concierge`, `researcher`, `resolver`) |
+| `recipient` | string | Optional addressed party |
+| `kind` | string | `message`, `handoff`, `llm_call`, `error` |
+| `content` | string | Text, no length limit (D22) |
+| `job_id` | string | Optional, links the line to a research job |
+| `model`, `prompt_tokens`, `completion_tokens`, `latency_ms` | | `llm_call` lines only |
+| `data` | JSON | Optional extra |
+
+`message` and `error` are shown as bubbles on the Agents tab; `handoff` and `llm_call` are shown as small lines.
+The concierge skips user messages older than 15 minutes (`MaxMessageAge`) so a restart does not answer old chat.
+
+### `agent.log.v1`
+
+Topic `agent.log`, key = agent name. Payload `AgentLog`.
+
+| Field | Type | Values |
+|---|---|---|
+| `level` | string | `debug`, `info`, `warn`, `error` |
+| `agent` | string | `concierge`, `researcher`, `resolver`, `runtime` |
+| `instance` | string | Container instance |
+| `event` | string | Short machine name, e.g. `started`, `job.failed`, `llm.error` |
+| `message` | string | Human text; never contains the API key |
+| `conversation_id`, `job_id` | string | Optional correlation |
+| `data` | JSON | Optional extra |
+
+If Kafka cannot be reached the log line goes to stderr instead.
+
+### `job.requested.v1`
+
+Topic `jobs.manual`, key = job id, `envelope.job_id` = `message_id`. Payload `JobRequested`. Produced by the
+concierge when the person asks for research; consumed by the researcher.
+
+| Field | Type | Values |
+|---|---|---|
+| `type` | string | `research_topic` |
+| `params` | JSON | `ResearchParams`: `topic`, `conversation_id`, `requested_by`, `max_items` |
 | `origin` | string | `manual`, `scheduled`, `follow_up` |
 
-### Defined, not yet produced
+### `cohort.candidates.v1`
 
-`job.progress.v1`, `job.warning.v1`, `job.finished.v1` (topic `job.events`) and `agent.heartbeat.v1` (topic
-`agent.heartbeat`) have type constants but no payload struct and no producer. They are reserved for the agents.
+Topic `cohort.candidates`, key = job id. Payload `CohortCandidates`: `job_id`, `conversation_id`, `topic`, `model`,
+`requested_by` and a list of `CandidateCohort`. A candidate carries **names, never ids**: `title`, `summary`,
+`category`, `entity {name, kind}`, `place {name, kind, lat?, lon?}`, years, optional month/day, `calendar`,
+`precision`, `display_date`, `confidence` and `source_title`. The resolver turns the names into ids through the
+store and sends ordinary store commands (`needs_review` unless auto-publish).
+
+### `job.progress.v1`, `job.warning.v1`, `job.finished.v1`
+
+Topic `job.events`, key = job id. Payload `JobEvent` (`level`, `step`, `message`, `status` on finished, `data`).
+Produced by the researcher and resolver; no consumer yet.
+
+### `agent.heartbeat.v1`
+
+Topic `agent.heartbeat`, key = instance. Payload `AgentHeartbeat` (`agent_id`, `types`, `started_at`, `model`,
+`tokens_today`). Produced by the runtime; no consumer yet.
 
 ## Message index
 
@@ -469,9 +528,12 @@ message in use**: `web` publishes it when the user sends a chat message on the A
 | `cohort.published.v1` | `cohort.published` | from store | `CohortPublished` | implemented, consumed by web |
 | `connection.changed.v1` | `cohort.published` | from store | `ConnectionChanged` | implemented |
 | `dictionary.changed.v1` | `dictionary.changed` | from store | `DictionaryChanged` | implemented, consumed by web |
-| `job.requested.v1` | `jobs.manual` | from web | `JobRequested` | produced, not consumed |
-| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | agents | - | type name only |
-| `agent.heartbeat.v1` | `agent.heartbeat` | agents | - | type name only |
+| `job.requested.v1` | `jobs.manual` | concierge -> researcher | `JobRequested` | implemented (v0.6) |
+| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | researcher, resolver | `JobEvent` | produced, no consumer yet |
+| `agent.heartbeat.v1` | `agent.heartbeat` | agents | `AgentHeartbeat` | produced, no consumer yet |
+| `chat.message.v1` | `chat.messages` | web, agents | `ChatMessage` | implemented (v0.6), stored by the store |
+| `agent.log.v1` | `agent.log` | agents | `AgentLog` | implemented (v0.6), stored by the store |
+| `cohort.candidates.v1` | `cohort.candidates` | researcher -> resolver | `CohortCandidates` | implemented (v0.6) |
 
 ## Consumer groups
 
@@ -481,6 +543,11 @@ message in use**: `web` publishes it when the user sends a chat message on the A
 | `store-retry-1m` | `store.commands.retry.1m` | yes | `Store.HandleCommand` |
 | `store-retry-10m` | `store.commands.retry.10m` | yes | `Store.HandleCommand` |
 | `store-retry-1h` | `store.commands.retry.1h` | yes | `Store.HandleCommand` |
+| `store-chat` (+ `-retry-1m/10m/1h`) | `chat.messages` | yes | `Store.HandleChat` |
+| `store-agent-log` (+ `-retry-1m/10m/1h`) | `agent.log` | yes | `Store.HandleAgentLog` |
+| `agent-concierge` | `chat.messages` | no (the store group owns the tiers) | `concierge.handle` |
+| `agent-researcher` (+ `-retry-*`) | `jobs.manual` | yes | `researcher.handle` |
+| `agent-resolver` (+ `-retry-*`) | `cohort.candidates` | yes | `resolver.handle` |
 | `store-query` | `query.requests` | no | `Store.HandleQuery` |
 | (none, from end) | `query.replies` | no | `web`: `Requester.Deliver` |
 | (none, from end) | `cohort.published` | no | `web`: cohort cache invalidation |

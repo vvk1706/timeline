@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: WEB
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The presentation container. Server-rendered HTML pages with an inline SVG Earth
@@ -93,9 +93,9 @@ event-driven design [event-driven-design.txt, section 7].
   | Map tab: map, query panel, results,   | built                             |
   | selected card                         |                                   |
   +---------------------------------------+-----------------------------------+
-  | Agents tab: map, dialog with the      | built (mock agent)                |
-  | agent, review (approve, reject,       |                                   |
-  | approve all)                          |                                   |
+  | Agents tab: map, dialog with the      | built (0.6: real agents over      |
+  | agents, review (approve, reject,      | Kafka; the mock agent without     |
+  | approve all)                          | KAFKA_BROKERS)                    |
   +---------------------------------------+-----------------------------------+
   | Zoom and pan, live in-place query,    | built                             |
   | hover link, time gauge                |                                   |
@@ -112,10 +112,12 @@ event-driven design [event-driven-design.txt, section 7].
   | candidates, review decisions          | store manifest, so web there runs |
   |                                       | on the mock                       |
   +---------------------------------------+-----------------------------------+
-  | Agents tab dialog: sends              | built; no agent consumes the job  |
-  | job.requested on jobs.manual and      |                                   |
-  | answers that no agent has picked it   |                                   |
-  | up                                    |                                   |
+  | Agents tab dialog: sends              | built (0.6)                       |
+  | chat.message.v1 on chat.messages,     |                                   |
+  | reads the conversation back with the  |                                   |
+  | conversation query, reloads itself    |                                   |
+  | while the agents work (meta refresh), |                                   |
+  | conversation id in a cookie           |                                   |
   +---------------------------------------+-----------------------------------+
   | Edit tab: create, edit and delete     | built (0.5)                       |
   | cohorts, entities, locations and      |                                   |
@@ -151,38 +153,42 @@ mock.Backend (internal/mock) and remote.Backend (internal/remote), chosen in
 cmd/web/main.go by KAFKA_BROKERS. No handler changed when the second one
 arrived.
 
-  +--------------------------+--------------------+---------------------------+
-  | Method                   | Meaning            | Future bus counterpart    |
-  +==========================+====================+===========================+
-  | Cohorts()                | All published      | query.requests kind       |
-  |                          | cohorts.           | cohorts; cached 30 s,     |
-  |                          |                    | cleared by                |
-  |                          |                    | cohort.published          |
-  +--------------------------+--------------------+---------------------------+
-  | Cohort(id)               | One cohort, for    | query.requests kind       |
-  |                          | the selected card. | cohort, or the cached     |
-  |                          |                    | list                      |
-  +--------------------------+--------------------+---------------------------+
-  | Candidates()             | Candidates with    | query.requests kind       |
-  |                          | status pending,    | candidates (job           |
-  |                          | approved or        | projection planned)       |
-  |                          | rejected.          |                           |
-  +--------------------------+--------------------+---------------------------+
-  | Chat(), Say(text)        | The dialog with    | jobs.manual publish       |
-  |                          | the agent. Say     | (built); replies from     |
-  |                          | creates a job and  | job.events (planned:      |
-  |                          | candidates.        | today the dialog says     |
-  |                          |                    | that no agent has picked  |
-  |                          |                    | the request up)           |
-  +--------------------------+--------------------+---------------------------+
-  | Review(id, approve),     | Decisions.         | store.commands            |
-  | ApproveAbove(min)        |                    | review.decide.v1, with    |
-  |                          |                    | reply_to; the cache is    |
-  |                          |                    | cleared after the answer  |
-  +--------------------------+--------------------+---------------------------+
-  | Categories()             | The editable       | query.requests kind       |
-  |                          | categories.        | categories; cached 60 s   |
-  +--------------------------+--------------------+---------------------------+
+  +-------------------------+----------------------+--------------------------+
+  | Method                  | Meaning              | Future bus counterpart   |
+  +=========================+======================+==========================+
+  | Cohorts()               | All published        | query.requests kind      |
+  |                         | cohorts.             | cohorts; cached 30 s,    |
+  |                         |                      | cleared by               |
+  |                         |                      | cohort.published         |
+  +-------------------------+----------------------+--------------------------+
+  | Cohort(id)              | One cohort, for the  | query.requests kind      |
+  |                         | selected card.       | cohort, or the cached    |
+  |                         |                      | list                     |
+  +-------------------------+----------------------+--------------------------+
+  | Candidates()            | Candidates with      | query.requests kind      |
+  |                         | status pending,      | candidates (job          |
+  |                         | approved or          | projection planned)      |
+  |                         | rejected.            |                          |
+  +-------------------------+----------------------+--------------------------+
+  | Chat(conv), Say(conv,   | The dialog of one    | chat.messages publish    |
+  | by, text)               | conversation. Say    | (built); Chat is the     |
+  |                         | publishes the        | conversation query plus  |
+  |                         | person's message     | the person's own         |
+  |                         | (0.6).               | messages that the store  |
+  |                         |                      | has not stored yet       |
+  |                         |                      | (shown for at most 10    |
+  |                         |                      | minutes). web never      |
+  |                         |                      | creates a job: the       |
+  |                         |                      | concierge does.          |
+  +-------------------------+----------------------+--------------------------+
+  | Review(id, approve),    | Decisions.           | store.commands           |
+  | ApproveAbove(min)       |                      | review.decide.v1, with   |
+  |                         |                      | reply_to; the cache is   |
+  |                         |                      | cleared after the answer |
+  +-------------------------+----------------------+--------------------------+
+  | Categories()            | The editable         | query.requests kind      |
+  |                         | categories.          | categories; cached 60 s  |
+  +-------------------------+----------------------+--------------------------+
 
 remote.Backend keeps the last good value of each cache, so a stopped store does
 not blank the pages. The remote backend shows only what the database holds
@@ -272,8 +278,9 @@ on 127.0.0.1 only.
 
   +----------+----------------------------------------------------------------+
   | Produces | built: store.commands (review decisions; manual upserts and    |
-  |          | the four deletes with edited_by), query.requests, jobs.manual. |
-  |          | Planned: job.control, category edits                           |
+  |          | the four deletes with edited_by), query.requests,              |
+  |          | chat.messages (0.6; replaces the jobs.manual that web          |
+  |          | published before). Planned: job.control, category edits        |
   +==========+================================================================+
   | Consumes | built: query.replies, cohort.published and dictionary.changed  |
   |          | (cache invalidation; a manual write also clears the caches at  |
@@ -293,7 +300,8 @@ the two events; facet counts are cached for a short TTL (60 s).
 -------------------------------------------------------------------------------
 
 See building blocks [building-blocks.txt, section 8]. Built: HTTP_ADDR,
-KAFKA_BROKERS. Compose adds WEB_PORT for the published host port.
+KAFKA_BROKERS, EDITOR_ID (also the person id on chat messages). Compose adds
+WEB_PORT for the published host port.
 
 
 -------------------------------------------------------------------------------

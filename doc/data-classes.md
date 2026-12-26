@@ -222,6 +222,33 @@ Added in v0.5 for the Edit tab:
 | `DictionaryChanged` | `Dictionary`, `ID`, `Change` | `dictionary.changed.v1` | `dictionary.changed` |
 | `JobRequested` | `Type`, `Params`, `Origin` | `job.requested.v1` | `jobs.manual` |
 
+### Conversation, agent and research payloads (v0.6)
+
+| Struct | Fields | Type | Topic |
+|---|---|---|---|
+| `ChatMessage` | `ConversationID`, `SenderKind`, `Sender`, `Recipient`, `Kind`, `Content`, `JobID`, `Model`, `PromptTokens`, `CompletionTokens`, `LatencyMS`, `Data` | `chat.message.v1` | `chat.messages` |
+| `AgentLog` | `Level`, `Agent`, `Instance`, `Event`, `Message`, `ConversationID`, `JobID`, `Data` | `agent.log.v1` | `agent.log` |
+| `AgentHeartbeat` | `AgentID`, `Types`, `StartedAt`, `Model`, `TokensToday` | `agent.heartbeat.v1` | `agent.heartbeat` |
+| `ResearchParams` | `Topic`, `ConversationID`, `RequestedBy`, `MaxItems` | in `JobRequested.Params` | `jobs.manual` |
+| `JobEvent` | `Level`, `Step`, `Message`, `Status`, `Data` | `job.progress/warning/finished.v1` | `job.events` |
+| `CohortCandidates` | `JobID`, `ConversationID`, `Topic`, `Model`, `RequestedBy`, `Candidates[]` | `cohort.candidates.v1` | `cohort.candidates` |
+| `CandidateCohort` | `Title`, `Summary`, `Category`, `Entity`, `Place`, years, optional month/day, `Calendar`, `Precision`, `DisplayDate`, `Confidence`, `SourceTitle` | element of `Candidates` | |
+| `CandidateEntity`, `CandidatePlace` | `Name`, `Kind` (place: optional `Lat`, `Lon`) | names, never ids | |
+| `ConversationParams` | `ID`, `Limit` | params of query `conversation` | `query.requests` |
+| `ConversationMessageView` | `MessageID`, `At`, `SenderKind`, `Sender`, `Recipient`, `Kind`, `Content`, `JobID`, `Model`, tokens, `LatencyMS` | item of the reply | `query.replies` |
+
+### Agent runtime types: `internal/agents`, `internal/llm`
+
+| Type | Purpose |
+|---|---|
+| `llm.Client` | Interface: one structured call to a model, returns text plus token counts |
+| `llm.Gemini` (`GeminiConfig`) | `Client` for the Gemini REST API (`generateContent`, `x-goog-api-key`, `responseJsonSchema`) |
+| `llm.Budget` | Daily token budget; a call over budget fails before it is sent |
+| `agents.Env` | What every agent shares: publisher, requester to the store, LLM client, token budget, log, instance name |
+| `agents.Agent` | `Name`, `Topic`, `Retry`, `Handle`: one consumer of the roster |
+| `agents.Runtime` | Starts one consumer group per agent (plus retry tiers) and the heartbeat |
+| `agents.Log` | Publishes `agent.log.v1`; falls back to stderr when Kafka is unreachable |
+
 ### Constants (`messages.go`, `topics.go`)
 
 | Group | Values |
@@ -233,7 +260,8 @@ Added in v0.5 for the Edit tab:
 | Directions | `forward`, `both` |
 | Candidate states (UI) | `pending`, `approved`, `rejected` |
 | Result codes | `invalid`, `not_found`, `conflict`, `duplicate`, `internal` |
-| Query kinds | `ping`, `categories`, `cohorts`, `cohorts_all`, `candidates`, `cohort`, `connections`, `entities`, `locations`, `connection_categories`, `usage` |
+| Query kinds | `ping`, `categories`, `cohorts`, `cohorts_all`, `candidates`, `cohort`, `connections`, `entities`, `locations`, `connection_categories`, `usage`, `conversation` |
+| Chat (v0.6) | sender kinds `user`, `agent`; message kinds `message`, `handoff`, `llm_call`, `error`; log levels `debug`, `info`, `warn`, `error` |
 | Retry tiers | `1m`, `10m`, `1h` (delays 1 minute, 10 minutes, 1 hour) |
 
 ---
@@ -283,8 +311,11 @@ and `Locations[]`.
 
 ### `ChatMsg`
 
-`From` (`user` or `agent`), `Text`, `At time.Time`, `Job int` (0 = none). The chat is kept **in memory in `web`**
-and is lost on restart.
+`From` (`user` or `agent`), `Text`, `At time.Time`, `Job int` (0 = none: the mock only). Since v0.6 the chat is
+**no longer kept in `web`**: `remote.Backend.Chat` reads it from the store (`conversation` query) and shows the
+person's own not yet stored messages for up to 10 minutes. Fields filled from the agents container: `Agent`
+(`concierge`, `researcher`, `resolver`), `Kind` (`message`, `handoff`, `llm_call`, `error`), `To` (hand-off target),
+`JobID`, `Model`, `Tokens` and `LatencyMS` (LLM calls).
 
 ### `Query`
 

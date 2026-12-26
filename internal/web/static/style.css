@@ -167,6 +167,10 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .msg { max-width: 92%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
 .msg p { margin: 2px 0 0; }
 .msg.user { align-self: flex-end; background: #e4eefb; border-color: #c4d9f3; }
+.msg.call, .msg.handoff { align-self: stretch; max-width: 100%; background: #f6f6f6; border-style: dashed; padding: 3px 10px; }
+.msg.error { background: #fdecea; border-color: #f0b8b2; }
+.msg .meta { font-size: 12px; color: var(--muted); }
+.compose textarea { flex: 1; font: inherit; resize: vertical; }
 .who { font-size: 12px; color: var(--muted); font-weight: 600; }
 .who time { font-weight: 400; margin-left: 4px; }
 .compose { display: flex; gap: 6px; }

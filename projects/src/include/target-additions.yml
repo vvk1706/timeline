@@ -42,23 +42,18 @@ services:
     secrets: [db_password]
     restart: unless-stopped
 
-  agents:
+  agents:                                  # built in 0.6; the real definition is deployments/docker/docker-compose.yml
     build: { context: ., dockerfile: cmd/agents/Dockerfile }
     environment:
       KAFKA_BROKERS: kafka:9092
-      AGENT_CONCURRENCY: "4"
-      SCHEDULER: "off"                     # data grows only from manual jobs until switched on
-      LLM_PROVIDER: openai-compatible      # D9: configuration, not code
-      LLM_BASE_URL: ${LLM_BASE_URL}
-      LLM_MODEL: ${LLM_MODEL}
-      LLM_API_KEY_FILE: /run/secrets/llm_key
-      MAX_TOKENS_PER_DAY: "2000000"
-      ALLOWED_DOMAINS: "wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org"
-      CONTACT_EMAIL: you@example.org
+      LLM_API_KEY_FILE: /run/secrets/gemini_api_key
+      LLM_MODEL: gemini-3.5-flash-lite     # D9, D29: configuration, not code
+      MAX_TOKENS_PER_DAY: "500000"
+      # planned: AGENT_CONCURRENCY, SCHEDULER, ALLOWED_DOMAINS, CONTACT_EMAIL
     depends_on:
-      store: { condition: service_started }
-    networks: [busnet, internet]           # outbound internet for crawling and the LLM API
-    secrets: [llm_key]
+      kafka: { condition: service_healthy }
+    networks: [busnet, internet]           # outbound internet for the LLM API (and later crawling)
+    secrets: [gemini_api_key]
     restart: unless-stopped
 
 networks:
@@ -72,5 +67,5 @@ volumes:
 
 secrets:
   db_password: { file: ./secrets/db_password }
-  llm_key:     { file: ./secrets/llm_key }
+  gemini_api_key: { file: ./secrets/gemini_api_key }   # operator-provided (make gemini-key)
 

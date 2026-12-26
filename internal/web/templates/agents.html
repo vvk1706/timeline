@@ -19,19 +19,31 @@
 
   <aside class="side agents" aria-label="Agents">
     <section class="chatbox" aria-label="Dialog with the AI agent">
-      <div class="panelhead"><h2>Dialog with the AI agent</h2></div>
+      <div class="panelhead"><h2>Dialog with the AI agents</h2>{{if .Refresh}}<span class="meta" role="status">The agents are working &ndash; this page updates itself.</span>{{end}}</div>
       <ol class="chat">
         {{range .Chat}}
-        <li class="msg {{.From}}">
-          <span class="who">{{if eq .From "user"}}You{{else}}Agent{{end}} <time>{{time .At}}</time></span>
+        {{if eq .Kind "llm_call"}}
+        <li class="msg call">
+          <span class="who">{{.Agent}} <time>{{time .At}}</time></span>
+          <p class="meta">asked {{.Model}}: {{.Text}} &middot; {{.Tokens}} tokens{{if .LatencyMS}} &middot; {{.LatencyMS}} ms{{end}}</p>
+        </li>
+        {{else if eq .Kind "handoff"}}
+        <li class="msg handoff">
+          <span class="who">{{.Agent}} &rarr; {{.To}} <time>{{time .At}}</time></span>
+          <p class="meta">{{.Text}}</p>
+        </li>
+        {{else}}
+        <li class="msg {{.From}}{{if eq .Kind "error"}} error{{end}}">
+          <span class="who">{{if eq .From "user"}}You{{else if .Agent}}{{.Agent}}{{else}}Agent{{end}} <time>{{time .At}}</time></span>
           <p>{{.Text}}</p>
         </li>
+        {{end}}
         {{end}}
         <li id="chat-end" aria-hidden="true"></li>
       </ol>
       <form method="post" action="/agents/chat" class="compose">
-        <label class="sr" for="text">Message to the agent</label>
-        <input id="text" type="text" name="text" maxlength="500" required autocomplete="off" placeholder="e.g. Silk Road trade, Black Death, Roman Empire">
+        <label class="sr" for="text">Message to the agents</label>
+        <textarea id="text" name="text" rows="2" required autocomplete="off" placeholder="Ask a question, or say what to research: Silk Road trade, Black Death, Roman Empire"></textarea>
         <button type="submit" class="btn primary">Send</button>
       </form>
     </section>

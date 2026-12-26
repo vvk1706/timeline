@@ -276,6 +276,18 @@ Jobs are no longer a work queue in the database. The queue is Kafka. The store c
 
 Job statuses: queued, running, paused, cancel_requested, done, failed, dead, cancelled. Job types: research_topic, research_entity, research_location, research_decade, fetch_url, extract_text, geocode, dedupe, validate, enrich_entity, refresh_source, build_connections (planned, D26). Priority, attempts and locking are Kafka concerns (topic choice, retry topics, consumer groups) and are not stored here.
 
+## Conversations and agent log {#conversations}
+
+D28, version 0.6, migration `0003_conversations.sql`. The store writes these three tables from the topics `chat.messages` and `agent.log`; they are the queryable copy of the Kafka log. The SQL is in [the schema](data-model#sql).
+
+| Table | Content |
+|---|---|
+| `conversation` | One row per dialog: `id` (text; the uuid that web keeps in the browser cookie), `started_by` (the first user, D11), `created_at`, `last_message_at`. |
+| `conversation_message` | One row per message, in the order `at`, `id`. `message_id` (uuid, unique) is the envelope id and the idempotency key. `sender_kind` is `user` or `agent`; `sender` is the person id or the agent name; `recipient` names the addressed party (NULL means the other side); `kind` is `message`, `handoff`, `llm_call` or `error`; `content` is text with no length limit (D22). For `llm_call` the columns `model`, `prompt_tokens`, `completion_tokens` and `latency_ms` say what the call cost. `job_id` ties the message to a job (no foreign key: the job projection is filled later), `data` holds free JSON. Deleting a conversation deletes its messages. |
+| `agent_log` | One row per log line: `message_id` (unique), `at`, `level` (debug, info, warn, error), `agent`, `instance`, `event` (a short machine name), `message`, `conversation_id` and `job_id` (both without a foreign key, a line may exist without a dialog), `data`. |
+
+Indexes serve the three questions that are asked: the messages of a conversation (`conversation_id, at, id`), the messages of a job, and the log by time, agent, conversation or job. Nothing is deleted automatically yet; a retention rule (delete log lines older than N days) is open (Q26).
+
 ## Messaging bookkeeping {#bookkeeping}
 
 Two tables exist only because of the bus ([event-driven design](event-driven-design#reliability)):
@@ -314,7 +326,7 @@ The database is built: `migrations/0001_init.sql` creates 27 tables, the `db` co
 | Dictionaries and cohorts | Written through the store commands `entity.upsert`, `location.upsert`, `cohort.upsert` and `category.edit`. Deleting a dictionary row, `entity.merge` and relation edits are not built. No web page edits them yet. |
 | Cohort with `entity_id`, `location_id` | In the database: the full shape (dates, calendar, precision, confidence, time buckets in `cohort_decade`). In web: `Cohort` with `Entity` and `Place` as plain strings, `Lon`, `Lat`, `Year`, `Significance`, `Source`. No month, day, calendar, bucket or confidence. |
 | Editable category table | Database: the 12 starter categories from the migration, editable through `category.edit`. Web mock: `Category` {slug, name, colour, glyph}, starter set plus three Russian categories: 15 in total. |
-| Candidate from an agent | `Candidate` = cohort + confidence + status + job. Database: cohorts with status `needs_review` or `rejected`. The mock agent answers five fixed topics; no real agent exists. |
+| Candidate from an agent | `Candidate` = cohort + confidence + status + job. Database: cohorts with status `needs_review` or `rejected`, written by the resolver agent since 0.6 (`generated = true`). The mock agent answers five fixed topics; the real agents run in the agents container. |
 | Query parameters | `Query`: `f`, `cat`, `ent`, `loc`, `from`, `to`, `q`, `cs`, `es`, `ls`. Fields are AND, values in a field are OR. Filters run in web over the list returned by the store. |
 | Data | Database (mock data from `deployments/docker/db`): 19 locations, 25 entities, 18 cohorts (16 published on the map, 1 needs review, 1 rejected), 5 connection categories, 6 connections, 4 jobs. Web mock (only without `KAFKA_BROKERS`): 75 cohorts, 73 entity names, 57 place names, 15 of the cohorts Russian. |
 

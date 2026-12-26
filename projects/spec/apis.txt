@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - APIS
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 Every interface of the system on one page: the bus API (topics and payloads),
@@ -93,11 +93,12 @@ CONTENTS
   | JSON read API | Tools and web  | planned        | below [section 6]       |
   +---------------+----------------+----------------+-------------------------+
   | Bus API       | All containers | built for      | event-driven design [ev |
-  | (Kafka        |                | store and web  | ent-driven-design.txt,  |
-  | topics)       |                | (commands,     | section 2]              |
+  | (Kafka        |                | store, web and | ent-driven-design.txt,  |
+  | topics)       |                | agents         | section 2]              |
+  |               |                | (commands,     |                         |
   |               |                | queries,       |                         |
-  |               |                | events);       |                         |
-  |               |                | agents planned |                         |
+  |               |                | events,        |                         |
+  |               |                | dialog, log)   |                         |
   +---------------+----------------+----------------+-------------------------+
   | Health        | Orchestrator   | built for web, | below [section 8]       |
   |               | and web        | store and      |                         |
@@ -111,7 +112,13 @@ CONTENTS
   | agents)       | container      | (pgAdmin,      | agents-companion        |
   |               |                | read-only);    | [agents-companion.txt]  |
   |               |                | agents:        |                         |
-  |               |                | planned        |                         |
+  |               |                | planned (since |                         |
+  |               |                | 0.6 the dialog |                         |
+  |               |                | and log are in |                         |
+  |               |                | the database,  |                         |
+  |               |                | so a read-only |                         |
+  |               |                | view can show  |                         |
+  |               |                | them)          |                         |
   +---------------+----------------+----------------+-------------------------+
   | Command       | Browser and    | planned        | command-center          |
   | center        | the control    |                | [command-center.txt]    |
@@ -130,79 +137,90 @@ These routes exist in internal/web/web.go, run on the store over Kafka (or on
 the mock without KAFKA_BROKERS) and are covered by tests. Only GET and POST are
 used. Pages send Cache-Control: no-store.
 
-  +------------------------+--------------------------+-----------------------+
-  | Method and path        | Purpose                  | Parameters            |
-  +========================+==========================+=======================+
-  | GET /                  | Redirect (303) to /map.  | none                  |
-  +------------------------+--------------------------+-----------------------+
-  | GET /map               | Map tab: map, query      | The query string      |
-  |                        | panel, results, selected | [section 3] and sel   |
-  |                        | card.                    | (cohort id).          |
-  +------------------------+--------------------------+-----------------------+
-  | GET /agents            | Agents tab: map with     | from, to narrow the   |
-  |                        | published cohorts        | map (years only); sel |
-  |                        | (solid) and pending      | selects a candidate;  |
-  |                        | candidates (dashed),     | notice shows a        |
-  |                        | dialog with the AI agent | message after         |
-  |                        | (no agent answers yet on | "Approve all".        |
-  |                        | the store backend),      |                       |
-  |                        | review list.             |                       |
-  +------------------------+--------------------------+-----------------------+
-  | POST /agents/chat      | Send a message to the    | form: text. The mock  |
-  |                        | agent. 303 to            | caps it at 500        |
-  |                        | /agents#chat-end.        | characters and the    |
-  |                        |                          | body at 8 KB as       |
-  |                        |                          | transport safeguards; |
-  |                        |                          | the data model has no |
-  |                        |                          | limit on descriptions |
-  |                        |                          | (D22).                |
-  +------------------------+--------------------------+-----------------------+
-  | POST /agents/review    | Approve or reject. 303   | form: action =        |
-  |                        | to /agents#review.       | approve, reject or    |
-  |                        |                          | approve_all; id for   |
-  |                        |                          | the first two; min    |
-  |                        |                          | (0.5 to 0.9) for      |
-  |                        |                          | approve_all.          |
-  +------------------------+--------------------------+-----------------------+
-  | GET /edit              | Edit tab: the Map layout | The query string      |
-  |                        | (map, query panel,       | [section 3], sel      |
-  |                        | results) with an editor  | (cohort id), do =     |
-  |                        | under the map. Markers   | new, entity, location |
-  |                        | and result rows link to  | or connection (which  |
-  |                        | /edit?sel=.              | form), id (the        |
-  |                        |                          | entity, location or   |
-  |                        |                          | connection to edit),  |
-  |                        |                          | dq (name search in    |
-  |                        |                          | the entity and        |
-  |                        |                          | location lists),      |
-  |                        |                          | notice (message after |
-  |                        |                          | a save).              |
-  +------------------------+--------------------------+-----------------------+
-  | POST /edit/{kind}/save | Create (id empty or 0)   | form fields of each   |
-  |                        | or change a row; kind =  | kind (see Edit tab    |
-  |                        | cohort, entity, location | [web-ui.txt, section  |
-  |                        | or connection. 303 to    | 6]), back = the query |
-  |                        | /edit with a notice; a   | string to return to.  |
-  |                        | refusal re-renders the   |                       |
-  |                        | form with the typed      |                       |
-  |                        | values and the reason    |                       |
-  |                        | (422).                   |                       |
-  +------------------------+--------------------------+-----------------------+
-  | POST                   | Delete a row. Needs      | form: id, confirm,    |
-  | /edit/{kind}/delete    | confirm=yes; a cohort    | with_connections,     |
-  |                        | with connections also    | back.                 |
-  |                        | needs                    |                       |
-  |                        | with_connections=yes.    |                       |
-  |                        | 303 on success; 409 with |                       |
-  |                        | the reason when the      |                       |
-  |                        | store refuses.           |                       |
-  +------------------------+--------------------------+-----------------------+
-  | GET /healthz           | Liveness: plain text ok. | none                  |
-  +------------------------+--------------------------+-----------------------+
-  | GET /static/*          | Embedded assets:         | none                  |
-  |                        | style.css, app.js,       |                       |
-  |                        | map.js, gauge.js.        |                       |
-  +------------------------+--------------------------+-----------------------+
+  +-----------------------+-------------------------+-------------------------+
+  | Method and path       | Purpose                 | Parameters              |
+  +=======================+=========================+=========================+
+  | GET /                 | Redirect (303) to /map. | none                    |
+  +-----------------------+-------------------------+-------------------------+
+  | GET /map              | Map tab: map, query     | The query string        |
+  |                       | panel, results,         | [section 3] and sel     |
+  |                       | selected card.          | (cohort id).            |
+  +-----------------------+-------------------------+-------------------------+
+  | GET /agents           | Agents tab: map with    | from, to narrow the     |
+  |                       | published cohorts       | map; sel marks a        |
+  |                       | (solid) and pending     | candidate; notice shows |
+  |                       | candidates (dashed),    | a message. The cookie   |
+  |                       | the dialog with the     | chronomap_conversation  |
+  |                       | agents (0.6: your       | (HttpOnly,              |
+  |                       | messages, the answers   | SameSite=Lax, 30 days)  |
+  |                       | of the concierge,       | names the browser's     |
+  |                       | researcher and          | conversation.           |
+  |                       | resolver, their         |                         |
+  |                       | hand-offs and every     |                         |
+  |                       | model call with tokens  |                         |
+  |                       | and time), review list. |                         |
+  |                       | While the agents are    |                         |
+  |                       | working the page        |                         |
+  |                       | reloads itself every 4  |                         |
+  |                       | s with <meta            |                         |
+  |                       | http-equiv="refresh">   |                         |
+  |                       | (no script needed).     |                         |
+  +-----------------------+-------------------------+-------------------------+
+  | POST /agents/chat     | Send a message to the   | form: text (no length   |
+  |                       | agents: web publishes   | limit on the text, D22; |
+  |                       | chat.message.v1 on      | the body is capped at 8 |
+  |                       | chat.messages and the   | KB as a transport       |
+  |                       | concierge answers. 303  | safeguard). The         |
+  |                       | to /agents#chat-end.    | conversation id comes   |
+  |                       |                         | from the cookie; a      |
+  |                       |                         | missing or malformed    |
+  |                       |                         | cookie gets a new id.   |
+  +-----------------------+-------------------------+-------------------------+
+  | POST /agents/review   | Approve or reject. 303  | form: action = approve, |
+  |                       | to /agents#review.      | reject or approve_all;  |
+  |                       |                         | id for the first two;   |
+  |                       |                         | min (0.5 to 0.9) for    |
+  |                       |                         | approve_all.            |
+  +-----------------------+-------------------------+-------------------------+
+  | GET /edit             | Edit tab: the Map       | The query string        |
+  |                       | layout (map, query      | [section 3], sel        |
+  |                       | panel, results) with an | (cohort id), do = new,  |
+  |                       | editor under the map.   | entity, location or     |
+  |                       | Markers and result rows | connection (which       |
+  |                       | link to /edit?sel=.     | form), id (the entity,  |
+  |                       |                         | location or connection  |
+  |                       |                         | to edit), dq (name      |
+  |                       |                         | search in the entity    |
+  |                       |                         | and location lists),    |
+  |                       |                         | notice (message after a |
+  |                       |                         | save).                  |
+  +-----------------------+-------------------------+-------------------------+
+  | POST                  | Create (id empty or 0)  | form fields of each     |
+  | /edit/{kind}/save     | or change a row; kind = | kind (see Edit tab      |
+  |                       | cohort, entity,         | [web-ui.txt, section    |
+  |                       | location or connection. | 6]), back = the query   |
+  |                       | 303 to /edit with a     | string to return to.    |
+  |                       | notice; a refusal       |                         |
+  |                       | re-renders the form     |                         |
+  |                       | with the typed values   |                         |
+  |                       | and the reason (422).   |                         |
+  +-----------------------+-------------------------+-------------------------+
+  | POST                  | Delete a row. Needs     | form: id, confirm,      |
+  | /edit/{kind}/delete   | confirm=yes; a cohort   | with_connections, back. |
+  |                       | with connections also   |                         |
+  |                       | needs                   |                         |
+  |                       | with_connections=yes.   |                         |
+  |                       | 303 on success; 409     |                         |
+  |                       | with the reason when    |                         |
+  |                       | the store refuses.      |                         |
+  +-----------------------+-------------------------+-------------------------+
+  | GET /healthz          | Liveness: plain text    | none                    |
+  |                       | ok.                     |                         |
+  +-----------------------+-------------------------+-------------------------+
+  | GET /static/*         | Embedded assets:        | none                    |
+  |                       | style.css, app.js,      |                         |
+  |                       | map.js, gauge.js.       |                         |
+  +-----------------------+-------------------------+-------------------------+
 
 Errors: a body that cannot be parsed or an unknown action gives 400; a wrong
 method gives 405; an unknown kind in /edit/{kind}/... gives 404. A POST whose
@@ -401,12 +419,20 @@ correlation_id; without it the command is fire and forget.
   +-------------------------+----------------------+--------------------------+
   | Type                    | Topic                | Payload (summary)        |
   +=========================+======================+==========================+
-  | job.requested.v1 (web   | jobs.manual,         | job type, parameters,    |
-  | publishes it, nobody    | jobs.scheduled       | options (max documents,  |
-  | consumes it yet)        |                      | max tokens, allowed      |
+  | job.requested.v1        | jobs.manual,         | job type, parameters,    |
+  | (built, 0.6, type       | jobs.scheduled       | options (max documents,  |
+  | research_topic)         |                      | max tokens, allowed      |
   |                         |                      | domains, language,       |
   |                         |                      | publish automatically,   |
-  |                         |                      | dry run).                |
+  |                         |                      | dry run). Since 0.6 the  |
+  |                         |                      | concierge publishes it,  |
+  |                         |                      | not web; the params of   |
+  |                         |                      | research_topic are       |
+  |                         |                      | {topic, conversation_id, |
+  |                         |                      | requested_by, max_items} |
+  |                         |                      | and the job id is the    |
+  |                         |                      | message id. The          |
+  |                         |                      | researcher consumes it.  |
   +-------------------------+----------------------+--------------------------+
   | job.control.v1          | job.control          | action = pause, resume,  |
   |                         |                      | cancel.                  |
@@ -419,9 +445,57 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | section number, text.    |
   +-------------------------+----------------------+--------------------------+
   | cohort.candidate.v1     | cohort.candidates    | extractor JSON: entity   |
-  |                         |                      | name, what, category     |
+  | (planned)               |                      | name, what, category     |
   |                         |                      | slug, place name, when,  |
   |                         |                      | quote.                   |
+  +-------------------------+----------------------+--------------------------+
+  | cohort.candidates.v1    | cohort.candidates    | the whole result of one  |
+  | (built, 0.6)            |                      | research job: {job_id,   |
+  |                         |                      | conversation_id, topic,  |
+  |                         |                      | model, requested_by,     |
+  |                         |                      | candidates[]}. A         |
+  |                         |                      | candidate holds names:   |
+  |                         |                      | title, summary, category |
+  |                         |                      | slug, entity{name,kind}, |
+  |                         |                      | place{name,kind,lat,lon} |
+  |                         |                      | , years, optional month  |
+  |                         |                      | and day, calendar,       |
+  |                         |                      | precision, display_date, |
+  |                         |                      | confidence,              |
+  |                         |                      | source_title. The        |
+  |                         |                      | resolver consumes it.    |
+  +-------------------------+----------------------+--------------------------+
+  | chat.message.v1 (built, | chat.messages        | one line of a            |
+  | 0.6)                    |                      | conversation:            |
+  |                         |                      | conversation_id,         |
+  |                         |                      | sender_kind (user or     |
+  |                         |                      | agent), sender (person   |
+  |                         |                      | id or agent name),       |
+  |                         |                      | recipient, kind          |
+  |                         |                      | (message, handoff,       |
+  |                         |                      | llm_call, error),        |
+  |                         |                      | content (no length       |
+  |                         |                      | limit), job_id, and for  |
+  |                         |                      | llm_call the model,      |
+  |                         |                      | prompt_tokens,           |
+  |                         |                      | completion_tokens,       |
+  |                         |                      | latency_ms; data is free |
+  |                         |                      | JSON. The envelope       |
+  |                         |                      | message_id is the        |
+  |                         |                      | idempotency key of the   |
+  |                         |                      | stored row.              |
+  +-------------------------+----------------------+--------------------------+
+  | agent.log.v1 (built,    | agent.log            | one log line of an       |
+  | 0.6)                    |                      | agent: level (debug,     |
+  |                         |                      | info, warn, error),      |
+  |                         |                      | agent, instance, event   |
+  |                         |                      | (a short machine name    |
+  |                         |                      | such as llm.error),      |
+  |                         |                      | message,                 |
+  |                         |                      | conversation_id, job_id, |
+  |                         |                      | data. Never carries the  |
+  |                         |                      | API key or the text of a |
+  |                         |                      | person.                  |
   +-------------------------+----------------------+--------------------------+
   | raw_document.save.v1,   | store.commands       | the data to write. The   |
   | entity.upsert.v1,       |                      | four upserts accept      |
@@ -499,13 +573,19 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | connection_categories,   |
   |                         |                      | and usage (params        |
   |                         |                      | {target, id}: what still |
-  |                         |                      | points at a row). cohort |
-  |                         |                      | (one id) also returns    |
-  |                         |                      | every entity and         |
-  |                         |                      | location link with its   |
-  |                         |                      | role; connections        |
-  |                         |                      | includes both titles and |
-  |                         |                      | every status unless      |
+  |                         |                      | points at a row). Added  |
+  |                         |                      | in 0.6: conversation     |
+  |                         |                      | (params {id, limit}: the |
+  |                         |                      | last limit messages of   |
+  |                         |                      | one conversation, oldest |
+  |                         |                      | first; default 200, at   |
+  |                         |                      | most 1000). cohort (one  |
+  |                         |                      | id) also returns every   |
+  |                         |                      | entity and location link |
+  |                         |                      | with its role;           |
+  |                         |                      | connections includes     |
+  |                         |                      | both titles and every    |
+  |                         |                      | status unless            |
   |                         |                      | published_only. The AST  |
   |                         |                      | form is planned.         |
   +-------------------------+----------------------+--------------------------+
@@ -530,8 +610,11 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | changed; a variant of    |
   |                         |                      | cohort.published.        |
   +-------------------------+----------------------+--------------------------+
-  | agent.heartbeat.v1      | agent.heartbeat      | agent id, type, current  |
-  |                         |                      | job, stats.              |
+  | agent.heartbeat.v1      | agent.heartbeat      | agent_id (the instance), |
+  | (built, 0.6)            |                      | types (the agents it     |
+  |                         |                      | runs), started_at,       |
+  |                         |                      | model, tokens_today.     |
+  |                         |                      | Every 30 s.              |
   +-------------------------+----------------------+--------------------------+
 
 The extractor payload (what an agent publishes on cohort.candidates) is, per
@@ -549,49 +632,55 @@ candidate:
     }
 
 The LLM produces names, never ids. Ids are added by the Resolver [agents.txt,
-section 3.5].
+section 5.5].
 
 
 -------------------------------------------------------------------------------
 8. HEALTH AND METRICS
 -------------------------------------------------------------------------------
 
-  +-----------------------------+----------------------------------+----------+
-  | Container                   | Endpoint                         | Meaning  |
-  +=============================+==================================+==========+
-  | web                         | GET /healthz returns ok. The     | Built.   |
-  |                             | binary also answers web          |          |
-  |                             | -healthcheck (exit code 0 or 1)  |          |
-  |                             | because the image has no shell   |          |
-  |                             | or curl.                         |          |
-  +-----------------------------+----------------------------------+----------+
-  | kafka-companion             | GET /actuator/health             | Built.   |
-  +-----------------------------+----------------------------------+----------+
-  | kafka                       | Docker: nc -z 127.0.0.1:9092;    | Built.   |
-  |                             | Kubernetes:                      |          |
-  |                             | kafka-broker-api-versions.sh     |          |
-  |                             | --bootstrap-server               |          |
-  |                             | localhost:9092                   |          |
-  +-----------------------------+----------------------------------+----------+
-  | store                       | /healthz on HEALTH_ADDR (default | Built.   |
-  |                             | :8081, internal): 200 when the   |          |
-  |                             | database and Kafka answer, else  |          |
-  |                             | 503. The binary also answers     |          |
-  |                             | store -healthcheck.              |          |
-  +-----------------------------+----------------------------------+----------+
-  | db                          | pg_isready -U chronomap -d       | Built.   |
-  |                             | chronomap                        |          |
-  +-----------------------------+----------------------------------+----------+
-  | db-companion                | GET /misc/ping (pgAdmin)         | Built.   |
-  +-----------------------------+----------------------------------+----------+
-  | agents, /metrics of store   | /healthz on an internal port,    | Planned. |
-  | and agents                  | /metrics in Prometheus text      |          |
-  |                             | format                           |          |
-  +-----------------------------+----------------------------------+----------+
-  | web (planned)               | /healthz also reports Kafka      | Planned. |
-  |                             | reachability and the age of the  |          |
-  |                             | last query reply; /metrics       |          |
-  +-----------------------------+----------------------------------+----------+
+  +---------------------------+--------------------------------+--------------+
+  | Container                 | Endpoint                       | Meaning      |
+  +===========================+================================+==============+
+  | web                       | GET /healthz returns ok. The   | Built.       |
+  |                           | binary also answers web        |              |
+  |                           | -healthcheck (exit code 0 or   |              |
+  |                           | 1) because the image has no    |              |
+  |                           | shell or curl.                 |              |
+  +---------------------------+--------------------------------+--------------+
+  | kafka-companion           | GET /actuator/health           | Built.       |
+  +---------------------------+--------------------------------+--------------+
+  | kafka                     | Docker: nc -z 127.0.0.1:9092;  | Built.       |
+  |                           | Kubernetes:                    |              |
+  |                           | kafka-broker-api-versions.sh   |              |
+  |                           | --bootstrap-server             |              |
+  |                           | localhost:9092                 |              |
+  +---------------------------+--------------------------------+--------------+
+  | store                     | /healthz on HEALTH_ADDR        | Built.       |
+  |                           | (default :8081, internal): 200 |              |
+  |                           | when the database and Kafka    |              |
+  |                           | answer, else 503. The binary   |              |
+  |                           | also answers store             |              |
+  |                           | -healthcheck.                  |              |
+  +---------------------------+--------------------------------+--------------+
+  | db                        | pg_isready -U chronomap -d     | Built.       |
+  |                           | chronomap                      |              |
+  +---------------------------+--------------------------------+--------------+
+  | db-companion              | GET /misc/ping (pgAdmin)       | Built.       |
+  +---------------------------+--------------------------------+--------------+
+  | agents                    | /healthz on HEALTH_ADDR        | Built (0.6). |
+  |                           | (default :8082, internal, not  |              |
+  |                           | published): 200 when Kafka     |              |
+  |                           | answers. The binary also       |              |
+  |                           | answers agents -healthcheck.   |              |
+  +---------------------------+--------------------------------+--------------+
+  | /metrics of store and     | Prometheus text format         | Planned.     |
+  | agents                    |                                |              |
+  +---------------------------+--------------------------------+--------------+
+  | web (planned)             | /healthz also reports Kafka    | Planned.     |
+  |                           | reachability and the age of    |              |
+  |                           | the last query reply; /metrics |              |
+  +---------------------------+--------------------------------+--------------+
 
 
 -------------------------------------------------------------------------------

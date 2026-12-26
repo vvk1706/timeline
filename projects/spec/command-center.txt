@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: COMMAND-CENTER
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The control plane of the system. One container from which the operator commands
@@ -207,7 +207,7 @@ this document, is its own container.
   2. It publishes setting.set.v1 on store.commands (APIs [apis.txt, section
      7]).
   3. The store validates it, writes the setting row (data model
-     [data-model.txt, section 11]) and the audit row, and puts settings.changed
+     [data-model.txt, section 12]) and the audit row, and puts settings.changed
      into the outbox.
   4. Agents consume the compacted settings.changed topic and apply it without a
      restart. They confirm through agent.heartbeat, which carries the settings
@@ -280,7 +280,7 @@ section 9]).
   +----------+----------------------------------------------------------------+
 
 agent.control and settings.changed are planned topics that do not exist yet
-(event-driven design [event-driven-design.txt, section 2.5]). The 34 topics
+(event-driven design [event-driven-design.txt, section 2.5]). The 44 topics
 created today do not change until these are built.
 
 

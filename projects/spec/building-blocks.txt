@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - BUILDING BLOCKS (CONTAINERS)
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The container catalogue with status, the diagram, networks and ports, images
@@ -94,14 +94,21 @@ has its own specification document; this page is the map.
   |              | letters,     |              |              |               |
   |              | audit.       |              |              |               |
   +--------------+--------------+--------------+--------------+---------------+
-  | agents       | The only     | long-running | planned      | agents        |
-  |              | component    |              |              | [agents.txt]  |
-  |              | that calls   |              |              |               |
-  |              | the internet |              |              |               |
-  |              | and the LLM. |              |              |               |
-  |              | Includes the |              |              |               |
+  | agents       | The only     | long-running | partly built | agents        |
+  |              | component    |              | (0.6: no     | [agents.txt]  |
+  |              | that calls   |              | fetching or  |               |
+  |              | the internet |              | scheduler)   |               |
+  |              | and the LLM  |              |              |               |
+  |              | (Gemini).    |              |              |               |
+  |              | Three        |              |              |               |
+  |              | agents:      |              |              |               |
+  |              | concierge,   |              |              |               |
+  |              | researcher,  |              |              |               |
+  |              | resolver;    |              |              |               |
+  |              | the          |              |              |               |
   |              | connection   |              |              |               |
-  |              | builder.     |              |              |               |
+  |              | builder is   |              |              |               |
+  |              | planned.     |              |              |               |
   +--------------+--------------+--------------+--------------+---------------+
   | agents-compa | Read-only    | long-running | planned      | agents-compan |
   | nion         | view of the  |              |              | ion [agents-c |
@@ -145,7 +152,7 @@ has its own specification document; this page is the map.
   +--------------+--------------+--------------+--------------+---------------+
   | topics       | One-shot     | one-shot     | built        | topics        |
   |              | job: creates |              |              | [topics.txt]  |
-  |              | the 34       |              |              |               |
+  |              | the 44       |              |              |               |
   |              | topics.      |              |              |               |
   +--------------+--------------+--------------+--------------+---------------+
   | migrate      | One-shot     | one-shot     | planned (the | migrate       |
@@ -157,11 +164,11 @@ has its own specification document; this page is the map.
   +--------------+--------------+--------------+--------------+---------------+
 
 Names: the compose service names are web, store, kafka, kafka-companion, topics
-(also built: db and db-companion; planned: agents, migrate, command-center,
-agents-companion). The compose project is timeline, so containers are called
-timeline-web, timeline-kafka-1, timeline-kafka-companion. The web image is
-called chronomap-web for historical reasons (the product name is Chronomap, the
-repository timeline).
+(also built: db, db-companion and, since 0.6, agents; planned: migrate,
+command-center, agents-companion). The compose project is timeline, so
+containers are called timeline-web, timeline-kafka-1, timeline-kafka-companion.
+The web image is called chronomap-web for historical reasons (the product name
+is Chronomap, the repository timeline).
 
 
 -------------------------------------------------------------------------------
@@ -174,7 +181,7 @@ repository timeline).
        +--------------------+                          +---------------------------+
        | web                | -- commands, queries --> |                           |
        | Go, HTML, SVG      | <-- events, replies ---- |  kafka  (KRaft, 1 broker) |
-       +--------------------+                          |  34 topics, volume        |
+       +--------------------+                          |  44 topics, volume        |
                                                        |  kafkadata                |
        +--------------------+                          |                           |
        | agents             | -- jobs, candidates ---> |                           |
@@ -214,36 +221,43 @@ no database credentials.
 
 3.1 Networks
 
-  +------------------+--------------------------+-----------------------------+
-  | Network          | Members                  | Properties                  |
-  +==================+==========================+=============================+
-  | busnet           | web, agents, store,      | Docker internal: true: no   |
-  |                  | kafka, kafka-companion,  | route to the outside, no    |
-  |                  | topics                   | published ports. Kafka is   |
-  |                  |                          | reachable only here, as     |
-  |                  |                          | kafka:9092.                 |
-  +------------------+--------------------------+-----------------------------+
-  | uinet            | web, kafka-companion,    | Ordinary bridge. It exists  |
-  |                  | db-companion (planned:   | because ports cannot be     |
-  |                  | command-center,          | published from an internal  |
-  |                  | agents-companion)        | network; it carries only    |
-  |                  |                          | the host-facing ports.      |
-  +------------------+--------------------------+-----------------------------+
-  | dbnet            | store, db, db-companion  | Docker internal: true. Web, |
-  |                  | (planned: migrate)       | agents, kafka and the other |
-  |                  |                          | companions are not on it.   |
-  |                  |                          | The db-companion is the     |
-  |                  |                          | only member besides the     |
-  |                  |                          | store pair, and reads only  |
-  |                  |                          | (D23).                      |
-  +------------------+--------------------------+-----------------------------+
-  | internet         | agents                   | The only container with     |
-  | (planned)        |                          | outbound access.            |
-  +------------------+--------------------------+-----------------------------+
-  | hostnet (debug   | kafka                    | Added by                    |
-  | only)            |                          | docker-compose.debug.yml to |
-  |                  |                          | publish 9094.               |
-  +------------------+--------------------------+-----------------------------+
+  +-----------------+--------------------------+------------------------------+
+  | Network         | Members                  | Properties                   |
+  +=================+==========================+==============================+
+  | busnet          | web, agents, store,      | Docker internal: true: no    |
+  |                 | kafka, kafka-companion,  | route to the outside, no     |
+  |                 | topics                   | published ports. Kafka is    |
+  |                 |                          | reachable only here, as      |
+  |                 |                          | kafka:9092.                  |
+  +-----------------+--------------------------+------------------------------+
+  | uinet           | web, kafka-companion,    | Ordinary bridge. It exists   |
+  |                 | db-companion (planned:   | because ports cannot be      |
+  |                 | command-center,          | published from an internal   |
+  |                 | agents-companion)        | network; it carries only the |
+  |                 |                          | host-facing ports.           |
+  +-----------------+--------------------------+------------------------------+
+  | dbnet           | store, db, db-companion  | Docker internal: true. Web,  |
+  |                 | (planned: migrate)       | agents, kafka and the other  |
+  |                 |                          | companions are not on it.    |
+  |                 |                          | The db-companion is the only |
+  |                 |                          | member besides the store     |
+  |                 |                          | pair, and reads only (D23).  |
+  +-----------------+--------------------------+------------------------------+
+  | internet        | agents                   | An ordinary bridge with a    |
+  | (built, 0.6)    |                          | route to the outside: the    |
+  |                 |                          | only container with outbound |
+  |                 |                          | access (the Gemini API).     |
+  |                 |                          | Nothing is published on it.  |
+  |                 |                          | In Kubernetes there is no    |
+  |                 |                          | NetworkPolicy for egress     |
+  |                 |                          | yet, so the pod can reach    |
+  |                 |                          | the cluster's outside by     |
+  |                 |                          | default (open, Q24).         |
+  +-----------------+--------------------------+------------------------------+
+  | hostnet (debug  | kafka                    | Added by                     |
+  | only)           |                          | docker-compose.debug.yml to  |
+  |                 |                          | publish 9094.                |
+  +-----------------+--------------------------+------------------------------+
 
 
 3.2 Ports
@@ -473,10 +487,21 @@ Makefile. Project name timeline.
   | make db-psql                   | psql as the owner inside the db          |
   |                                | container.                               |
   +--------------------------------+------------------------------------------+
-  | make db-migrate                | Apply migrations/0002_manual_edit.sql to |
-  |                                | an existing database (0.5; safe to       |
-  |                                | repeat). A new volume gets it from the   |
-  |                                | init scripts (db [db.txt, section 4]).   |
+  | make db-migrate                | Apply migrations/0002_manual_edit.sql    |
+  |                                | and 0003_conversations.sql to an         |
+  |                                | existing database (0.5 and 0.6; safe to  |
+  |                                | repeat). A new volume gets them from the |
+  |                                | init scripts (db [db.txt, section 4], db |
+  |                                | [db.txt, section 5]).                    |
+  +--------------------------------+------------------------------------------+
+  | make gemini-key KEY=...        | Write the Gemini API key to deployments/ |
+  |                                | docker/secrets/gemini_api_key            |
+  |                                | (git-ignored; make secrets creates an    |
+  |                                | empty file so that the mount works).     |
+  +--------------------------------+------------------------------------------+
+  | make agents                    | Run secrets, then build and recreate the |
+  |                                | agents container (needed after a new     |
+  |                                | key).                                    |
   +--------------------------------+------------------------------------------+
   | make db-reset                  | Stop db and companion and delete pgdata  |
   |                                | and pgadmindata; schema and mock data    |
@@ -488,7 +513,10 @@ depends on kafka healthy, bind-mounts kafka/create-topics.sh), kafka-companion,
 db (volume pgdata, init scripts, healthcheck), db-companion (volume
 pgadmindata), store (busnet and dbnet, secret db_store_password, read-only
 root, healthcheck), web (starts after store; KAFKA_BROKERS from
-WEB_KAFKA_BROKERS, default kafka:9092). Planned services (agents, migrate, the
+WEB_KAFKA_BROKERS, default kafka:9092), agents (since 0.6: busnet and internet,
+secret gemini_api_key, read-only root, health check by the binary; LLM_MODEL,
+LLM_BASE_URL, LLM_TEMPERATURE, MAX_TOKENS_PER_DAY and AGENT_TYPES can be set in
+the environment of docker compose). Planned services (migrate, the
 command-center, the agents-companion and the internet network) are specified in
 the target compose additions [section 6.1]. Start order today: kafka and db
 healthy, then store, then web; topics is run by make up. Target: kafka and db
@@ -497,12 +525,14 @@ healthy, then topics and migrate complete, then store, then web and agents.
 
 6.1 Target additions
 
-The file below is the original sketch. db, store, db-companion, dbnet and the
-secrets are already built in deployments/docker/docker-compose.yml, which is
-the real definition; migrate, agents and the internet network are still to be
-added. Secrets (LLM key, database password) come from Docker secrets or an env
-file that is not committed; only store sees the database password and only
-agents see the LLM key.
+The file below is the original sketch. db, store, db-companion, dbnet, agents,
+internet and the secrets are already built in
+deployments/docker/docker-compose.yml, which is the real definition (the
+sketch's agents differs: the real one has no AGENT_CONCURRENCY, SCHEDULER,
+ALLOWED_DOMAINS or CONTACT_EMAIL yet, uses a Gemini model name and the secret
+gemini_api_key); migrate is still to be added. Secrets (LLM key, database
+password) come from Docker secrets or an env file that is not committed; only
+store sees the database password and only agents see the LLM key.
 
     # TARGET sketch of the original plan. db, store and db-companion are now built in deployments/docker/docker-compose.yml
     # (see that file for the real definitions: it uses init scripts and secret files that differ from this sketch);
@@ -548,23 +578,18 @@ agents see the LLM key.
         secrets: [db_password]
         restart: unless-stopped
 
-      agents:
+      agents:                                  # built in 0.6; the real definition is deployments/docker/docker-compose.yml
         build: { context: ., dockerfile: cmd/agents/Dockerfile }
         environment:
           KAFKA_BROKERS: kafka:9092
-          AGENT_CONCURRENCY: "4"
-          SCHEDULER: "off"                     # data grows only from manual jobs until switched on
-          LLM_PROVIDER: openai-compatible      # D9: configuration, not code
-          LLM_BASE_URL: ${LLM_BASE_URL}
-          LLM_MODEL: ${LLM_MODEL}
-          LLM_API_KEY_FILE: /run/secrets/llm_key
-          MAX_TOKENS_PER_DAY: "2000000"
-          ALLOWED_DOMAINS: "wikipedia.org,wikidata.org,geonames.org,pleiades.stoa.org"
-          CONTACT_EMAIL: you@example.org
+          LLM_API_KEY_FILE: /run/secrets/gemini_api_key
+          LLM_MODEL: gemini-3.5-flash-lite     # D9, D29: configuration, not code
+          MAX_TOKENS_PER_DAY: "500000"
+          # planned: AGENT_CONCURRENCY, SCHEDULER, ALLOWED_DOMAINS, CONTACT_EMAIL
         depends_on:
-          store: { condition: service_started }
-        networks: [busnet, internet]           # outbound internet for crawling and the LLM API
-        secrets: [llm_key]
+          kafka: { condition: service_healthy }
+        networks: [busnet, internet]           # outbound internet for the LLM API (and later crawling)
+        secrets: [gemini_api_key]
         restart: unless-stopped
 
     networks:
@@ -578,7 +603,7 @@ agents see the LLM key.
 
     secrets:
       db_password: { file: ./secrets/db_password }
-      llm_key:     { file: ./secrets/llm_key }
+      gemini_api_key: { file: ./secrets/gemini_api_key }   # operator-provided (make gemini-key)
 
 
 -------------------------------------------------------------------------------
@@ -616,6 +641,13 @@ override with CONTEXT=<name> (this machine uses kind-mk).
   |                       | timeline/bus-client=true, ready for when it uses  |
   |                       | Kafka. It sets no KAFKA_BROKERS, so on Kubernetes |
   |                       | web runs on the mock.                             |
+  +-----------------------+---------------------------------------------------+
+  | agents.yaml           | Deployment agents (0.6; label                     |
+  |                       | timeline/bus-client=true, no Service, no database |
+  |                       | access). The key comes from the optional Secret   |
+  |                       | gemini-secrets mounted at /run/secrets (make      |
+  |                       | gemini-secret KEY=...). make image builds         |
+  |                       | chronomap-agents:0.1.                             |
   +-----------------------+---------------------------------------------------+
   | db/db.yaml            | Headless Service db and StatefulSet db (PostGIS,  |
   |                       | volumeClaimTemplate pgdata 5 Gi, secrets mounted  |
@@ -702,11 +734,14 @@ Environment variables per container (target; built ones marked).
   | agents-companion (planned) | KAFKA_BROKERS, HTTP_ADDR, and the channel    |
   |                            | chosen for Q23.                              |
   +----------------------------+----------------------------------------------+
-  | agents                     | KAFKA_BROKERS, AGENT_CONCURRENCY,            |
-  |                            | AGENT_TYPES, SCHEDULER (on or off),          |
-  |                            | LLM_PROVIDER, LLM_BASE_URL, LLM_MODEL,       |
-  |                            | LLM_API_KEY_FILE, MAX_TOKENS_PER_DAY,        |
-  |                            | ALLOWED_DOMAINS, CONTACT_EMAIL.              |
+  | agents                     | Built (0.6): KAFKA_BROKERS, AGENT_ID,        |
+  |                            | AGENT_TYPES, HEALTH_ADDR, LLM_API_KEY_FILE,  |
+  |                            | LLM_MODEL (default gemini-3.5-flash-lite),   |
+  |                            | LLM_BASE_URL, LLM_TEMPERATURE,               |
+  |                            | LLM_MAX_OUTPUT_TOKENS, MAX_TOKENS_PER_DAY.   |
+  |                            | Planned: AGENT_CONCURRENCY, SCHEDULER (on or |
+  |                            | off), LLM_PROVIDER, ALLOWED_DOMAINS,         |
+  |                            | CONTACT_EMAIL.                               |
   +----------------------------+----------------------------------------------+
   | store                      | KAFKA_BROKERS, DB_URL, DB_PASSWORD_FILE,     |
   |                            | HEALTH_ADDR, OUTBOX_POLL_INTERVAL,           |

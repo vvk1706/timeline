@@ -16,6 +16,7 @@ configMapGenerator:
       - 00-roles.sh=../../docker/db/00-roles.sh
       - 10-schema.sql=../../../migrations/0001_init.sql
       - 11-manual-edit.sql=../../../migrations/0002_manual_edit.sql
+      - 12-conversations.sql=../../../migrations/0003_conversations.sql
       - 20-grants.sql=../../docker/db/20-grants.sql
       - 30-mock-data.sql=../../docker/db/30-mock-data.sql
       - 31-mock-cohorts.sql=../../docker/db/31-mock-cohorts.sql

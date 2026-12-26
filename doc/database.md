@@ -1,7 +1,7 @@
 # Database
 
 PostgreSQL 16 with PostGIS 3.4 (`postgis/postgis:16-3.4`), database `chronomap`. The schema is
-`migrations/0001_init.sql` plus `migrations/0002_manual_edit.sql` (v0.5). It is owned and written by the `store` container only (G12); `web` has no connection.
+`migrations/0001_init.sql`, `migrations/0002_manual_edit.sql` (v0.5) and `migrations/0003_conversations.sql` (v0.6). It is owned and written by the `store` container only (G12); `web` has no connection.
 
 Extensions: `postgis` (geometry) and `pg_trgm` (trigram indexes for name search).
 
@@ -199,6 +199,28 @@ No Go code reads or writes these yet.
 | `outbox` | `id` bigserial, `topic`, `key`, `message_id` uuid unique, `payload jsonb` (a full envelope), `created_at`, `sent_at`. Partial index `outbox_unsent` on `id WHERE sent_at IS NULL` |
 | `processed_message` | `(message_id, consumer)` PK, `processed_at`. The store uses consumer `store.commands` |
 
+### Conversation and agent log (v0.6, migration 0003)
+
+Written by the store only, from the Kafka topics `chat.messages` and `agent.log`. Kafka is the log; these tables are
+its queryable copy. `message_id` is the envelope id and makes every write idempotent. `job_id` is plain text with no
+foreign key, because the `job` projection is not filled yet.
+
+| Table | Content |
+|---|---|
+| `conversation` | `id` text PK (uuid made by `web`), `started_by`, `created_at`, `last_message_at` |
+| `conversation_message` | `id` bigserial, `message_id` uuid unique, `conversation_id` FK (cascade), `at`, `sender_kind` (`user`/`agent`), `sender`, `recipient`, `kind` (`message`/`handoff`/`llm_call`/`error`), `content` (no length limit), `job_id`, `model`, `prompt_tokens`, `completion_tokens`, `latency_ms`, `data jsonb`. Index on `(conversation_id, at, id)`; partial index on `job_id` |
+| `agent_log` | `id` bigserial, `message_id` uuid unique, `at`, `level` (`debug`/`info`/`warn`/`error`), `agent`, `instance`, `event`, `message`, `conversation_id` (no FK), `job_id`, `data jsonb`. Indexes on `at`, `(agent, at)`, and partial ones on conversation and job |
+
+```mermaid
+%%{init: {"themeVariables": {"fontSize": "16px"}}}%%
+erDiagram
+  conversation ||--o{ conversation_message : "conversation_id"
+```
+
+The store writes a message in one transaction: insert the `conversation` row if new, insert the message (`ON CONFLICT
+(message_id) DO NOTHING`), and move `last_message_at` forward. `store_rw` has full DML on the tables; `companion_ro`
+can read them.
+
 ### Other
 
 * **`setting`** `key`, `value jsonb`, `updated_at`, `updated_by` - runtime configuration (LLM provider, model, budget); never secrets.
@@ -245,6 +267,7 @@ On the **first start of an empty data volume** the postgres image runs, in order
 | `00-roles.sh` | Creates `store_rw` and `companion_ro` |
 | `10-schema.sql` | `migrations/0001_init.sql` |
 | `11-manual-edit.sql` | `migrations/0002_manual_edit.sql` (for an existing database run `make db-migrate`) |
+| `12-conversations.sql` | `migrations/0003_conversations.sql` (v0.6; `make db-migrate` applies it to an existing database) |
 | `20-grants.sql` | Grants and role settings |
 | `30-mock-data.sql` | 19 locations (with aliases), 25 entities (with aliases and authority ids) |
 | `31-mock-cohorts.sql` | 18 cohorts with links, sources and raw documents, entity relations, location control, 5 connection categories, 6 connections, 4 jobs with events and results, an agent status, outbox and processed-message rows, authority lookups, settings, 2 saved views; then resets all sequences |

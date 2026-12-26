@@ -45,9 +45,23 @@ type Backend struct {
 	locs       cache[[]model.Location]
 	connCats   cache[[]model.ConnCategory]
 
-	mu   sync.Mutex
-	chat []model.ChatMsg
+	started time.Time // when this backend began; the time of the greeting
+
+	mu     sync.Mutex
+	sent   map[string][]pendingMsg // conversation -> messages sent but not yet seen in the store
+	failed map[string]string       // conversation -> note about a message that could not be sent
 }
+
+// pendingMsg is a message of the person that has been published.
+type pendingMsg struct {
+	id   string
+	text string
+	at   time.Time
+}
+
+// pendingTTL is how long a sent message is shown from memory when the store
+// does not report it.
+const pendingTTL = 10 * time.Minute
 
 // New returns a backend that sends through pub and receives replies through
 // req (whose Deliver must be fed from the reply topic, see Start).
@@ -55,12 +69,7 @@ func New(pub bus.Publisher, req *bus.Requester, log *slog.Logger) *Backend {
 	if log == nil {
 		log = slog.Default()
 	}
-	b := &Backend{req: req, pub: pub, log: log, name: "web"}
-	b.chat = []model.ChatMsg{{
-		From: "agent", At: time.Now(),
-		Text: "Hello. Tell me what to research, for example \"Silk Road trade\", \"Black Death\" or \"Roman Empire\". " +
-			"Requests are sent to the agents over Kafka; results appear here for you to approve or reject.",
-	}}
+	b := &Backend{req: req, pub: pub, log: log, name: "web", started: time.Now(), sent: map[string][]pendingMsg{}, failed: map[string]string{}}
 	return b
 }
 
@@ -215,38 +224,84 @@ func (b *Backend) Candidates() []model.Candidate {
 	})
 }
 
-// Chat returns the dialog.
-func (b *Backend) Chat() []model.ChatMsg {
+// Chat returns the dialog of conversation conv: a greeting, what the store has
+// kept of the conversation, and the person's own messages that the store has not
+// stored yet (they travel through Kafka first, so the page would otherwise miss
+// them for a moment). When the store does not answer, the greeting and the
+// pending messages are all there is.
+func (b *Backend) Chat(conv string) []model.ChatMsg {
+	out := []model.ChatMsg{{
+		From: "agent", Agent: "concierge", At: b.started,
+		Text: "Hello. Ask me about history, or tell me what to research, for example \"Silk Road trade\", \"Black Death\" or \"Roman Empire\". " +
+			"The agents work over Kafka and call a language model; their results appear on the right for you to approve or reject.",
+	}}
+	params, _ := json.Marshal(bus.ConversationParams{ID: conv, Limit: 200})
+	var rows []bus.ConversationMessageView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConversation, Params: params}, &rows, queryTimeout); err != nil {
+		b.log.Warn("conversation query", "err", err)
+		rows = nil
+	}
+	stored := map[string]bool{}
+	for _, r := range rows {
+		stored[r.MessageID] = true
+		out = append(out, model.ChatMsg{
+			From: r.SenderKind, Agent: agentName(r), Text: r.Content, At: r.At, Kind: r.Kind, To: r.Recipient,
+			JobID: r.JobID, Model: r.Model, Tokens: r.PromptTokens + r.CompletionTokens, LatencyMS: r.LatencyMS,
+		})
+	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return append([]model.ChatMsg(nil), b.chat...)
+	kept := b.sent[conv][:0]
+	for _, p := range b.sent[conv] {
+		if stored[p.id] || time.Since(p.at) > pendingTTL {
+			continue
+		}
+		kept = append(kept, p)
+		out = append(out, model.ChatMsg{From: "user", Text: p.text, At: p.at, Kind: bus.ChatMessageKind})
+	}
+	if note := b.failed[conv]; note != "" {
+		delete(b.failed, conv)
+		out = append(out, model.ChatMsg{From: "agent", Agent: "web", Kind: bus.ChatError, Text: note, At: time.Now()})
+	}
+	if len(kept) == 0 {
+		delete(b.sent, conv)
+	} else {
+		b.sent[conv] = kept
+	}
+	return out
 }
 
-// Say records the user's message and publishes a research job on jobs.manual.
-// No agent exists yet, so the job waits in Kafka until one is started.
-func (b *Backend) Say(text string) {
+func agentName(r bus.ConversationMessageView) string {
+	if r.SenderKind == bus.SenderAgent {
+		return r.Sender
+	}
+	return ""
+}
+
+// Say sends the person's message into conversation conv on chat.messages. The
+// concierge agent answers it, and hands research to the researcher; web never
+// creates a job itself. A message that cannot be sent is not shown as sent.
+func (b *Backend) Say(conv, by, text string) {
 	if text = trim(text); text == "" {
 		return
 	}
-	now := time.Now()
-	params, _ := json.Marshal(map[string]string{"topic": text})
-	env, err := bus.NewEnvelope(b.name, bus.TypeJobRequested, bus.JobRequested{Type: "research_topic", Params: params, Origin: "manual"})
-	reply := "Your request \"" + text + "\" was sent to the agents as a job on jobs.manual. " +
-		"No agent has picked it up yet; results will appear in the review list when one does."
+	env, err := bus.NewEnvelope(b.name, bus.TypeChatMessage, bus.ChatMessage{
+		ConversationID: conv, SenderKind: bus.SenderUser, Sender: by, Kind: bus.ChatMessageKind, Content: text,
+	})
 	if err == nil {
-		env.JobID = env.MessageID
 		ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
 		defer cancel()
-		err = b.pub.Publish(ctx, bus.TopicJobsManual, env.JobID, env)
+		err = b.pub.Publish(ctx, bus.TopicChatMessages, conv, env)
 	}
 	if err != nil {
-		b.log.Error("publish job", "err", err)
-		reply = "I could not send your request to the agents (" + err.Error() + "). Please try again."
+		b.log.Error("publish chat message", "err", err)
+		b.mu.Lock()
+		b.failed[conv] = "Your message could not be sent (" + err.Error() + "). Please try again."
+		b.mu.Unlock()
+		return
 	}
 	b.mu.Lock()
-	b.chat = append(b.chat,
-		model.ChatMsg{From: "user", Text: text, At: now},
-		model.ChatMsg{From: "agent", Text: reply, At: now})
+	b.sent[conv] = append(b.sent[conv], pendingMsg{id: env.MessageID, text: text, at: time.Now()})
 	b.mu.Unlock()
 }
 

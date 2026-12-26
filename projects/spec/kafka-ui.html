@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: kafka-companion (Kafka UI)</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The operator's window on the bus: Provectus Kafka UI in a thin image of our own. Browse topics, messages, consumer groups and dead letters. Fixed configuration, loopback only.</p>
 <p><span class="st built">built</span>Image timeline-kafka-companion:0.1 (291 MB) on Docker Compose and Kubernetes, http://127.0.0.1:8081.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -82,7 +82,7 @@
 <li><a href="#use">6 Typical use</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
-<p>kafka-companion lets a developer or operator look inside Kafka: the 34 topics, the messages on them, consumer groups and lag, and the dead-letter topics (<a href="event-driven-design.html#topics-failure">failure handling</a>). It is not part of the product and no other container depends on it. It consumes any topic for display and produces nothing.</p>
+<p>kafka-companion lets a developer or operator look inside Kafka: the 44 topics, the messages on them, consumer groups and lag, and the dead-letter topics (<a href="event-driven-design.html#topics-failure">failure handling</a>). It is not part of the product and no other container depends on it. It consumes any topic for display and produces nothing.</p>
 <h2 id="image"><span class="n">2</span>Image</h2>
 <p>D14. <code>kafka/companion/Dockerfile</code> builds <code>timeline-kafka-companion:0.1</code> from <code>provectuslabs/kafka-ui:${KAFKA_UI_VERSION}</code> (default v0.7.2). 291 MB. Baked in:</p>
 <table><thead><tr><th>Variable</th><th>Value</th><th>Why</th></tr></thead><tbody>
@@ -112,7 +112,7 @@
 </li></ul>
 <h2 id="use"><span class="n">6</span>Typical use</h2>
 <ul>
-<li>Check that the topics job ran: the topic list shows 34 topics.
+<li>Check that the topics job ran: the topic list shows 44 topics.
 </li>
 <li>Watch a job: <code>job.events</code> messages, keyed by <code>job_id</code>.
 </li>

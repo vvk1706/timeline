@@ -5,6 +5,7 @@ package bus
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"time"
@@ -93,6 +94,18 @@ func NewUUID() string {
 		panic(err) // the system random source failing is not recoverable
 	}
 	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// DeriveUUID returns a uuid that is a pure function of seed. A producer that
+// must not repeat a message after a crash (an agent's reply to a given user
+// message) derives the message id from the message it answers, so the store
+// sees the same id twice and keeps one row.
+func DeriveUUID(seed string) string {
+	h := sha256.Sum256([]byte(seed))
+	b := h[:16]
+	b[6] = b[6]&0x0f | 0x50
 	b[8] = b[8]&0x3f | 0x80
 	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
 }

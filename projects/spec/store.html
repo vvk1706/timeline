@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: store</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
 <p><span class="st partial">partial</span>Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -79,13 +79,14 @@
 <li><a href="#responsibilities">3 Responsibilities</a></li>
 <li><a href="#commands">4 Command handlers</a></li>
 <li class="l2"><a href="#manual-edit">4.1 Manual edits</a></li>
-<li><a href="#projections">5 Projections</a></li>
-<li><a href="#queries">6 Query executor</a></li>
-<li><a href="#outbox">7 Outbox relay</a></li>
-<li><a href="#bus">8 Bus use</a></li>
-<li><a href="#image">9 Process and image</a></li>
-<li><a href="#testing">10 Testing</a></li>
-<li><a href="#roadmap">11 Roadmap</a></li>
+<li><a href="#conversations">5 Conversations and agent log</a></li>
+<li><a href="#projections">6 Projections</a></li>
+<li><a href="#queries">7 Query executor</a></li>
+<li><a href="#outbox">8 Outbox relay</a></li>
+<li><a href="#bus">9 Bus use</a></li>
+<li><a href="#image">10 Process and image</a></li>
+<li><a href="#testing">11 Testing</a></li>
+<li><a href="#roadmap">12 Roadmap</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>store is the <strong>only</strong> component with database credentials and the only one on the database network (<a href="db.html#access">db</a>). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
@@ -105,6 +106,7 @@
 <tr><td>Projections</td><td>Consume <code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>job.events</code> and <code>agent.heartbeat</code> and keep <code>job</code>, <code>job_event</code>, <code>job_result</code>, <code>agent_status</code> up to date (<a href="data-model.html#jobs">data model</a>).</td></tr>
 <tr><td>Query executor</td><td>Consume <code>query.requests</code>, compile the AST to SQL, run it, publish a paged reply on <code>query.replies</code>.</td></tr>
 <tr><td>Lookup service</td><td>Answer <code>lookup.requests</code> from the Resolver on <code>lookup.replies</code>.</td></tr>
+<tr><td>Conversation writer (0.6)</td><td>Consume <code>chat.messages</code> and <code>agent.log</code> and write <code>conversation</code>, <code>conversation_message</code> and <code>agent_log</code> (<a href="store.html#conversations">below</a>).</td></tr>
 <tr><td>Outbox relay</td><td>Publish rows of the <code>outbox</code> table as <code>cohort.published</code> and <code>dictionary.changed</code>, then mark them sent.</td></tr>
 <tr><td>Migrations and topics</td><td>The same image later runs the one-shot commands <code>store migrate</code> and <code>store topics</code> (<a href="migrate.html">migrate</a>, <a href="topics.html">topics</a>).</td></tr>
 </tbody></table>
@@ -137,9 +139,20 @@
 <p>The query kind <code>usage</code> returns the same counts, so web can show them before the person asks. The checks run in the store (G12); web never decides them.</p>
 <p>The store stores descriptions as they arrive and applies no length limit (D22); it rejects only an empty required description. Handling rule: for every command, in <strong>one transaction</strong>: check <code>processed_message (message_id, consumer)</code>, apply the change, insert the outbox rows, record the message id. A redelivered command has no second effect. Offsets are committed after the transaction.</p>
 <p>Reply: a command that sets <code>reply_to</code> gets a <code>command.result.v1</code> with the same <code>correlation_id</code>: <code>ok</code>, a <code>code</code> (<code>invalid</code>, <code>not_found</code>, <code>conflict</code>, <code>duplicate</code>, <code>internal</code>), the created <code>id</code> or a batch count. A duplicate delivery is answered <code>ok</code> with <code>duplicate=true</code>. A command without <code>reply_to</code> is fire and forget. Field definitions: <code>internal/bus/messages.go</code> and <a href="apis.html#bus-api">APIs</a>.</p>
-<h2 id="projections"><span class="n">5</span>Projections</h2>
+<h2 id="conversations"><span class="n">5</span>Conversations and agent log</h2>
+<p>Since 0.6 the store persists the dialog and the agents' log (D28). It is the only writer; web and the agents never touch these tables.</p>
+<ul>
+<li><strong><code>HandleChat</code></strong> (<code>internal/store/conversation.go</code>) consumes <code>chat.message.v1</code>. It checks the message (<code>conversation_id</code> at most 100 characters, <code>sender_kind</code> user or agent, a sender, a <code>kind</code> of message, handoff, llm_call or error, non-empty content; there is <strong>no length limit</strong> on the content, D22), creates the <code>conversation</code> row on the first message (<code>started_by</code> is the first user), and inserts the message with <code>ON CONFLICT (message_id) DO NOTHING</code>, so a redelivered message adds no row. A message that is wrong on its merits is logged and dropped, because a retry cannot fix it; only a database failure returns an error and sends the message through the retry topics.
+</li>
+<li><strong><code>HandleAgentLog</code></strong> does the same for <code>agent.log.v1</code> into <code>agent_log</code> (level one of debug, info, warn, error; an agent, an event and a message are required).
+</li>
+<li><strong>Query <code>conversation</code></strong> (params <code>{id, limit}</code>) returns the last <code>limit</code> messages (default 200, at most 1000) of a conversation, oldest first, with the model, tokens and latency of model calls. Unknown conversations return an empty list.
+</li>
+<li>The store does not decide who may read a conversation: any holder of the id can (the id is a random uuid in the browser's cookie; D11 has no login). The tables hold what people typed, so a backup and the read-only role <code>companion_ro</code> see it too.
+</li></ul>
+<h2 id="projections"><span class="n">6</span>Projections</h2>
 <p>The job queue is Kafka, not the database. The store builds read-only tables from event topics so the console can list, filter and review jobs through query requests. <code>job_event.message_id</code> is unique, which makes the projection idempotent. Details of the tables: <a href="data-model.html#jobs">data model</a>.</p>
-<h2 id="queries"><span class="n">6</span>Query executor</h2>
+<h2 id="queries"><span class="n">7</span>Query executor</h2>
 <ul>
 <li>Input: the query AST sent by web (never SQL), plus paging. Output: a reply with <code>correlation_id</code>, page number, total and items.
 </li>
@@ -153,14 +166,14 @@
 </li>
 <li>Replies live on short-retention topics (1 day).
 </li></ul>
-<h2 id="outbox"><span class="n">7</span>Outbox relay</h2>
+<h2 id="outbox"><span class="n">8</span>Outbox relay</h2>
 <p>The change and its outbox row commit together. A relay polls <code>outbox</code> where <code>sent_at IS NULL</code> every <code>OUTBOX_POLL_INTERVAL</code> (200 ms), publishes with an idempotent producer and <code>acks=all</code>, then sets <code>sent_at</code>. A crash can duplicate an event but never lose one. Old <code>processed_message</code> rows are pruned after <code>PROCESSED_RETENTION</code> (168 h).</p>
-<h2 id="bus"><span class="n">8</span>Bus use</h2>
+<h2 id="bus"><span class="n">9</span>Bus use</h2>
 <table><thead><tr><th>Produces</th><th><code>query.replies</code> (queries and command results), <code>lookup.replies</code> (planned), <code>cohort.published</code> (also carries <code>connection.changed.v1</code>), <code>dictionary.changed</code>, <code>settings.changed</code> (planned) (outbox)</th></tr></thead><tbody>
-<tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code> (built); <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code> (planned)</td></tr>
+<tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code>, <code>chat.messages</code>, <code>agent.log</code> (built; the last two since 0.6); <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code> (planned)</td></tr>
 </tbody></table>
-<p>Failed commands go through <code>store.commands.retry.1m|10m|1h</code> and finally <code>store.commands.dlq</code> (<a href="event-driven-design.html#topics-failure">failure handling</a>).</p>
-<h2 id="image"><span class="n">9</span>Process and image</h2>
+<p>Failed commands go through <code>store.commands.retry.1m|10m|1h</code> and finally <code>store.commands.dlq</code>; the same holds for <code>chat.messages</code> and <code>agent.log</code>, which the store reads in the groups <code>store-chat</code> and <code>store-agent-log</code> (<a href="event-driven-design.html#topics-failure">failure handling</a>).</p>
+<h2 id="image"><span class="n">10</span>Process and image</h2>
 <ul>
 <li>Binary <code>cmd/store</code> runs the service. The subcommands <code>migrate</code> and <code>topics</code> are planned. One Dockerfile <code>cmd/store/Dockerfile</code>, same pattern as web (<a href="building-blocks.html#images">images</a>).
 </li>
@@ -172,9 +185,9 @@
 </li>
 <li>Compose service: <code>store</code> in <code>deployments/docker/docker-compose.yml</code> (read-only root, <code>cap_drop: ALL</code>, <code>no-new-privileges</code>, secret <code>db_store_password</code>). Kubernetes: no manifest yet.
 </li></ul>
-<h2 id="testing"><span class="n">10</span>Testing</h2>
+<h2 id="testing"><span class="n">11</span>Testing</h2>
 <p>Built: unit tests of validation and publish policy (<code>internal/store/store_test.go</code>); database tests (<code>store_db_test.go</code>) that run against a prepared database given by <code>TEST_DB_URL</code> and skip without it; bus tests (<code>internal/bus</code>). Planned: integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same <code>message_id</code> twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
-<h2 id="roadmap"><span class="n">11</span>Roadmap</h2>
+<h2 id="roadmap"><span class="n">12</span>Roadmap</h2>
 <ol>
 <li>M0: skeleton, command consumer, <code>processed_message</code>, outbox relay, hello round trip with web.
 </li>

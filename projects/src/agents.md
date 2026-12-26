@@ -1,8 +1,8 @@
 title: Container: agents
 group: container
 order: 20
-status: planned Not built. Nothing consumes `jobs.manual`; web shows a mock agent with five canned topics only without the store (M1 builds the real one, M4 adds the LLM).
-summary: The only container that calls the internet and the LLM. A Go worker process that runs the research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, reliability and safety. It has no database connection.
+status: partial Since 0.6 the container is built with three agents (concierge, researcher, resolver) on the Gemini API, a conversation and agent log in the database, and a dialog in web. Not built: fetching and extraction from web pages, the scheduler, the connection builder, pause and cancel.
+summary: The only container that calls the internet and the LLM. A Go worker process with three agents today (concierge, researcher, resolver) on the Gemini API, and the target research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, the conversation log, reliability and safety. It has no database connection.
 ---
 ## Role {#role}
 
@@ -10,9 +10,46 @@ agents collects, structures and proposes information. It is the **only** contain
 
 The worker runs a configurable number of goroutines per agent type. Each agent type is a Kafka consumer group on one topic. A job is created either by the scheduler (automatic backfill, `jobs.scheduled`) or by the user in the Agent Console (`jobs.manual`, see [the console](agents#console)).
 
-> **Implementation status.** The agents container is not built: there is no `cmd/agents`, and `jobs.manual` messages from web are published and not consumed. What exists around it: the store commands an agent will use (`entity.upsert`, `location.upsert`, `cohort.upsert`, `connection.upsert`, `raw_document.save`, `review.decide`) and the job tables in the database (with mock rows). The Agents tab of web shows database candidates and review screens, or a mock agent without `KAFKA_BROKERS` ([web](web#backend)); they are the target look of the console ([web UI](web-ui#agent-console)). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent; that path is specified in [store](store#commands) and not yet built in web.
+> **Implementation status.** Built in 0.6: `cmd/agents` with the three agents of [the roster](agents#roster), the Gemini client (`internal/llm`), the agent log, the heartbeat, retry and dead letter handling, and the Dockerfile, Compose service and Kubernetes Deployment. The dialog in the Agents tab of web talks to them over Kafka ([web UI](web-ui#agent-console)). Not built: the fetch pipeline below (seeder, discovery, fetcher, extractor with source quotes, geocoder, validator, deduplicator), the scheduler, the connection builder and `job.control`. Until the fetch pipeline exists, **the researcher works from what the model knows**: every source it attaches is a search link in the encyclopedia, labelled "suggested by the language model, not verified", and every proposal waits for a person ([publishing](agents#publishing)). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent ([store](store#commands)).
+
+## Roster (built in 0.6) {#roster}
+
+One process, three agents. Each agent is a Kafka consumer group of its own (`agent-concierge`, `agent-researcher`, `agent-resolver`); `AGENT_TYPES` selects which of them a container runs (default all three). Each one is a plain function over one topic, so a stage can later move into its own container without a change in the messages.
+
+| Agent | Reads | Does | Writes |
+|---|---|---|---|
+| **concierge** | `chat.messages` (user messages only) | Reads the last turns of the conversation (a `conversation` query to the store), asks the model for a JSON answer `{action: reply or research, reply, topic}`, says the reply in the conversation and, for `research`, creates the job. It answers questions about history and the map itself and never writes to the map. A message older than 15 minutes is skipped (a new consumer group starts at the beginning of the topic). | `chat.messages` (an `llm_call`, the reply, a `handoff`), `jobs.manual` |
+| **researcher** | `jobs.manual` (type `research_topic`) | Asks the model, with a JSON schema, for at most `max_items` (default 8, cap 20) dated and placed facts about the topic. It lists the active categories from the store in the prompt, drops invalid items (no place, years backwards, confidence outside 0 to 1), removes month and day before 3000 BCE, and publishes the rest **by name**. | `cohort.candidates`, `job.events`, `chat.messages` |
+| **resolver** | `cohort.candidates` | Reads the entity and location dictionaries (`entities`, `locations` queries) and matches each name case-insensitively; a name that two rows share is **not** matched (a new row is better than a wrong link). It creates the missing rows with `entity.upsert` and `location.upsert` (status `auto`, a point only when the model gave coordinates), then sends one `cohort.upsert` per candidate with `generated = true`, **no** `auto_publish`, a source link and the tag `agent:researcher`. The store applies the [publishing policy](agents#publishing): confidence below 0.5 is rejected, otherwise `needs_review`. It reports the result to the conversation. | `store.commands`, `chat.messages`, `job.events` |
+
+```
+person --chat.message--> chat.messages --> concierge --job.requested--> jobs.manual --> researcher
+                                              |                                             |
+                                              +--reply, handoff, llm_call--> chat.messages  +--cohort.candidates.v1 (names)--> resolver
+                                                                                                                                 |
+                       store (conversation_message, agent_log) <-- chat.messages, agent.log        entity/location/cohort.upsert --> store
+```
+
+Rules shared by the three:
+
+- **The LLM produces names, never ids.** The resolver is the only place where names become ids.
+- **Idempotent replies.** The message id of an agent's reply, of a job and of a candidate message is derived from the message it answers (`bus.DeriveUUID`). After a crash and a redelivery the same ids are sent again and the store keeps one row ([event-driven design](event-driven-design#reliability)).
+- **Retry.** A failure that may go away (the store does not answer) returns an error, and the message travels through the retry topics (1 m, 10 m, 1 h) and then the dead-letter topic. A failure on the merits (the store refuses a proposal, the model answers nonsense) is told to the person and logged, not retried. `jobs.manual` and `cohort.candidates` have their retry tiers read by the researcher and the resolver; the concierge reads only the main `chat.messages` topic, because the store reads that topic's retry tiers ([topics](event-driven-design#topics-failure)).
+- **Untrusted text.** The text of a person goes only into the `Messages` of a model call, never into the system prompt, and the prompts say that it is data. The answer must follow a JSON schema; an answer that does not is turned into a plain reply or a told failure.
+- **Not configured is an answer.** Without a key (or when the daily token budget is used up) the agents still start, and tell the person why they cannot answer, in the dialog.
+
+## Conversation log {#conversation-log}
+
+D28. Everything the agents say and do is recorded twice: on Kafka and in the database.
+
+- **`chat.messages`** (`chat.message.v1`): the dialog. Each message has a `kind`: `message` (a bubble), `handoff` (one agent passes work to another, with the job id), `llm_call` (one language-model call: model, prompt and completion tokens, latency) and `error` (an agent could not do what was asked). `sender_kind` is `user` or `agent`; `sender` is the person id (`EDITOR_ID`) or the agent name.
+- **`agent.log`** (`agent.log.v1`): operational lines with a level, the agent, an event name (`started`, `job.started`, `llm.error`, `candidate.skipped`), a message and the ids of the conversation and the job. A line holds names, ids and counts, never the key and never the text of a person. Publishing never blocks an agent: lines wait in a queue of 512 and are dropped, with a line on stderr, when Kafka is gone. Every line is also written to stderr.
+- **In the database** the [store](store#conversations) consumes both topics and writes `conversation_message` and `agent_log` ([data model](data-model#conversations)); the message id is the idempotency key, so a redelivery adds no row. web reads a conversation through the `conversation` query. The database copy is what the [db-companion](db-companion) and a later [agents-companion](agents-companion) can show.
+- **Token budget.** `MAX_TOKENS_PER_DAY` counts the prompt and completion tokens of every call per UTC day; at the limit the next call is refused with a message to the person and the heartbeat reports `tokens_today`. The count is per process and restarts with it.
 
 ## Flow {#flow}
+
+This section and the stages below are the **target pipeline**; the roster above is what is built.
 
 Every stage hands its result to the next as a Kafka message:
 
@@ -168,10 +205,11 @@ Manual jobs start with "publish automatically" **off** (default): everything the
 
 D9: the LLM is configuration, not code.
 
-- Keys: provider kind (OpenAI-compatible API or a local model server), base URL, model name, API key (a secret from the environment or a mounted file, never in Kafka messages or logs), temperature, maximum tokens per call, daily token budget, per-job cap.
-- **Stage 1 (now):** read from environment variables or a config file when agents start. A change means restarting the container.
+- Keys: provider kind, base URL, model name, API key (a mounted secret file, never in the environment, Kafka messages or logs), temperature, maximum tokens per call, daily token budget, per-job cap.
+- **Built (0.6): the Gemini API.** `internal/llm/gemini.go` calls `POST {base}/v1beta/models/{model}:generateContent` with the key in the `x-goog-api-key` header (never in the URL or an error text), a system instruction, the conversation turns, `temperature`, `maxOutputTokens` and, for structured answers, `responseMimeType: application/json` with a `responseJsonSchema`. It retries a 429 or a 5xx with doubling delays, skips the model's thinking parts, and treats an answer cut by the token limit as an error when a schema was asked for. Settings: `LLM_API_KEY_FILE` (default none), `LLM_MODEL` (default `gemini-3.5-flash-lite`), `LLM_BASE_URL` (default `https://generativelanguage.googleapis.com`), `LLM_TEMPERATURE` (0.2), `LLM_MAX_OUTPUT_TOKENS` (8192), `MAX_TOKENS_PER_DAY` (0 = no limit; Compose sets 500000).
+- **Stage 1 (now):** read from environment variables and the key file when agents start. A change means restarting the container (`make agents`).
 - **Stage 2 (later):** the [command-center](command-center) container edits the same keys. The store saves them in the `setting` table and publishes them on a compacted topic `settings.changed`; agents pick them up without a restart ([settings flow](command-center#settings)). The command-center also manages agents, schedules, budgets and the kill switch. It is not part of M1 to M4 ([roadmap](quality-roadmap#roadmap)).
-- Agents reach the model through one Go interface, `LLMClient`. A new provider is one new implementation and no pipeline change.
+- Agents reach the model through one Go interface, `llm.Client` (`Generate`, `Model`). A new provider is one new implementation and no change in the agents; the tests use a fake client and a fake API server.
 - Every `extraction_run` records provider, model and `prompt_version`, so results of different models can be compared and re-run.
 
 ## Reliability {#reliability}
@@ -224,7 +262,7 @@ Common options: maximum documents, maximum LLM tokens, allowed domains, language
 - Approve, reject and edit are `store.commands` messages. Approved rows become `published`; the store emits `cohort.published` and web invalidates the cached map for the affected decades, so the cohort appears within about a second.
 - Preview: a "show on map" link opens `/map` with `job=ID`, so only that job's results are drawn (a query facet), highlighted before approval.
 
-Built today: the dialog (publishes the job; no agent answers), the candidate list read from the database, Approve, Reject and "Approve all above" as `review.decide` commands to the store (see [web](web#status)). On the mock backend the same screens run against canned topics.
+Built today: the dialog with the three agents (since 0.6; the concierge creates the job, not web), the candidate list read from the database, Approve, Reject and "Approve all above" as `review.decide` commands to the store (see [web](web#status)). Job pages, progress streaming and the request forms below are not built. On the mock backend (no `KAFKA_BROKERS`) the same screens run against canned topics.
 
 ### Safety and limits {#safety}
 
@@ -238,21 +276,22 @@ Execute arbitrary code or SQL. The console creates only jobs of the fixed types 
 
 ## Bus use {#bus}
 
-| Produces | `jobs.scheduled`, `doc.fetched`, `cohort.candidates`, `job.events`, `agent.heartbeat`, `store.commands` (including `connection.upsert`), `lookup.requests` (and retry and dead-letter topics of the topics it consumes) |
+| Produces | built: `jobs.manual` (concierge), `cohort.candidates`, `chat.messages`, `agent.log`, `job.events`, `agent.heartbeat`, `store.commands` (entity, location and cohort upserts), `query.requests`. Planned: `jobs.scheduled`, `doc.fetched`, `connection.upsert`, `lookup.requests` (and retry and dead-letter topics of the topics it consumes) |
 |---|---|
-| Consumes | `jobs.manual`, `jobs.scheduled`, `job.control`, `doc.fetched`, `cohort.candidates`, `lookup.replies`, `cohort.published`, `dictionary.changed` |
+| Consumes | built: `chat.messages`, `jobs.manual`, `cohort.candidates`, `query.replies`. Planned: `jobs.scheduled`, `job.control`, `doc.fetched`, `lookup.replies`, `cohort.published`, `dictionary.changed` |
 
 Message shapes: [APIs](apis#bus-api).
 
 ## Process and image {#image}
 
-- Binary `cmd/agents` (planned), one Dockerfile `cmd/agents/Dockerfile` in the same pattern as web ([building blocks](building-blocks#images)): static Go binary on distroless, non-root, read-only root file system.
-- Networks: `busnet` and `internet`. No published port.
-- Environment: `KAFKA_BROKERS`, `AGENT_CONCURRENCY`, `AGENT_TYPES`, `SCHEDULER`, `LLM_*`, `MAX_TOKENS_PER_DAY`, `ALLOWED_DOMAINS`, `CONTACT_EMAIL` ([configuration](building-blocks#config)). The LLM key is a mounted secret file.
+- Binary `cmd/agents` (built, 0.6), one Dockerfile `cmd/agents/Dockerfile` in the same pattern as web ([building blocks](building-blocks#images)): static Go binary on distroless, non-root, read-only root file system.
+- Networks: `busnet` and `internet` (outbound only). No published port; an internal health port `HEALTH_ADDR` (`:8082`) serves `/healthz`, and `agents -healthcheck` probes it.
+- Environment (built): `KAFKA_BROKERS`, `AGENT_ID` (default `agents-<host>`), `AGENT_TYPES`, `HEALTH_ADDR`, `LLM_API_KEY_FILE`, `LLM_MODEL`, `LLM_BASE_URL`, `LLM_TEMPERATURE`, `LLM_MAX_OUTPUT_TOKENS`, `MAX_TOKENS_PER_DAY`. Planned: `AGENT_CONCURRENCY`, `SCHEDULER`, `ALLOWED_DOMAINS`, `CONTACT_EMAIL` ([configuration](building-blocks#config)). The LLM key is a mounted secret file: `make gemini-key KEY=...` writes `deployments/docker/secrets/gemini_api_key` (git-ignored); in Kubernetes `make gemini-secret KEY=...` creates the Secret `gemini-secrets`. The file may be empty or missing: the agents then answer that the LLM is not configured.
 - Compose service and start order: [target additions](building-blocks#compose-target).
 
 ## Roadmap {#roadmap}
 
+0. Done in 0.6: concierge, researcher and resolver on the Gemini API, the conversation and agent log, the heartbeat, retry and dead letter ([roster](agents#roster)). This is a first slice of M1 and M4; the items below remain.
 1. M1: job messages with retry and dead letter, fetcher, Wikidata mapper, Resolver with lazy parents and state lineages, geocoder, validator, dedupe, publish policy, heartbeat.
 2. M4: Wikipedia pages, LLM extractor with guards, paste text and fetch URL jobs, ambiguity picking, the evaluation set of about 200 verified cohorts.
 3. M8 (unscheduled): the connection builder ([connections](agents#connections)).

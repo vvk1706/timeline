@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: web</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The presentation container. Server-rendered HTML pages with an inline SVG Earth map, a query panel, the Agents tab, and small optional scripts. It is the only container a user talks to. Its UI is specified in a separate document.</p>
 <p><span class="st built">built</span>Runs on the store over Kafka when <code>KAFKA_BROKERS</code> is set (Docker Compose does this by default), otherwise on an in-memory mock (Kubernetes today). Image chronomap-web:0.1, 11 MB.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -91,12 +91,12 @@
 <h2 id="status"><span class="n">2</span>Status</h2>
 <table><thead><tr><th>Capability</th><th>State</th></tr></thead><tbody>
 <tr><td>Map tab: map, query panel, results, selected card</td><td>built</td></tr>
-<tr><td>Agents tab: map, dialog with the agent, review (approve, reject, approve all)</td><td>built (mock agent)</td></tr>
+<tr><td>Agents tab: map, dialog with the agents, review (approve, reject, approve all)</td><td>built (0.6: real agents over Kafka; the mock agent without <code>KAFKA_BROKERS</code>)</td></tr>
 <tr><td>Zoom and pan, live in-place query, hover link, time gauge</td><td>built</td></tr>
 <tr><td>Static assets embedded in the binary, <code>/healthz</code>, health command</td><td>built</td></tr>
 <tr><td>Security headers, request body limit, HTML escaping</td><td>built</td></tr>
 <tr><td>Kafka client, query request/reply, reply cache (<code>internal/remote</code>): categories, published cohorts, candidates, review decisions</td><td>built (Docker Compose); Kubernetes: <code>web.yaml</code> has no <code>KAFKA_BROKERS</code> and there is no store manifest, so web there runs on the mock</td></tr>
-<tr><td>Agents tab dialog: sends <code>job.requested</code> on <code>jobs.manual</code> and answers that no agent has picked it up</td><td>built; no agent consumes the job</td></tr>
+<tr><td>Agents tab dialog: sends <code>chat.message.v1</code> on <code>chat.messages</code>, reads the conversation back with the <code>conversation</code> query, reloads itself while the agents work (meta refresh), conversation id in a cookie</td><td>built (0.6)</td></tr>
 <tr><td>Edit tab: create, edit and delete cohorts, entities, locations and connections, tagged with the user id and the time (G3, D7, D27)</td><td>built (0.5)</td></tr>
 <tr><td>Manual edit of categories and connection categories</td><td>planned (M10)</td></tr>
 <tr><td>Query AST, facets and coverage from the store (filters still run in web over the full list)</td><td>planned (M2, M3)</td></tr>
@@ -111,7 +111,7 @@
 <tr><td><code>Cohorts()</code></td><td>All published cohorts.</td><td><code>query.requests</code> kind <code>cohorts</code>; cached 30 s, cleared by <code>cohort.published</code></td></tr>
 <tr><td><code>Cohort(id)</code></td><td>One cohort, for the selected card.</td><td><code>query.requests</code> kind <code>cohort</code>, or the cached list</td></tr>
 <tr><td><code>Candidates()</code></td><td>Candidates with status pending, approved or rejected.</td><td><code>query.requests</code> kind <code>candidates</code> (job projection planned)</td></tr>
-<tr><td><code>Chat()</code>, <code>Say(text)</code></td><td>The dialog with the agent. <code>Say</code> creates a job and candidates.</td><td><code>jobs.manual</code> publish (built); replies from <code>job.events</code> (planned: today the dialog says that no agent has picked the request up)</td></tr>
+<tr><td><code>Chat(conv)</code>, <code>Say(conv, by, text)</code></td><td>The dialog of one conversation. <code>Say</code> publishes the person's message (0.6).</td><td><code>chat.messages</code> publish (built); <code>Chat</code> is the <code>conversation</code> query plus the person's own messages that the store has not stored yet (shown for at most 10 minutes). web never creates a job: the concierge does.</td></tr>
 <tr><td><code>Review(id, approve)</code>, <code>ApproveAbove(min)</code></td><td>Decisions.</td><td><code>store.commands</code> <code>review.decide.v1</code>, with <code>reply_to</code>; the cache is cleared after the answer</td></tr>
 <tr><td><code>Categories()</code></td><td>The editable categories.</td><td><code>query.requests</code> kind <code>categories</code>; cached 60 s</td></tr>
 </tbody></table>
@@ -156,12 +156,12 @@
 <li>Planned: CSRF tokens on POST, rate limit on job creation, a limit on concurrent manual jobs. A login (basic auth or reverse proxy) is required before any non-local deployment, and then <code>EDITOR_ID</code> is replaced by the logged-in user (Q25).
 </li></ul>
 <h2 id="bus"><span class="n">7</span>Bus use</h2>
-<table><thead><tr><th>Produces</th><th>built: <code>store.commands</code> (review decisions; manual upserts and the four deletes with <code>edited_by</code>), <code>query.requests</code>, <code>jobs.manual</code>. Planned: <code>job.control</code>, category edits</th></tr></thead><tbody>
+<table><thead><tr><th>Produces</th><th>built: <code>store.commands</code> (review decisions; manual upserts and the four deletes with <code>edited_by</code>), <code>query.requests</code>, <code>chat.messages</code> (0.6; replaces the <code>jobs.manual</code> that web published before). Planned: <code>job.control</code>, category edits</th></tr></thead><tbody>
 <tr><td>Consumes</td><td>built: <code>query.replies</code>, <code>cohort.published</code> and <code>dictionary.changed</code> (cache invalidation; a manual write also clears the caches at once). Planned: <code>job.events</code> (own consumer group, for SSE), <code>agent.heartbeat</code> ("no agent online")</td></tr>
 </tbody></table>
 <p>Query and command timeout is 5 s (built). Planned: pages that must render when the store is slow show an HTML "data is loading" shell with a meta refresh. Query timeout 5 s, then an error page with a Retry link. A rendered-map cache keyed by (normalised query, viewport) lives in web memory and is invalidated by the two events; facet counts are cached for a short TTL (60 s).</p>
 <h2 id="config"><span class="n">8</span>Configuration</h2>
-<p>See <a href="building-blocks.html#config">building blocks</a>. Built: <code>HTTP_ADDR</code>, <code>KAFKA_BROKERS</code>. Compose adds <code>WEB_PORT</code> for the published host port.</p>
+<p>See <a href="building-blocks.html#config">building blocks</a>. Built: <code>HTTP_ADDR</code>, <code>KAFKA_BROKERS</code>, <code>EDITOR_ID</code> (also the person id on chat messages). Compose adds <code>WEB_PORT</code> for the published host port.</p>
 <h2 id="build-run"><span class="n">9</span>Build and run</h2>
 <table><thead><tr><th>Task</th><th>Command</th></tr></thead><tbody>
 <tr><td>Unit tests</td><td><code>go vet ./... &amp;&amp; go test ./...</code></td></tr>

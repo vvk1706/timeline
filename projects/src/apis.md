@@ -12,10 +12,10 @@ summary: Every interface of the system on one page: the bus API (topics and payl
 | Query string (the query is a URL) | Browser and web | stage 1 built | [below](apis#query-params) |
 | Server-Sent Events | web to Browser | planned | [below](apis#sse) |
 | JSON read API | Tools and web | planned | [below](apis#json-api) |
-| Bus API (Kafka topics) | All containers | built for store and web (commands, queries, events); agents planned | [event-driven design](event-driven-design#topics) |
+| Bus API (Kafka topics) | All containers | built for store, web and agents (commands, queries, events, dialog, log) | [event-driven design](event-driven-design#topics) |
 | Health | Orchestrator and web | built for web, store and Kafka UI | [below](apis#health) |
 | Kafka UI | Browser and Kafka | built | [Kafka UI](kafka-ui) |
-| Companions (database, agents) | Browser and the operated container | database: built (pgAdmin, read-only); agents: planned | [db-companion](db-companion), [agents-companion](agents-companion) |
+| Companions (database, agents) | Browser and the operated container | database: built (pgAdmin, read-only); agents: planned (since 0.6 the dialog and log are in the database, so a read-only view can show them) | [db-companion](db-companion), [agents-companion](agents-companion) |
 | Command center | Browser and the control bus | planned | [command-center](command-center) |
 
 ## HTTP routes of the web container {#web-routes}
@@ -28,8 +28,8 @@ These routes exist in `internal/web/web.go`, run on the store over Kafka (or on 
 |---|---|---|
 | `GET /` | Redirect (303) to `/map`. | none |
 | `GET /map` | Map tab: map, query panel, results, selected card. | The [query string](apis#query-params) and `sel` (cohort id). |
-| `GET /agents` | Agents tab: map with published cohorts (solid) and pending candidates (dashed), dialog with the AI agent (no agent answers yet on the store backend), review list. | `from`, `to` narrow the map (years only); `sel` selects a candidate; `notice` shows a message after "Approve all". |
-| `POST /agents/chat` | Send a message to the agent. 303 to `/agents#chat-end`. | form: `text`. The mock caps it at 500 characters and the body at 8 KB as transport safeguards; the data model has no limit on descriptions (D22). |
+| `GET /agents` | Agents tab: map with published cohorts (solid) and pending candidates (dashed), the dialog with the agents (0.6: your messages, the answers of the concierge, researcher and resolver, their hand-offs and every model call with tokens and time), review list. While the agents are working the page reloads itself every 4 s with `<meta http-equiv="refresh">` (no script needed). | `from`, `to` narrow the map; `sel` marks a candidate; `notice` shows a message. The cookie `chronomap_conversation` (HttpOnly, SameSite=Lax, 30 days) names the browser's conversation. |
+| `POST /agents/chat` | Send a message to the agents: web publishes `chat.message.v1` on `chat.messages` and the concierge answers. 303 to `/agents#chat-end`. | form: `text` (no length limit on the text, D22; the body is capped at 8 KB as a transport safeguard). The conversation id comes from the cookie; a missing or malformed cookie gets a new id. |
 | `POST /agents/review` | Approve or reject. 303 to `/agents#review`. | form: `action` = `approve`, `reject` or `approve_all`; `id` for the first two; `min` (0.5 to 0.9) for `approve_all`. |
 | `GET /edit` | Edit tab: the Map layout (map, query panel, results) with an editor under the map. Markers and result rows link to `/edit?sel=`. | The [query string](apis#query-params), `sel` (cohort id), `do` = `new`, `entity`, `location` or `connection` (which form), `id` (the entity, location or connection to edit), `dq` (name search in the entity and location lists), `notice` (message after a save). |
 | `POST /edit/{kind}/save` | Create (`id` empty or 0) or change a row; `kind` = `cohort`, `entity`, `location` or `connection`. 303 to `/edit` with a notice; a refusal re-renders the form with the typed values and the reason (422). | form fields of each kind (see [Edit tab](web-ui#edit-tab)), `back` = the query string to return to. |
@@ -116,22 +116,25 @@ The contract between containers is the topic catalogue and envelope in [event-dr
 
 | Type | Topic | Payload (summary) |
 |---|---|---|
-| `job.requested.v1` (web publishes it, nobody consumes it yet) | `jobs.manual`, `jobs.scheduled` | job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run). |
+| `job.requested.v1` (built, 0.6, type `research_topic`) | `jobs.manual`, `jobs.scheduled` | job type, parameters, options (max documents, max tokens, allowed domains, language, publish automatically, dry run). Since 0.6 the **concierge** publishes it, not web; the params of `research_topic` are `{topic, conversation_id, requested_by, max_items}` and the job id is the message id. The researcher consumes it. |
 | `job.control.v1` | `job.control` | action = pause, resume, cancel. |
 | `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | step, message, counters, result rows. |
 | `doc.fetched.v1` | `doc.fetched` | raw_document_id, url, section number, text. |
-| `cohort.candidate.v1` | `cohort.candidates` | extractor JSON: entity name, what, category slug, place name, when, quote. |
+| `cohort.candidate.v1` (planned) | `cohort.candidates` | extractor JSON: entity name, what, category slug, place name, when, quote. |
+| `cohort.candidates.v1` (built, 0.6) | `cohort.candidates` | the whole result of one research job: `{job_id, conversation_id, topic, model, requested_by, candidates[]}`. A candidate holds **names**: title, summary, category slug, `entity{name,kind}`, `place{name,kind,lat,lon}`, years, optional month and day, calendar, precision, `display_date`, confidence, `source_title`. The resolver consumes it. |
+| `chat.message.v1` (built, 0.6) | `chat.messages` | one line of a conversation: `conversation_id`, `sender_kind` (`user` or `agent`), `sender` (person id or agent name), `recipient`, `kind` (`message`, `handoff`, `llm_call`, `error`), `content` (no length limit), `job_id`, and for `llm_call` the `model`, `prompt_tokens`, `completion_tokens`, `latency_ms`; `data` is free JSON. The envelope `message_id` is the idempotency key of the stored row. |
+| `agent.log.v1` (built, 0.6) | `agent.log` | one log line of an agent: `level` (`debug`, `info`, `warn`, `error`), `agent`, `instance`, `event` (a short machine name such as `llm.error`), `message`, `conversation_id`, `job_id`, `data`. Never carries the API key or the text of a person. |
 | `raw_document.save.v1`, `entity.upsert.v1`, `location.upsert.v1`, `cohort.upsert.v1`, `review.decide.v1`, `category.edit.v1` (built) | `store.commands` | the data to write. The four upserts accept `edited_by` (0.5): the command is then a manual edit, the store tags the row with the user id and the time and answers `conflict` instead of merging ([rules](data-model#manual-edit)). Details: `category.edit` has an action (create, update, archive, restore, merge); `entity.upsert` and `location.upsert` match an existing row by id, authority id or name; `cohort.upsert` applies the publish policy when no status is given; `review.decide` targets `cohort`, `connection` or `cohorts_above` with approve or reject; `raw_document.save` checks that the id is the sha256 of the body. |
 | `command.result.v1` (built) | `query.replies` | the store's answer to a command: ok, code (`invalid`, `not_found`, `conflict`, `duplicate`, `internal`), created id, ids or count. |
 | `connection.upsert.v1` (built), `connection.category.edit.v1` (planned) | `store.commands` | a connection: two cohort ids, direction, category slug, description, effect (and the reverse effect for a two-way link), evidence, confidence; or an edit of the connection category list. |
 | `entity.delete.v1`, `location.delete.v1`, `cohort.delete.v1`, `connection.delete.v1` (built, 0.5) | `store.commands` | `{id, edited_by, with_connections?}`: remove a row on the request of a person; refused with `conflict` while something points at it ([rules](data-model#manual-edit)). |
 | `setting.set.v1`, `agent.control.v1` (planned) | `store.commands`, `agent.control` | an operator command from the [command-center](command-center#settings). |
-| `query.run.v1` (built, fixed kinds) | `query.requests` | kind `ping`, `categories`, `cohorts`, `candidates`, `cohort` or `connections`, typed params, offset and limit. Added in 0.5: `cohorts_all` (every status, also without a place), `entities` and `locations` (every row with the number of cohorts that use it), `connection_categories`, and `usage` (params `{target, id}`: what still points at a row). `cohort` (one id) also returns every entity and location link with its role; `connections` includes both titles and every status unless `published_only`. The AST form is planned. |
+| `query.run.v1` (built, fixed kinds) | `query.requests` | kind `ping`, `categories`, `cohorts`, `candidates`, `cohort` or `connections`, typed params, offset and limit. Added in 0.5: `cohorts_all` (every status, also without a place), `entities` and `locations` (every row with the number of cohorts that use it), `connection_categories`, and `usage` (params `{target, id}`: what still points at a row). Added in 0.6: `conversation` (params `{id, limit}`: the last `limit` messages of one conversation, oldest first; default 200, at most 1000). `cohort` (one id) also returns every entity and location link with its role; `connections` includes both titles and every status unless `published_only`. The AST form is planned. |
 | `query.reply.v1` (built) | `query.replies` | kind, ok, offset, next (0 on the last page), total, items. Coverage and facets are planned. |
 | `lookup.run.v1` / `lookup.reply.v1` | `lookup.*` | dictionary or authority lookup. |
 | `cohort.published.v1`, `dictionary.changed.v1` (built) | events | the changed row id and the kind of change (`created`, `updated`, `reviewed`, `deleted`) and, for a manual edit, `edited_by`; sent from the outbox. |
 | `connection.changed.v1` (built) | `cohort.published` | a connection was created, reviewed or changed; a variant of `cohort.published`. |
-| `agent.heartbeat.v1` | `agent.heartbeat` | agent id, type, current job, stats. |
+| `agent.heartbeat.v1` (built, 0.6) | `agent.heartbeat` | `agent_id` (the instance), `types` (the agents it runs), `started_at`, `model`, `tokens_today`. Every 30 s. |
 
 The extractor payload (what an agent publishes on `cohort.candidates`) is, per candidate:
 
@@ -160,7 +163,8 @@ The LLM produces names, never ids. Ids are added by the [Resolver](agents#resolv
 | store | `/healthz` on `HEALTH_ADDR` (default `:8081`, internal): 200 when the database and Kafka answer, else 503. The binary also answers `store -healthcheck`. | Built. |
 | db | `pg_isready -U chronomap -d chronomap` | Built. |
 | db-companion | `GET /misc/ping` (pgAdmin) | Built. |
-| agents, `/metrics` of store and agents | `/healthz` on an internal port, `/metrics` in Prometheus text format | Planned. |
+| agents | `/healthz` on `HEALTH_ADDR` (default `:8082`, internal, not published): 200 when Kafka answers. The binary also answers `agents -healthcheck`. | Built (0.6). |
+| `/metrics` of store and agents | Prometheus text format | Planned. |
 | web (planned) | `/healthz` also reports Kafka reachability and the age of the last query reply; `/metrics` | Planned. |
 
 ## Security headers {#headers}

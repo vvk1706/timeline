@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - PRINCIPLES, GOALS AND DECISIONS
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 Why Chronomap exists, what it must do, the rules every container obeys, and the
@@ -164,7 +164,7 @@ new decision in the register below.
   |      | on localhost, no login in v1 |                                     |
   |      | (D11).                       |                                     |
   +------+------------------------------+-------------------------------------+
-  | P7   | Configuration, not code, for | agents [agents.txt, section 6]      |
+  | P7   | Configuration, not code, for | agents [agents.txt, section 8]      |
   |      | LLM provider, budgets and    |                                     |
   |      | schedules (D9).              |                                     |
   +------+------------------------------+-------------------------------------+
@@ -251,14 +251,14 @@ details.
   +-------+---------------------------------+---------------------------------+
   | D7    | Dictionaries can grow or        | data model [data-model.txt,     |
   |       | decrease by agents or user.     | section 2.3], agents            |
-  |       | User can edit dictionaries      | [agents.txt, section 3.5]       |
+  |       | User can edit dictionaries      | [agents.txt, section 5.5]       |
   |       | (create/edit/delete).           |                                 |
   +-------+---------------------------------+---------------------------------+
   | D8    | Historical countries are        | data model [data-model.txt,     |
   |       | separate entity rows linked by  | section 2.3]                    |
   |       | successor_of / part_of.         |                                 |
   +-------+---------------------------------+---------------------------------+
-  | D9    | LLM provider, model and budget  | agents [agents.txt, section 6], |
+  | D9    | LLM provider, model and budget  | agents [agents.txt, section 8], |
   |       | are configuration. The control  | command-center                  |
   |       | UI is the command-center        | [command-center.txt, section 4] |
   |       | container (D24).                |                                 |
@@ -392,7 +392,7 @@ details.
   |       | open.                           |                                 |
   +-------+---------------------------------+---------------------------------+
   | D26   | (0.4+) A connection builder     | agents [agents.txt, section     |
-  |       | agent proposes candidate        | 3.9]                            |
+  |       | agent proposes candidate        | 5.9]                            |
   |       | connections from stored         |                                 |
   |       | cohorts; a person reviews them; |                                 |
   |       | nothing is published            |                                 |
@@ -415,6 +415,45 @@ details.
   |       | an existing row, and a delete   |                                 |
   |       | is refused while something      |                                 |
   |       | still points at the row.        |                                 |
+  +-------+---------------------------------+---------------------------------+
+  | D28   | (0.6) Every agent conversation  | agents [agents.txt, section 3], |
+  |       | is kept. Messages between       | data model [data-model.txt,     |
+  |       | people and agents, hand-offs    | section 11]                     |
+  |       | between agents and every        |                                 |
+  |       | language-model call (model,     |                                 |
+  |       | tokens, time) travel on the     |                                 |
+  |       | topic chat.messages and         |                                 |
+  |       | operational log lines on        |                                 |
+  |       | agent.log. The store, which     |                                 |
+  |       | alone owns the database,        |                                 |
+  |       | persists both in                |                                 |
+  |       | conversation_message and        |                                 |
+  |       | agent_log. The topics are the   |                                 |
+  |       | log, the tables are its         |                                 |
+  |       | queryable copy. The text of a   |                                 |
+  |       | conversation is never sent to   |                                 |
+  |       | the LLM as instruction; the API |                                 |
+  |       | key is never in a message or a  |                                 |
+  |       | log line.                       |                                 |
+  +-------+---------------------------------+---------------------------------+
+  | D29   | (0.6) Agents are three small    | agents [agents.txt, section 2], |
+  |       | roles, and the model is Gemini  | LLM configuration [agents.txt,  |
+  |       | by configuration. concierge     | section 8]                      |
+  |       | (the person's contact),         |                                 |
+  |       | researcher (proposes facts by   |                                 |
+  |       | name) and resolver (names to    |                                 |
+  |       | ids, proposals to the store);   |                                 |
+  |       | one container, one consumer     |                                 |
+  |       | group each. The LLM is reached  |                                 |
+  |       | through one Go interface with a |                                 |
+  |       | Gemini implementation; the      |                                 |
+  |       | model name, the key file and    |                                 |
+  |       | the daily token budget are      |                                 |
+  |       | configuration (D9). A proposal  |                                 |
+  |       | from an agent always waits for  |                                 |
+  |       | review (needs_review) unless    |                                 |
+  |       | the job asked for automatic     |                                 |
+  |       | publishing.                     |                                 |
   +-------+---------------------------------+---------------------------------+
 
 

@@ -1,7 +1,7 @@
 title: Job: topics
 group: container
 order: 70
-status: built One-shot job on Docker Compose (service topics) and Kubernetes (Job topics). Creates the 34 topics.
+status: built One-shot job on Docker Compose (service topics) and Kubernetes (Job topics). Creates the 44 topics.
 summary: The one-shot job that creates all Kafka topics. It reuses the broker image and runs kafka/create-topics.sh. Idempotent, so it can run on every start.
 ---
 ## Role {#role}
@@ -10,7 +10,7 @@ Kafka is configured with `auto.create.topics.enable=false`, so topics exist only
 
 ## What it runs {#script}
 
-The script is `kafka/create-topics.sh` ([details](kafka#topics-script)); the topic list and their purpose are in [event-driven design](event-driven-design#topics). It prints the topic list at the end, which is the check that the job worked: **34 topics**.
+The script is `kafka/create-topics.sh` ([details](kafka#topics-script)); the topic list and their purpose are in [event-driven design](event-driven-design#topics). It prints the topic list at the end, which is the check that the job worked: **44 topics**.
 
 ## Image {#image}
 

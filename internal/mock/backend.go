@@ -89,8 +89,9 @@ func (b *Backend) Candidates() []model.Candidate {
 	return out
 }
 
-// Chat returns a copy of the dialog.
-func (b *Backend) Chat() []ChatMsg {
+// Chat returns a copy of the dialog. The mock has one dialog; the conversation
+// id is ignored.
+func (b *Backend) Chat(_ string) []ChatMsg {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return append([]ChatMsg(nil), b.chat...)
@@ -98,7 +99,7 @@ func (b *Backend) Chat() []ChatMsg {
 
 // Say records a user message and lets the mock agent answer: it picks the
 // matching proposals from its topic pool and queues them as candidates.
-func (b *Backend) Say(text string) {
+func (b *Backend) Say(_, _, text string) {
 	text = strings.TrimSpace(text)
 	if text == "" {
 		return

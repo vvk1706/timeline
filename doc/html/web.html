@@ -46,8 +46,8 @@ on the server, draws the map as inline SVG, and talks to the rest of the system 
 <li><code>web.New(backend, naturalearth.Countries)</code> builds the base map path from the embedded GeoJSON and parses the templates.</li>
 <li>HTTP server timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s. Graceful shutdown 5 s on SIGINT/SIGTERM.</li>
 </ol>
-<p><code>remote.Start</code> returns at once. It opens a producer, a <code>Listener</code> on <code>query.replies</code>, a <code>Listener</code> on <code>cohort.published</code>, and
-starts <code>warm</code>, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
+<p><code>remote.Start</code> returns at once. It opens a producer, a <code>Listener</code> on <code>query.replies</code>, a <code>Listener</code> on <code>cohort.published</code>, a <code>Listener</code>
+on <code>dictionary.changed</code>, and starts <code>warm</code>, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
 page needs data. <strong><code>web</code> serves pages even when Kafka or the store is down</strong>; failed fetches return the last good data.</p>
 <h2 id="routes">Routes</h2>
 <table>
@@ -77,12 +77,27 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <tr>
 <td><code>POST /agents/chat</code></td>
 <td><code>chat</code></td>
-<td>Sends the user's text to the agents (<code>Backend.Say</code>), redirects to <code>/agents#chat-end</code>. Body limit 8 KB</td>
+<td>Sends the user's text to the agents (<code>Backend.Say(conversation, editor, text)</code>), sets the conversation cookie if missing, redirects to <code>/agents#chat-end</code>. Body limit 8 KB</td>
 </tr>
 <tr>
 <td><code>POST /agents/review</code></td>
 <td><code>review</code></td>
 <td><code>action</code> = <code>approve</code>, <code>reject</code> (with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). Redirects to <code>/agents#review</code>. Body limit 8 KB</td>
+</tr>
+<tr>
+<td><code>GET /edit</code></td>
+<td><code>editPage</code></td>
+<td>Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations</td>
+</tr>
+<tr>
+<td><code>POST /edit/{kind}/save</code></td>
+<td><code>editSave</code></td>
+<td>Saves a <code>cohort</code>, <code>connection</code>, <code>entity</code> or <code>location</code> (body limit 64 KB, <code>Origin</code> check)</td>
+</tr>
+<tr>
+<td><code>POST /edit/{kind}/delete</code></td>
+<td><code>editDelete</code></td>
+<td>Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, <code>Origin</code> check)</td>
 </tr>
 <tr>
 <td><code>GET /healthz</code></td>
@@ -152,12 +167,30 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <ul>
 <li>Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
   Only <code>from</code>/<code>to</code> of the query are used here (they come from the time gauge).</li>
-<li><strong>Chat</strong>: the dialog with the agent. <code>Say</code> records the message and publishes <code>job.requested.v1</code> on <code>jobs.manual</code> (see
-  <a href="kafka-messages.html#jobrequestedv1">Kafka messages</a>). The reply text is honest: "No agent has picked it up yet".
-  The chat history is kept in memory in <code>web</code> and is not shared between instances or restarts.</li>
+<li><strong>Chat</strong> (v0.6): the dialog with the AI agents of the agents container. The browser's conversation id is the cookie
+  <code>chronomap_conversation</code> (a uuid made by <code>web</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code>, 30 days; there is no login, D11).
+  <code>Say</code> publishes <code>chat.message.v1</code> on <code>chat.messages</code> (see <a href="kafka-messages.html#chatmessagev1">Kafka messages</a>); the
+  concierge answers, hands research requests to the researcher and resolver, and every step is a line in the same
+  conversation. <code>Chat</code> reads the history from the store (<code>conversation</code> query), so it survives restarts and is shared
+  between <code>web</code> instances. Rendering: person and agent messages and errors are bubbles; hand-offs ("concierge hands
+  over to researcher") and LLM calls (model, tokens, latency) are small lines.</li>
+<li><strong>No JavaScript needed (R1)</strong>: while the agents are probably still working (the last line is the person's, a hand-off
+  or an LLM call, and is less than 3 minutes old) the page carries a <code>&lt;meta http-equiv="refresh"&gt;</code> that reloads it
+  every 4 seconds and returns to <code>#chat-end</code>. The text box is a <code>textarea</code>.</li>
+<li>If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
+  a failed publish shows an error note in the chat.</li>
 <li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
   candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.</li>
 <li>A badge on the tab shows the pending count.</li>
+</ul>
+<h2 id="edit-tab-edit-v05">Edit tab (<code>/edit</code>, v0.5)</h2>
+<p>Reuses the Map layout (map, legend, shared <code>panel.html</code> query panel, matching cohorts list) with an editor under the map.
+Sub-tabs: <strong>Cohort</strong>, <strong>New cohort</strong>, <strong>Entities</strong>, <strong>Locations</strong>. Connections are listed and edited from the selected cohort.</p>
+<ul>
+<li>Every write stamps <code>EDITOR_ID</code> (default <code>local-editor</code>, no login per D11) and displays "Editing as ...".</li>
+<li>Dictionary lists include a search box and show how many cohorts reference each row.</li>
+<li>A refused save re-renders the form with <code>"Not saved: &lt;reason&gt;"</code> and keeps what the person typed; a successful save redirects with a <code>"Saved ... (by &lt;editor&gt;)"</code> notice.</li>
+<li>Cross-site POSTs are refused via an <code>Origin</code> check, and request bodies are capped at 64 KB.</li>
 </ul>
 <h2 id="backends">Backends</h2>
 <table>
@@ -190,9 +223,9 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <td>kind <code>candidates</code>, cached 30 s, reversed, status mapped</td>
 </tr>
 <tr>
-<td><code>Chat</code> / <code>Say</code></td>
-<td><code>Say</code> runs a pretend agent: matches a topic pool and queues candidates with confidence</td>
-<td><code>Say</code> publishes a job; the agent reply is a fixed text</td>
+<td><code>Chat(conv)</code> / <code>Say(conv, by, text)</code></td>
+<td><code>Say</code> runs a pretend agent: matches a topic pool and queues candidates with confidence; the history is in memory</td>
+<td><code>Say</code> publishes <code>chat.message.v1</code>; <code>Chat</code> queries <code>conversation</code> and adds the person's not yet stored messages for up to 10 minutes</td>
 </tr>
 <tr>
 <td><code>Review</code></td>
@@ -209,8 +242,9 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <h3 id="caching-in-remotebackend">Caching in <code>remote.Backend</code></h3>
 <p>A generic <code>cache[T]</code> holds one value with a fetch time. The mutex is held <strong>during</strong> the fetch, so concurrent page loads wait for a
 single request. A failed fetch returns the last good value (the zero value if nothing was ever fetched) and logs an error.
-Events on <code>cohort.published</code> clear the cohort and candidate caches at once; the 30 s TTL is only a safety net for lost events.
-After a review command <code>web</code> clears the caches itself without waiting for the event, so the next page already shows the decision.
+Events on <code>cohort.published</code> clear the cohort and candidate caches at once; events on <code>dictionary.changed</code> clear the entity,
+location and cohort caches at once. The 30 s TTL is only a safety net for lost events.
+After a review or manual edit command <code>web</code> clears the relevant caches itself without waiting for the event, so the next page already shows the decision.
 Categories are not cleared by events (no category event exists); they expire after 60 s.</p>
 <h2 id="map-rendering-internalmapsvg">Map rendering (<code>internal/mapsvg</code>)</h2>
 <ul>
@@ -249,13 +283,15 @@ Categories are not cleared by events (no category event exists); they expire aft
 </tr>
 </tbody>
 </table>
-<p><code>style.css</code> (197 lines) is the single stylesheet. Templates: <code>layout.html</code> (head, legend, foot), <code>map.html</code>, <code>agents.html</code>.</p>
+<p><code>style.css</code> is the single stylesheet. Note: <code>.js .query .actions { display: none; }</code> hides only the query panel's "Show me" button
+when scripts run so Edit form Save/Create/Delete buttons remain visible. Templates: <code>layout.html</code> (head, legend, foot), <code>panel.html</code>
+(shared query panel), <code>map.html</code>, <code>agents.html</code>, <code>edit.html</code>.</p>
 <h2 id="security-headers">Security headers</h2>
 <p>Set on every response by <code>Server.Handler</code>:</p>
 <pre><code class="language-text">Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'
 X-Content-Type-Options: nosniff
 Referrer-Policy: same-origin
-Cache-Control: no-store            (only for /map and /agents)
+Cache-Control: no-store            (only for /map, /agents and /edit*)
 </code></pre>
 <p>No inline scripts or styles are used, which the CSP requires. Templates use <code>html/template</code> (contextual escaping); the SVG and swatches
 are built by <code>mapsvg</code>, which escapes titles and hrefs with <code>html.EscapeString</code>.</p>

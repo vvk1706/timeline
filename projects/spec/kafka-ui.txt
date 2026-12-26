@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: KAFKA-COMPANION (KAFKA UI)
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The operator's window on the bus: Provectus Kafka UI in a thin image of our
@@ -66,7 +66,7 @@ CONTENTS
 1. ROLE
 -------------------------------------------------------------------------------
 
-kafka-companion lets a developer or operator look inside Kafka: the 34 topics,
+kafka-companion lets a developer or operator look inside Kafka: the 44 topics,
 the messages on them, consumer groups and lag, and the dead-letter topics
 (failure handling [event-driven-design.txt, section 2.4]). It is not part of
 the product and no other container depends on it. It consumes any topic for
@@ -153,7 +153,7 @@ three, because every message passes the bus.
 6. TYPICAL USE
 -------------------------------------------------------------------------------
 
-  - Check that the topics job ran: the topic list shows 34 topics.
+  - Check that the topics job ran: the topic list shows 44 topics.
   - Watch a job: job.events messages, keyed by job_id.
   - Find failures: open <topic>.dlq and read the error attached to the message.
   - Check lag of the store and agents consumer groups when those containers

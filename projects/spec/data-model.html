@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Data model</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The dictionaries, the cohort, connections between cohorts, time and calendar rules, categories, sources, the job projections and the full SQL schema. The database belongs to the store container; this document is the contract every other container codes against.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#overview">1 Overview</a></li>
@@ -93,10 +93,11 @@
 <li><a href="#categories">8 Categories</a></li>
 <li><a href="#sources">9 Sources and licences</a></li>
 <li><a href="#jobs">10 Jobs and agent bookkeeping</a></li>
-<li><a href="#bookkeeping">11 Messaging bookkeeping</a></li>
-<li><a href="#indexes">12 Indexes, deduplication</a></li>
-<li><a href="#built">13 What is built today</a></li>
-<li><a href="#sql">14 SQL schema</a></li>
+<li><a href="#conversations">11 Conversations and agent log</a></li>
+<li><a href="#bookkeeping">12 Messaging bookkeeping</a></li>
+<li><a href="#indexes">13 Indexes, deduplication</a></li>
+<li><a href="#built">14 What is built today</a></li>
+<li><a href="#sql">15 SQL schema</a></li>
 </ol></nav>
 <h2 id="overview"><span class="n">1</span>Overview</h2>
 <p>Everything in Chronomap is a <strong>cohort</strong>: one source-backed statement of the form ENTITY, what happened, WHERE, WHEN. Entity and location are rows of two <strong>key dictionaries</strong>; a cohort holds ids, never names. Cohorts are tied together by <strong>connections</strong> (cause, influence, parallel, ...), which carry their own category, description and effect (<a href="data-model.html#connections">connections</a>). Time is stored at three levels (precise year, optional date, time bucket). The cohort and dictionary tables are owned and written by the <a href="store.html#boundary">store</a> container only; other containers see this data as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
@@ -368,7 +369,15 @@
 <tr><td>extraction_run</td><td>One LLM run: model, prompt version, stats. Also used by the connection builder.</td></tr>
 </tbody></table>
 <p>Job statuses: queued, running, paused, cancel_requested, done, failed, dead, cancelled. Job types: research_topic, research_entity, research_location, research_decade, fetch_url, extract_text, geocode, dedupe, validate, enrich_entity, refresh_source, build_connections (planned, D26). Priority, attempts and locking are Kafka concerns (topic choice, retry topics, consumer groups) and are not stored here.</p>
-<h2 id="bookkeeping"><span class="n">11</span>Messaging bookkeeping</h2>
+<h2 id="conversations"><span class="n">11</span>Conversations and agent log</h2>
+<p>D28, version 0.6, migration <code>0003_conversations.sql</code>. The store writes these three tables from the topics <code>chat.messages</code> and <code>agent.log</code>; they are the queryable copy of the Kafka log. The SQL is in <a href="data-model.html#sql">the schema</a>.</p>
+<table><thead><tr><th>Table</th><th>Content</th></tr></thead><tbody>
+<tr><td><code>conversation</code></td><td>One row per dialog: <code>id</code> (text; the uuid that web keeps in the browser cookie), <code>started_by</code> (the first user, D11), <code>created_at</code>, <code>last_message_at</code>.</td></tr>
+<tr><td><code>conversation_message</code></td><td>One row per message, in the order <code>at</code>, <code>id</code>. <code>message_id</code> (uuid, unique) is the envelope id and the idempotency key. <code>sender_kind</code> is <code>user</code> or <code>agent</code>; <code>sender</code> is the person id or the agent name; <code>recipient</code> names the addressed party (NULL means the other side); <code>kind</code> is <code>message</code>, <code>handoff</code>, <code>llm_call</code> or <code>error</code>; <code>content</code> is text with no length limit (D22). For <code>llm_call</code> the columns <code>model</code>, <code>prompt_tokens</code>, <code>completion_tokens</code> and <code>latency_ms</code> say what the call cost. <code>job_id</code> ties the message to a job (no foreign key: the job projection is filled later), <code>data</code> holds free JSON. Deleting a conversation deletes its messages.</td></tr>
+<tr><td><code>agent_log</code></td><td>One row per log line: <code>message_id</code> (unique), <code>at</code>, <code>level</code> (debug, info, warn, error), <code>agent</code>, <code>instance</code>, <code>event</code> (a short machine name), <code>message</code>, <code>conversation_id</code> and <code>job_id</code> (both without a foreign key, a line may exist without a dialog), <code>data</code>.</td></tr>
+</tbody></table>
+<p>Indexes serve the three questions that are asked: the messages of a conversation (<code>conversation_id, at, id</code>), the messages of a job, and the log by time, agent, conversation or job. Nothing is deleted automatically yet; a retention rule (delete log lines older than N days) is open (Q26).</p>
+<h2 id="bookkeeping"><span class="n">12</span>Messaging bookkeeping</h2>
 <p>Two tables exist only because of the bus (<a href="event-driven-design.html#reliability">event-driven design</a>):</p>
 <ul>
 <li><code>outbox</code>: events written in the same transaction as the change they announce. A relay publishes them and sets <code>sent_at</code>.
@@ -376,7 +385,7 @@
 <li><code>processed_message</code>: <code>(message_id, consumer)</code>; a redelivered command finds its id here and has no second effect.
 </li></ul>
 <p><code>setting</code> holds runtime configuration (LLM provider, model, budget, agent switches), written through the <a href="command-center.html#settings">command-center</a>; it never holds secrets. <code>saved_view</code> holds bookmarked query states.</p>
-<h2 id="indexes"><span class="n">12</span>Indexes, deduplication</h2>
+<h2 id="indexes"><span class="n">13</span>Indexes, deduplication</h2>
 <p>Key indexes:</p>
 <ul>
 <li><code>cohort_decade (decade)</code> including <code>cohort_id</code>; <code>cohort (year_from, year_to)</code>; <code>cohort (category_id)</code>; GIN on <code>cohort.tags</code>.
@@ -403,19 +412,19 @@
 </li>
 <li>Connection: the pair of cohorts plus the category; the pair is unordered for a two-way link.
 </li></ul>
-<h2 id="built"><span class="n">13</span>What is built today</h2>
+<h2 id="built"><span class="n">14</span>What is built today</h2>
 <p>The database is built: <code>migrations/0001_init.sql</code> creates 27 tables, the <code>db</code> container applies it on the first start together with two roles (<code>store_rw</code>, <code>companion_ro</code>) and mock data, and the <code>store</code> container reads and writes it. The web container maps the store's replies into <code>internal/model</code> (<code>internal/remote</code>), or reads <code>internal/mock</code> when no bus is configured. This is a deliberately reduced shape behind the seam (<a href="web.html#backend">web</a>).</p>
 <table><thead><tr><th>Real model</th><th>Built today</th></tr></thead><tbody>
 <tr><td>Full schema (section <a href="data-model.html#sql">SQL schema</a>)</td><td>Created in the database by <code>migrations/0001_init.sql</code> (27 tables, PostGIS, pg_trgm). Applied by the db init scripts, not yet by a <code>migrate</code> job.</td></tr>
 <tr><td>Dictionaries and cohorts</td><td>Written through the store commands <code>entity.upsert</code>, <code>location.upsert</code>, <code>cohort.upsert</code> and <code>category.edit</code>. Deleting a dictionary row, <code>entity.merge</code> and relation edits are not built. No web page edits them yet.</td></tr>
 <tr><td>Cohort with <code>entity_id</code>, <code>location_id</code></td><td>In the database: the full shape (dates, calendar, precision, confidence, time buckets in <code>cohort_decade</code>). In web: <code>Cohort</code> with <code>Entity</code> and <code>Place</code> as plain strings, <code>Lon</code>, <code>Lat</code>, <code>Year</code>, <code>Significance</code>, <code>Source</code>. No month, day, calendar, bucket or confidence.</td></tr>
 <tr><td>Editable category table</td><td>Database: the 12 starter categories from the migration, editable through <code>category.edit</code>. Web mock: <code>Category</code> {slug, name, colour, glyph}, starter set plus three Russian categories: 15 in total.</td></tr>
-<tr><td>Candidate from an agent</td><td><code>Candidate</code> = cohort + confidence + status + job. Database: cohorts with status <code>needs_review</code> or <code>rejected</code>. The mock agent answers five fixed topics; no real agent exists.</td></tr>
+<tr><td>Candidate from an agent</td><td><code>Candidate</code> = cohort + confidence + status + job. Database: cohorts with status <code>needs_review</code> or <code>rejected</code>, written by the resolver agent since 0.6 (<code>generated = true</code>). The mock agent answers five fixed topics; the real agents run in the agents container.</td></tr>
 <tr><td>Query parameters</td><td><code>Query</code>: <code>f</code>, <code>cat</code>, <code>ent</code>, <code>loc</code>, <code>from</code>, <code>to</code>, <code>q</code>, <code>cs</code>, <code>es</code>, <code>ls</code>. Fields are AND, values in a field are OR. Filters run in web over the list returned by the store.</td></tr>
 <tr><td>Data</td><td>Database (mock data from <code>deployments/docker/db</code>): 19 locations, 25 entities, 18 cohorts (16 published on the map, 1 needs review, 1 rejected), 5 connection categories, 6 connections, 4 jobs. Web mock (only without <code>KAFKA_BROKERS</code>): 75 cohorts, 73 entity names, 57 place names, 15 of the cohorts Russian.</td></tr>
 </tbody></table>
 <p>Search folding (<code>model.Fold</code>) lower-cases and treats "e with diaeresis" as "e", so "петр" finds "Пётр". The same rule runs in <code>app.js</code>. Transliteration is not supported.</p>
-<h2 id="sql"><span class="n">14</span>SQL schema</h2>
+<h2 id="sql"><span class="n">15</span>SQL schema</h2>
 <p>The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by <code>migrations/0001_init.sql</code>; the listing below is the design copy.</p>
 <pre><code>-- Owned and written by the store container only (G12). web and agents have
 -- no connection to this database.
@@ -786,6 +795,54 @@ CREATE TABLE agent_status (                -- projection of agent.heartbeat (&qu
   current_job_id text,
   stats      jsonb
 );
+
+-- CONVERSATIONS AND AGENT LOG (v0.6, migrations/0003_conversations.sql; D28)
+
+CREATE TABLE IF NOT EXISTS conversation (
+  id              text PRIMARY KEY,            -- uuid made by web, kept in the browser cookie
+  started_by      text,                        -- person id of the first user message (D11: a configured id)
+  created_at      timestamptz NOT NULL DEFAULT now(),
+  last_message_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS conversation_message (
+  id                bigserial PRIMARY KEY,
+  message_id        uuid NOT NULL UNIQUE,      -- envelope message_id: idempotency key
+  conversation_id   text NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+  at                timestamptz NOT NULL,      -- envelope created_at
+  sender_kind       text NOT NULL CHECK (sender_kind IN (&#x27;user&#x27;,&#x27;agent&#x27;)),
+  sender            text NOT NULL,             -- person id, or agent name: concierge, researcher, resolver
+  recipient         text,                      -- NULL = the other side of the dialog
+  kind              text NOT NULL CHECK (kind IN (&#x27;message&#x27;,&#x27;handoff&#x27;,&#x27;llm_call&#x27;,&#x27;error&#x27;)),
+  content           text NOT NULL,             -- no length limit (D22)
+  job_id            text,                      -- job this message belongs to (job.id; no foreign key, the job
+                                               -- projection is filled later)
+  model             text,                      -- llm_call: the model that answered
+  prompt_tokens     integer,
+  completion_tokens integer,
+  latency_ms        integer,
+  data              jsonb
+);
+CREATE INDEX IF NOT EXISTS conversation_message_by_conversation ON conversation_message (conversation_id, at, id);
+CREATE INDEX IF NOT EXISTS conversation_message_by_job ON conversation_message (job_id) WHERE job_id IS NOT NULL;
+
+CREATE TABLE IF NOT EXISTS agent_log (         -- operational log of the agents (topic agent.log)
+  id              bigserial PRIMARY KEY,
+  message_id      uuid NOT NULL UNIQUE,
+  at              timestamptz NOT NULL,
+  level           text NOT NULL CHECK (level IN (&#x27;debug&#x27;,&#x27;info&#x27;,&#x27;warn&#x27;,&#x27;error&#x27;)),
+  agent           text NOT NULL,
+  instance        text,
+  event           text NOT NULL,               -- short machine name: started, job.failed, llm.error
+  message         text NOT NULL,
+  conversation_id text,                        -- no foreign key: a log line may exist without a dialog
+  job_id          text,
+  data            jsonb
+);
+CREATE INDEX IF NOT EXISTS agent_log_by_time ON agent_log (at DESC);
+CREATE INDEX IF NOT EXISTS agent_log_by_agent ON agent_log (agent, at DESC);
+CREATE INDEX IF NOT EXISTS agent_log_by_conversation ON agent_log (conversation_id, at) WHERE conversation_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS agent_log_by_job ON agent_log (job_id, at) WHERE job_id IS NOT NULL;
 
 -- MESSAGING BOOKKEEPING (store only, section 4.5)
 CREATE TABLE outbox (                      -- transactional outbox: written in the same

@@ -63,8 +63,9 @@ func (sv *Service) Healthy(ctx context.Context) error {
 }
 
 // Run starts the consumers, the outbox relay and the pruner and blocks until
-// ctx ends. store.commands has its three retry tiers, each read by its own
-// consumer group, so a sleeping tier never holds back the main topic.
+// ctx ends. store.commands, chat.messages and agent.log have their three retry
+// tiers, each read by its own consumer group, so a sleeping tier never holds
+// back the main topic.
 func (sv *Service) Run(parent context.Context) error {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -89,13 +90,24 @@ func (sv *Service) Run(parent context.Context) error {
 		return nil
 	}
 
-	if err := start("store", []string{bus.TopicStoreCommands}, []string{bus.TopicStoreCommands}, sv.Store.HandleCommand); err != nil {
-		return err
+	// Every persisted topic has its three retry tiers, each read by its own consumer
+	// group, so a database outage delays a message and never loses it.
+	persisted := []struct {
+		group, topic string
+		h            bus.Handler
+	}{
+		{"store", bus.TopicStoreCommands, sv.Store.HandleCommand},
+		{"store-chat", bus.TopicChatMessages, sv.Store.HandleChat},      // v0.6
+		{"store-agent-log", bus.TopicAgentLog, sv.Store.HandleAgentLog}, // v0.6
 	}
-	for i, tier := range bus.RetryTiers {
-		if err := start("store-retry-"+tier, []string{bus.RetryTopic(bus.TopicStoreCommands, i)},
-			[]string{bus.TopicStoreCommands}, sv.Store.HandleCommand); err != nil {
+	for _, p := range persisted {
+		if err := start(p.group, []string{p.topic}, []string{p.topic}, p.h); err != nil {
 			return err
+		}
+		for i, tier := range bus.RetryTiers {
+			if err := start(p.group+"-retry-"+tier, []string{bus.RetryTopic(p.topic, i)}, []string{p.topic}, p.h); err != nil {
+				return err
+			}
 		}
 	}
 	if err := start("store-query", []string{bus.TopicQueryRequests}, nil, sv.Store.HandleQuery); err != nil {

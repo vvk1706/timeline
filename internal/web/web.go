@@ -4,6 +4,7 @@
 package web
 
 import (
+	"crypto/rand"
 	"embed"
 	"fmt"
 	"html/template"
@@ -29,8 +30,10 @@ type Backend interface {
 	Cohorts() []model.Cohort
 	Cohort(id int) (model.Cohort, bool)
 	Candidates() []model.Candidate
-	Chat() []model.ChatMsg
-	Say(text string)
+	// Chat returns the dialog of conversation conv (v0.6); Say sends the person's
+	// message by into it. A conversation belongs to one browser (cookie).
+	Chat(conv string) []model.ChatMsg
+	Say(conv, by, text string)
 	Review(id int, approve bool)
 	ApproveAbove(min float64) int
 
@@ -194,11 +197,13 @@ type pageData struct {
 	Legend   []legendItem
 	Years    string
 	// agents tab
-	Chat     []model.ChatMsg
-	Cands    []candRow
-	Pending  int
-	Notice   string
-	QueryRaw string
+	Chat       []model.ChatMsg
+	Refresh    int // seconds until the page reloads itself, 0 = never
+	RefreshURL string
+	Cands      []candRow
+	Pending    int
+	Notice     string
+	QueryRaw   string
 	// shared by the Map and Edit tabs
 	Base string // path of the page; the query form and its links use it
 	// Edit tab
@@ -505,7 +510,19 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	sel := selID(r)
 	// from/to come from the time gauge and only narrow the map; only the year part of the query is used
 	q := model.ParseQuery(r.URL.Query())
-	d := pageData{Tab: "agents", Q: q, Legend: s.legend(), Chat: s.be.Chat()}
+	conv := s.conversation(w, r)
+	d := pageData{Tab: "agents", Q: q, Legend: s.legend(), Chat: s.be.Chat(conv)}
+	if working(d.Chat, time.Now()) {
+		// No JavaScript needed (R1): the page reloads itself while the agents work.
+		// The URL must differ from the current one by more than its fragment: the form
+		// post redirects to /agents#chat-end, and a refresh to the same URL plus
+		// fragment is only a scroll to the anchor, never a reload. The changing "r"
+		// makes it a real navigation; #chat-end keeps the dialog scrolled to the end.
+		v := r.URL.Query()
+		v.Set("r", strconv.FormatInt(time.Now().Unix(), 10))
+		d.Refresh = refreshSeconds
+		d.RefreshURL = "/agents?" + v.Encode() + "#chat-end"
+	}
 	candHref := func(id int) string {
 		v := url.Values{"sel": {strconv.Itoa(id)}}
 		if q.HasFrom {
@@ -533,6 +550,9 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range s.be.Candidates() {
+		if c.Status != "pending" {
+			continue // approved and rejected candidates are decided: they leave the review list
+		}
 		d.Cands = append(d.Cands, candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
 			Href: candHref(c.ID), Sel: c.ID == sel})
 	}
@@ -547,8 +567,71 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	s.be.Say(r.PostFormValue("text"))
+	s.be.Say(s.conversation(w, r), s.editor, r.PostFormValue("text"))
 	http.Redirect(w, r, "/agents#chat-end", http.StatusSeeOther)
+}
+
+// convCookie holds the id of the browser's conversation with the agents. There is
+// no login (D11), so the cookie is the only thing that ties a browser to its dialog.
+const convCookie = "chronomap_conversation"
+
+const (
+	refreshSeconds = 4
+	workingWindow  = 3 * time.Minute // stop reloading when nothing has happened this long
+)
+
+// conversation returns the conversation id of the request and sets the cookie
+// when the browser has none (or an invalid one).
+func (s *Server) conversation(w http.ResponseWriter, r *http.Request) string {
+	if c, err := r.Cookie(convCookie); err == nil && validConv(c.Value) {
+		return c.Value
+	}
+	id := newConvID()
+	http.SetCookie(w, &http.Cookie{Name: convCookie, Value: id, Path: "/", MaxAge: 30 * 24 * 3600,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode})
+	return id
+}
+
+// validConv reports whether v looks like a conversation id (a uuid); anything else
+// in the cookie is replaced.
+func validConv(v string) bool {
+	if len(v) != 36 {
+		return false
+	}
+	for i, r := range v {
+		switch {
+		case i == 8 || i == 13 || i == 18 || i == 23:
+			if r != '-' {
+				return false
+			}
+		case !(r >= '0' && r <= '9' || r >= 'a' && r <= 'f'):
+			return false
+		}
+	}
+	return true
+}
+
+func newConvID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		panic(err) // the system random source failing is not recoverable
+	}
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// working reports whether the agents are probably still at work: the last line
+// is the person's, or an agent's hand-off or model call, and it is recent.
+func working(chat []model.ChatMsg, now time.Time) bool {
+	if len(chat) == 0 {
+		return false
+	}
+	last := chat[len(chat)-1]
+	if now.Sub(last.At) > workingWindow {
+		return false
+	}
+	return last.From == "user" || last.Kind == "handoff" || last.Kind == "llm_call"
 }
 
 func (s *Server) review(w http.ResponseWriter, r *http.Request) {

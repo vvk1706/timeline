@@ -12,6 +12,9 @@ const (
 	TopicAgentHeartbeat   = "agent.heartbeat"
 	TopicQueryRequests    = "query.requests"
 	TopicQueryReplies     = "query.replies"
+	TopicCohortCandidates = "cohort.candidates" // researcher -> resolver: proposals by name, never ids
+	TopicChatMessages     = "chat.messages"     // v0.6: the dialog between people and agents, and agent hand-offs
+	TopicAgentLog         = "agent.log"         // v0.6: operational log lines of the agents
 )
 
 // Retry tiers of a consumed topic: <topic>.retry.1m|10m|1h, then <topic>.dlq.
@@ -50,6 +53,13 @@ const (
 	TypeJobFinished  = "job.finished.v1"
 	TypeHeartbeat    = "agent.heartbeat.v1"
 
+	// chat.messages and agent.log (v0.6), both persisted by the store
+	TypeChatMessage = "chat.message.v1"
+	TypeAgentLog    = "agent.log.v1"
+
+	// cohort.candidates (v0.6)
+	TypeCohortCandidates = "cohort.candidates.v1"
+
 	// events published by the store through the outbox
 	TypeCohortPublished  = "cohort.published.v1"
 	TypeConnectionChange = "connection.changed.v1" // travels on cohort.published
@@ -58,15 +68,16 @@ const (
 
 // Query kinds of query.run.v1.
 const (
-	KindPing        = "ping"
-	KindCategories  = "categories"
-	KindCohorts     = "cohorts"    // published cohorts with a place, for the map
-	KindCandidates  = "candidates" // cohorts waiting for review, and the decided ones
-	KindCohort      = "cohort"     // one cohort of any status
-	KindConnections = "connections"
-	KindCohortsAll  = "cohorts_all"           // v0.5: cohorts of every status, with or without a place
-	KindEntities    = "entities"              // v0.5: dictionary rows for the Edit tab
-	KindLocations   = "locations"             // v0.5
-	KindConnCats    = "connection_categories" // v0.5
-	KindUsage       = "usage"                 // v0.5: what still points at a row
+	KindPing         = "ping"
+	KindCategories   = "categories"
+	KindCohorts      = "cohorts"    // published cohorts with a place, for the map
+	KindCandidates   = "candidates" // cohorts waiting for review, and the decided ones
+	KindCohort       = "cohort"     // one cohort of any status
+	KindConnections  = "connections"
+	KindCohortsAll   = "cohorts_all"           // v0.5: cohorts of every status, with or without a place
+	KindEntities     = "entities"              // v0.5: dictionary rows for the Edit tab
+	KindLocations    = "locations"             // v0.5
+	KindConnCats     = "connection_categories" // v0.5
+	KindUsage        = "usage"                 // v0.5: what still points at a row
+	KindConversation = "conversation"          // v0.6: the messages of one conversation
 )

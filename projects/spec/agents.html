@@ -70,43 +70,81 @@
 </div>
 </div>
 <h1>Container: agents</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
-<p>The only container that calls the internet and the LLM. A Go worker process that runs the research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, reliability and safety. It has no database connection.</p>
-<p><span class="st planned">planned</span>Not built. Nothing consumes <code>jobs.manual</code>; web shows a mock agent with five canned topics only without the store (M1 builds the real one, M4 adds the LLM).</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
+<p>The only container that calls the internet and the LLM. A Go worker process with three agents today (concierge, researcher, resolver) on the Gemini API, and the target research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, the conversation log, reliability and safety. It has no database connection.</p>
+<p><span class="st partial">partial</span>Since 0.6 the container is built with three agents (concierge, researcher, resolver) on the Gemini API, a conversation and agent log in the database, and a dialog in web. Not built: fetching and extraction from web pages, the scheduler, the connection builder, pause and cancel.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
-<li><a href="#flow">2 Flow</a></li>
-<li><a href="#pipeline">3 Pipeline stages</a></li>
-<li class="l2"><a href="#seeder">3.1 Seeder</a></li>
-<li class="l2"><a href="#discovery">3.2 Discovery</a></li>
-<li class="l2"><a href="#fetcher">3.3 Fetcher</a></li>
-<li class="l2"><a href="#extractor">3.4 Extractor (LLM and rules)</a></li>
-<li class="l2"><a href="#resolver">3.5 Resolver</a></li>
-<li class="l2"><a href="#geocoder">3.6 Geocoder</a></li>
-<li class="l2"><a href="#validator">3.7 Validator</a></li>
-<li class="l2"><a href="#deduplicator">3.8 Deduplicator</a></li>
-<li class="l2"><a href="#connections">3.9 Connection builder</a></li>
-<li class="l2"><a href="#significance">3.10 Significance scorer</a></li>
-<li><a href="#publishing">4 Publishing policy</a></li>
-<li><a href="#scheduling">5 Scheduling</a></li>
-<li><a href="#llm">6 LLM configuration</a></li>
-<li><a href="#reliability">7 Reliability</a></li>
-<li><a href="#console">8 Agent Console</a></li>
-<li class="l2"><a href="#console-where">8.1 Where it is</a></li>
-<li class="l2"><a href="#request-types">8.2 Request types</a></li>
-<li class="l2"><a href="#progress">8.3 Live progress</a></li>
-<li class="l2"><a href="#review">8.4 Review of results</a></li>
-<li class="l2"><a href="#safety">8.5 Safety and limits</a></li>
-<li class="l2"><a href="#cannot">8.6 What the user cannot do</a></li>
-<li><a href="#bus">9 Bus use</a></li>
-<li><a href="#image">10 Process and image</a></li>
-<li><a href="#roadmap">11 Roadmap</a></li>
+<li><a href="#roster">2 Roster (built in 0.6)</a></li>
+<li><a href="#conversation-log">3 Conversation log</a></li>
+<li><a href="#flow">4 Flow</a></li>
+<li><a href="#pipeline">5 Pipeline stages</a></li>
+<li class="l2"><a href="#seeder">5.1 Seeder</a></li>
+<li class="l2"><a href="#discovery">5.2 Discovery</a></li>
+<li class="l2"><a href="#fetcher">5.3 Fetcher</a></li>
+<li class="l2"><a href="#extractor">5.4 Extractor (LLM and rules)</a></li>
+<li class="l2"><a href="#resolver">5.5 Resolver</a></li>
+<li class="l2"><a href="#geocoder">5.6 Geocoder</a></li>
+<li class="l2"><a href="#validator">5.7 Validator</a></li>
+<li class="l2"><a href="#deduplicator">5.8 Deduplicator</a></li>
+<li class="l2"><a href="#connections">5.9 Connection builder</a></li>
+<li class="l2"><a href="#significance">5.10 Significance scorer</a></li>
+<li><a href="#publishing">6 Publishing policy</a></li>
+<li><a href="#scheduling">7 Scheduling</a></li>
+<li><a href="#llm">8 LLM configuration</a></li>
+<li><a href="#reliability">9 Reliability</a></li>
+<li><a href="#console">10 Agent Console</a></li>
+<li class="l2"><a href="#console-where">10.1 Where it is</a></li>
+<li class="l2"><a href="#request-types">10.2 Request types</a></li>
+<li class="l2"><a href="#progress">10.3 Live progress</a></li>
+<li class="l2"><a href="#review">10.4 Review of results</a></li>
+<li class="l2"><a href="#safety">10.5 Safety and limits</a></li>
+<li class="l2"><a href="#cannot">10.6 What the user cannot do</a></li>
+<li><a href="#bus">11 Bus use</a></li>
+<li><a href="#image">12 Process and image</a></li>
+<li><a href="#roadmap">13 Roadmap</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>agents collects, structures and proposes information. It is the <strong>only</strong> container with outbound internet access and the only one that sees the LLM key. It has <strong>no database credentials</strong> and no inbound port (an optional health port only). Everything it must store or look up goes to the <a href="store.html">store</a> as a Kafka message (<a href="event-driven-design.html#rules">event-driven design</a>).</p>
 <p>The worker runs a configurable number of goroutines per agent type. Each agent type is a Kafka consumer group on one topic. A job is created either by the scheduler (automatic backfill, <code>jobs.scheduled</code>) or by the user in the Agent Console (<code>jobs.manual</code>, see <a href="agents.html#console">the console</a>).</p>
-<div class="box"><p><strong>Implementation status.</strong> The agents container is not built: there is no <code>cmd/agents</code>, and <code>jobs.manual</code> messages from web are published and not consumed. What exists around it: the store commands an agent will use (<code>entity.upsert</code>, <code>location.upsert</code>, <code>cohort.upsert</code>, <code>connection.upsert</code>, <code>raw_document.save</code>, <code>review.decide</code>) and the job tables in the database (with mock rows). The Agents tab of web shows database candidates and review screens, or a mock agent without <code>KAFKA_BROKERS</code> (<a href="web.html#backend">web</a>); they are the target look of the console (<a href="web-ui.html#agent-console">web UI</a>). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent; that path is specified in <a href="store.html#commands">store</a> and not yet built in web.</p></div>
-<h2 id="flow"><span class="n">2</span>Flow</h2>
+<div class="box"><p><strong>Implementation status.</strong> Built in 0.6: <code>cmd/agents</code> with the three agents of <a href="agents.html#roster">the roster</a>, the Gemini client (<code>internal/llm</code>), the agent log, the heartbeat, retry and dead letter handling, and the Dockerfile, Compose service and Kubernetes Deployment. The dialog in the Agents tab of web talks to them over Kafka (<a href="web-ui.html#agent-console">web UI</a>). Not built: the fetch pipeline below (seeder, discovery, fetcher, extractor with source quotes, geocoder, validator, deduplicator), the scheduler, the connection builder and <code>job.control</code>. Until the fetch pipeline exists, <strong>the researcher works from what the model knows</strong>: every source it attaches is a search link in the encyclopedia, labelled "suggested by the language model, not verified", and every proposal waits for a person (<a href="agents.html#publishing">publishing</a>). Under D7 and G3 the user can also create, edit and delete data by hand, without an agent (<a href="store.html#commands">store</a>).</p></div>
+<h2 id="roster"><span class="n">2</span>Roster (built in 0.6)</h2>
+<p>One process, three agents. Each agent is a Kafka consumer group of its own (<code>agent-concierge</code>, <code>agent-researcher</code>, <code>agent-resolver</code>); <code>AGENT_TYPES</code> selects which of them a container runs (default all three). Each one is a plain function over one topic, so a stage can later move into its own container without a change in the messages.</p>
+<table><thead><tr><th>Agent</th><th>Reads</th><th>Does</th><th>Writes</th></tr></thead><tbody>
+<tr><td><strong>concierge</strong></td><td><code>chat.messages</code> (user messages only)</td><td>Reads the last turns of the conversation (a <code>conversation</code> query to the store), asks the model for a JSON answer <code>{action: reply or research, reply, topic}</code>, says the reply in the conversation and, for <code>research</code>, creates the job. It answers questions about history and the map itself and never writes to the map. A message older than 15 minutes is skipped (a new consumer group starts at the beginning of the topic).</td><td><code>chat.messages</code> (an <code>llm_call</code>, the reply, a <code>handoff</code>), <code>jobs.manual</code></td></tr>
+<tr><td><strong>researcher</strong></td><td><code>jobs.manual</code> (type <code>research_topic</code>)</td><td>Asks the model, with a JSON schema, for at most <code>max_items</code> (default 8, cap 20) dated and placed facts about the topic. It lists the active categories from the store in the prompt, drops invalid items (no place, years backwards, confidence outside 0 to 1), removes month and day before 3000 BCE, and publishes the rest <strong>by name</strong>.</td><td><code>cohort.candidates</code>, <code>job.events</code>, <code>chat.messages</code></td></tr>
+<tr><td><strong>resolver</strong></td><td><code>cohort.candidates</code></td><td>Reads the entity and location dictionaries (<code>entities</code>, <code>locations</code> queries) and matches each name case-insensitively; a name that two rows share is <strong>not</strong> matched (a new row is better than a wrong link). It creates the missing rows with <code>entity.upsert</code> and <code>location.upsert</code> (status <code>auto</code>, a point only when the model gave coordinates), then sends one <code>cohort.upsert</code> per candidate with <code>generated = true</code>, <strong>no</strong> <code>auto_publish</code>, a source link and the tag <code>agent:researcher</code>. The store applies the <a href="agents.html#publishing">publishing policy</a>: confidence below 0.5 is rejected, otherwise <code>needs_review</code>. It reports the result to the conversation.</td><td><code>store.commands</code>, <code>chat.messages</code>, <code>job.events</code></td></tr>
+</tbody></table>
+<pre><code>person --chat.message--&gt; chat.messages --&gt; concierge --job.requested--&gt; jobs.manual --&gt; researcher
+                                              |                                             |
+                                              +--reply, handoff, llm_call--&gt; chat.messages  +--cohort.candidates.v1 (names)--&gt; resolver
+                                                                                                                                 |
+                       store (conversation_message, agent_log) &lt;-- chat.messages, agent.log        entity/location/cohort.upsert --&gt; store</code></pre>
+<p>Rules shared by the three:</p>
+<ul>
+<li><strong>The LLM produces names, never ids.</strong> The resolver is the only place where names become ids.
+</li>
+<li><strong>Idempotent replies.</strong> The message id of an agent's reply, of a job and of a candidate message is derived from the message it answers (<code>bus.DeriveUUID</code>). After a crash and a redelivery the same ids are sent again and the store keeps one row (<a href="event-driven-design.html#reliability">event-driven design</a>).
+</li>
+<li><strong>Retry.</strong> A failure that may go away (the store does not answer) returns an error, and the message travels through the retry topics (1 m, 10 m, 1 h) and then the dead-letter topic. A failure on the merits (the store refuses a proposal, the model answers nonsense) is told to the person and logged, not retried. <code>jobs.manual</code> and <code>cohort.candidates</code> have their retry tiers read by the researcher and the resolver; the concierge reads only the main <code>chat.messages</code> topic, because the store reads that topic's retry tiers (<a href="event-driven-design.html#topics-failure">topics</a>).
+</li>
+<li><strong>Untrusted text.</strong> The text of a person goes only into the <code>Messages</code> of a model call, never into the system prompt, and the prompts say that it is data. The answer must follow a JSON schema; an answer that does not is turned into a plain reply or a told failure.
+</li>
+<li><strong>Not configured is an answer.</strong> Without a key (or when the daily token budget is used up) the agents still start, and tell the person why they cannot answer, in the dialog.
+</li></ul>
+<h2 id="conversation-log"><span class="n">3</span>Conversation log</h2>
+<p>D28. Everything the agents say and do is recorded twice: on Kafka and in the database.</p>
+<ul>
+<li><strong><code>chat.messages</code></strong> (<code>chat.message.v1</code>): the dialog. Each message has a <code>kind</code>: <code>message</code> (a bubble), <code>handoff</code> (one agent passes work to another, with the job id), <code>llm_call</code> (one language-model call: model, prompt and completion tokens, latency) and <code>error</code> (an agent could not do what was asked). <code>sender_kind</code> is <code>user</code> or <code>agent</code>; <code>sender</code> is the person id (<code>EDITOR_ID</code>) or the agent name.
+</li>
+<li><strong><code>agent.log</code></strong> (<code>agent.log.v1</code>): operational lines with a level, the agent, an event name (<code>started</code>, <code>job.started</code>, <code>llm.error</code>, <code>candidate.skipped</code>), a message and the ids of the conversation and the job. A line holds names, ids and counts, never the key and never the text of a person. Publishing never blocks an agent: lines wait in a queue of 512 and are dropped, with a line on stderr, when Kafka is gone. Every line is also written to stderr.
+</li>
+<li><strong>In the database</strong> the <a href="store.html#conversations">store</a> consumes both topics and writes <code>conversation_message</code> and <code>agent_log</code> (<a href="data-model.html#conversations">data model</a>); the message id is the idempotency key, so a redelivery adds no row. web reads a conversation through the <code>conversation</code> query. The database copy is what the <a href="db-companion.html">db-companion</a> and a later <a href="agents-companion.html">agents-companion</a> can show.
+</li>
+<li><strong>Token budget.</strong> <code>MAX_TOKENS_PER_DAY</code> counts the prompt and completion tokens of every call per UTC day; at the limit the next call is refused with a message to the person and the heartbeat reports <code>tokens_today</code>. The count is per process and restarts with it.
+</li></ul>
+<h2 id="flow"><span class="n">4</span>Flow</h2>
+<p>This section and the stages below are the <strong>target pipeline</strong>; the roster above is what is built.</p>
 <p>Every stage hands its result to the next as a Kafka message:</p>
 <pre><code>jobs.manual / jobs.scheduled
      -&gt; Seeder / Discovery   (plan: URLs, ids)
@@ -120,11 +158,11 @@
         (status draft, published or needs_review)
 every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <p>Each message carries <code>job_id</code>, so the store can build the job projection (<a href="data-model.html#jobs">data model</a>) and web can stream progress. A stage that needs a dictionary row sends a lookup request and waits for the reply with its <code>correlation_id</code> (timeout 10 s, then the step is retried).</p>
-<h2 id="pipeline"><span class="n">3</span>Pipeline stages</h2>
+<h2 id="pipeline"><span class="n">5</span>Pipeline stages</h2>
 <p>SEED, DISCOVER, FETCH, EXTRACT, RESOLVE, GEOCODE, VALIDATE, DEDUPE, STORE (draft), then AUTO-PUBLISH or REVIEW.</p>
-<h3 id="seeder"><span class="n">3.1</span>Seeder</h3>
+<h3 id="seeder"><span class="n">5.1</span>Seeder</h3>
 <p>Creates <strong>jobs only</strong>; it imports no dictionary data (D7). Jobs are per decade ("what happened in the 1490s?"), per category, per important entity, per country and period. It uses list pages such as "Timeline of ...", "1490s", "List of ..." and Wikidata queries. Scheduled seeding is switched off with <code>SCHEDULER=off</code>; then data grows only from manual jobs.</p>
-<h3 id="discovery"><span class="n">3.2</span>Discovery</h3>
+<h3 id="discovery"><span class="n">5.2</span>Discovery</h3>
 <p>Finds candidate URLs and ids. Structured sources first:</p>
 <ol>
 <li>Wikidata (SPARQL): entities with dates and coordinates.
@@ -137,9 +175,9 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>General web pages only through an allow-list of domains.
 </li></ol>
-<h3 id="fetcher"><span class="n">3.3</span>Fetcher</h3>
+<h3 id="fetcher"><span class="n">5.3</span>Fetcher</h3>
 <p>A polite HTTP client: <code>robots.txt</code> respected, per-host rate limit, ETag and If-Modified-Since, retries with back-off, a User-Agent with contact information. It publishes cleaned text as <code>doc.fetched</code> messages and asks the store to save it as a <code>raw_document</code>. The message carries the sha256-based id and never the full page twice (<a href="event-driven-design.html#large-content">large content</a>).</p>
-<h3 id="extractor"><span class="n">3.4</span>Extractor (LLM and rules)</h3>
+<h3 id="extractor"><span class="n">5.4</span>Extractor (LLM and rules)</h3>
 <p>Input: a cleaned text chunk. Output: strictly validated JSON. Structured sources (Wikidata) are mapped by plain Go code with no LLM. Free text goes to the LLM with a fixed prompt and a JSON schema. <strong>The LLM produces names, never ids.</strong></p>
 <pre><code>{
   &quot;entity&quot;:   {&quot;name&quot;: &quot;Leonardo da Vinci&quot;, &quot;kind&quot;: &quot;person&quot;, &quot;wikidata&quot;: &quot;Q762&quot;},
@@ -157,7 +195,7 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <p>Prehistory: <code>when</code> may be <code>{"year_from": -40000, "year_to": -38000, "precision": "millennium", "as_written": "about 40,000 years ago"}</code> with calendar null.</p>
 <p><strong>Hallucination guards.</strong> The quote must occur literally in the source text; the year (and month and day if given) must appear in or be derivable from the chunk. Items that fail are discarded and counted in the run statistics.</p>
 <p><strong>Calendar.</strong> The extractor copies the calendar the text states ("O.S.", "Julian", "N.S.") into <code>when.calendar</code> and leaves it null when the text is silent. It never converts dates. The Validator applies the rule of <a href="data-model.html#calendar">the calendar policy</a> (null means Julian before 15 Oct 1582 and Gregorian from then on, with <code>calendar_inferred = true</code>).</p>
-<h3 id="resolver"><span class="n">3.5</span>Resolver</h3>
+<h3 id="resolver"><span class="n">5.5</span>Resolver</h3>
 <p>Turns extracted names into dictionary ids. The dictionaries start empty; agents fill them here, and the user can also create, edit and delete rows by hand (D7). The agent holds no dictionary: each "local" step below is a lookup request to the store (<code>lookup.requests</code>), and creating a row is a <code>store.commands</code> upsert whose reply (or the <code>dictionary.changed</code> event) returns the id. The agent may keep a small in-memory cache fed by <code>dictionary.changed</code>.</p>
 <table><thead><tr><th>Kind</th><th>Steps</th></tr></thead><tbody>
 <tr><td>Entity</td><td>1. local row by wikidata id. 2. local exact match in <code>entity_name</code> valid for the event year. 3. authority lookup (Wikidata search, cached in <code>authority_lookup</code>) filtered by kind and life span. 4. create the row from the authority answer (status "auto", <code>created_by_job</code> = current job) with names, life span and external ids.</td></tr>
@@ -165,9 +203,9 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </tbody></table>
 <p><strong>States (D8).</strong> For a country or empire the Resolver picks the row whose life span contains the event year ("Roman Empire" for 100 CE, "Roman Republic" for -100). When it creates a state row it also reads the authority's lineage statements and creates relations to states that already exist in the dictionary (<code>successor_of</code>, <code>part_of</code>, <code>split_from</code>, <code>merged_into</code>), with status "auto" and the source. Predecessors and successors the cohort does not need are <strong>not</strong> created in advance; they appear when a later job needs them, and the relation is then added.</p>
 <p><strong>Ambiguity.</strong> Two candidates within a score margin, or two states alive in the event year, are not guessed. The cohort goes to <code>needs_review</code> with the candidates attached, and the console shows a "pick one" choice (<a href="agents.html#review">review</a>).</p>
-<h3 id="geocoder"><span class="n">3.6</span>Geocoder</h3>
+<h3 id="geocoder"><span class="n">5.6</span>Geocoder</h3>
 <p>Fills the geometry of new location rows: gazetteer cache, then Wikidata coordinates, then Pleiades (ancient), then GeoNames or Nominatim. Historical names ("Constantinople" to Istanbul) go through <code>location_name</code>. Territories are matched to polygons where possible, otherwise a point.</p>
-<h3 id="validator"><span class="n">3.7</span>Validator</h3>
+<h3 id="validator"><span class="n">5.7</span>Validator</h3>
 <p>Rules:</p>
 <ul>
 <li><code>year_from &lt;= year_to</code>; month 1 to 12; day valid for the month and for the stated or inferred calendar.
@@ -181,9 +219,9 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <li>The year is inside the supported range (about -300000 to the current year, D10) and no month or day before 3000 BCE; the summary is not empty. There is <strong>no maximum length</strong> (D22): a long summary is kept whole, and the validator may only lower confidence for an unusual length.
 </li></ul>
 <p>It computes <code>confidence = f(source count, source type, extractor certainty, resolver certainty, geocoder certainty)</code>.</p>
-<h3 id="deduplicator"><span class="n">3.8</span>Deduplicator</h3>
+<h3 id="deduplicator"><span class="n">5.8</span>Deduplicator</h3>
 <p>Merges duplicates by the keys in <a href="data-model.html#indexes">data model</a> and unions their sources.</p>
-<h3 id="connections"><span class="n">3.9</span>Connection builder</h3>
+<h3 id="connections"><span class="n">5.9</span>Connection builder</h3>
 <p>D26. A separate agent type that works on <strong>stored cohorts</strong>, not on web pages. It looks for links between cohorts and proposes them as <strong>candidate connections</strong> (<a href="data-model.html#connections">data model</a>); a person approves them. It does not fetch the internet by default and never publishes on its own. Architecture and technology are decided later (Q19 to Q21); this section fixes only what it must do.</p>
 <p><strong>Input.</strong> A scope: one cohort, an entity, a location, a time range or a category, or a whole bucket ("connect the 1490s"). It reads cohorts, their entities, locations, times and sources through lookup requests to the store (<a href="store.html#queries">store</a>); it has no database access.</p>
 <p><strong>Evidence.</strong> Candidate pairs come from signals, none of them decisive alone:</p>
@@ -209,16 +247,16 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <li>Quality is measured on a small evaluation set of verified connections, like the extractor (M4).
 </li></ul>
 <p><strong>Open (not decided here).</strong> The pair-selection method (rules first, embedding, LLM, or a mix); how far a link may reach in time; whether the agent may also run the web search for supporting text; whether a connection can be proposed together with the cohort during extraction; and whether <code>effect</code> follows a controlled vocabulary or stays free text (Q19, Q20).</p>
-<h3 id="significance"><span class="n">3.10</span>Significance scorer</h3>
+<h3 id="significance"><span class="n">5.10</span>Significance scorer</h3>
 <p>Computes significance 0 to 100 from Wikipedia page size, number of language editions, Wikidata sitelinks and incoming links. The UI uses it to decide what to show when the map is crowded.</p>
-<h2 id="publishing"><span class="n">4</span>Publishing policy</h2>
+<h2 id="publishing"><span class="n">6</span>Publishing policy</h2>
 <table><thead><tr><th>Condition</th><th>Result</th></tr></thead><tbody>
 <tr><td>confidence at least 0.8, and 2 or more sources or one structured source</td><td>published</td></tr>
 <tr><td>0.5 to 0.8</td><td><code>needs_review</code> (review queue, Agent Console)</td></tr>
 <tr><td>below 0.5</td><td>rejected (kept for audit)</td></tr>
 </tbody></table>
 <p>Manual jobs start with "publish automatically" <strong>off</strong> (default): everything they create waits for the user's approval.</p>
-<h2 id="scheduling"><span class="n">5</span>Scheduling</h2>
+<h2 id="scheduling"><span class="n">7</span>Scheduling</h2>
 <ul>
 <li>Initial backfill: all time buckets (decades, and wider buckets in prehistory), highest-significance entities first.
 </li>
@@ -228,20 +266,22 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Budget controls: maximum LLM tokens per day, maximum requests per host per minute, a global kill switch (setting <code>agents.enabled</code> or an environment variable). Manual jobs show their token and request use and are refused when the budget is exhausted.
 </li></ul>
-<h2 id="llm"><span class="n">6</span>LLM configuration</h2>
+<h2 id="llm"><span class="n">8</span>LLM configuration</h2>
 <p>D9: the LLM is configuration, not code.</p>
 <ul>
-<li>Keys: provider kind (OpenAI-compatible API or a local model server), base URL, model name, API key (a secret from the environment or a mounted file, never in Kafka messages or logs), temperature, maximum tokens per call, daily token budget, per-job cap.
+<li>Keys: provider kind, base URL, model name, API key (a mounted secret file, never in the environment, Kafka messages or logs), temperature, maximum tokens per call, daily token budget, per-job cap.
 </li>
-<li><strong>Stage 1 (now):</strong> read from environment variables or a config file when agents start. A change means restarting the container.
+<li><strong>Built (0.6): the Gemini API.</strong> <code>internal/llm/gemini.go</code> calls <code>POST {base}/v1beta/models/{model}:generateContent</code> with the key in the <code>x-goog-api-key</code> header (never in the URL or an error text), a system instruction, the conversation turns, <code>temperature</code>, <code>maxOutputTokens</code> and, for structured answers, <code>responseMimeType: application/json</code> with a <code>responseJsonSchema</code>. It retries a 429 or a 5xx with doubling delays, skips the model's thinking parts, and treats an answer cut by the token limit as an error when a schema was asked for. Settings: <code>LLM_API_KEY_FILE</code> (default none), <code>LLM_MODEL</code> (default <code>gemini-3.5-flash-lite</code>), <code>LLM_BASE_URL</code> (default <code>https://generativelanguage.googleapis.com</code>), <code>LLM_TEMPERATURE</code> (0.2), <code>LLM_MAX_OUTPUT_TOKENS</code> (8192), <code>MAX_TOKENS_PER_DAY</code> (0 = no limit; Compose sets 500000).
+</li>
+<li><strong>Stage 1 (now):</strong> read from environment variables and the key file when agents start. A change means restarting the container (<code>make agents</code>).
 </li>
 <li><strong>Stage 2 (later):</strong> the <a href="command-center.html">command-center</a> container edits the same keys. The store saves them in the <code>setting</code> table and publishes them on a compacted topic <code>settings.changed</code>; agents pick them up without a restart (<a href="command-center.html#settings">settings flow</a>). The command-center also manages agents, schedules, budgets and the kill switch. It is not part of M1 to M4 (<a href="quality-roadmap.html#roadmap">roadmap</a>).
 </li>
-<li>Agents reach the model through one Go interface, <code>LLMClient</code>. A new provider is one new implementation and no pipeline change.
+<li>Agents reach the model through one Go interface, <code>llm.Client</code> (<code>Generate</code>, <code>Model</code>). A new provider is one new implementation and no change in the agents; the tests use a fake client and a fake API server.
 </li>
 <li>Every <code>extraction_run</code> records provider, model and <code>prompt_version</code>, so results of different models can be compared and re-run.
 </li></ul>
-<h2 id="reliability"><span class="n">7</span>Reliability</h2>
+<h2 id="reliability"><span class="n">9</span>Reliability</h2>
 <ul>
 <li>Idempotent jobs (<code>content_hash</code> prevents double work). The store deduplicates every command by <code>message_id</code> (<a href="event-driven-design.html#reliability">event-driven design</a>).
 </li>
@@ -253,15 +293,15 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Heartbeat: every worker publishes <code>agent.heartbeat</code>; the console shows "no agent online" when it is stale. Later the heartbeat also carries statistics and the settings version, which the <a href="agents-companion.html#views">agents-companion</a> shows.
 </li></ul>
-<h2 id="console"><span class="n">8</span>Agent Console</h2>
+<h2 id="console"><span class="n">10</span>Agent Console</h2>
 <p>Purpose: the user asks the agents for information from the browser, sees what they do, and decides what goes into the database. The pages belong to web (<a href="web-ui.html#agent-console">web UI</a>); the behaviour below is what agents and store provide.</p>
-<h3 id="console-where"><span class="n">8.1</span>Where it is</h3>
+<h3 id="console-where"><span class="n">10.1</span>Where it is</h3>
 <ul>
 <li>The page <code>/agents</code> in the same window as the map. Operating the agents (switches, budgets, kill switch) is <strong>not</strong> done here but in the <a href="command-center.html">command-center</a>. Planned: a "Research this" button on every entity, location, decade and cohort card, and on the empty-result message of the query panel ("Nothing found for this selection - ask the agents").
 </li>
 <li>Access (D11): one user, local stack, no login. web listens on 127.0.0.1 only and whoever opens the page is the admin. Requests still cost tokens and traffic, so the budget limits above apply. A login is added before any non-local deployment.
 </li></ul>
-<h3 id="request-types"><span class="n">8.2</span>Request types</h3>
+<h3 id="request-types"><span class="n">10.2</span>Request types</h3>
 <p>Every request is a plain HTML form (no script needed).</p>
 <table><thead><tr><th>Request type</th><th>Parameters</th></tr></thead><tbody>
 <tr><td>Research entity</td><td>entity (dictionary pick or new name), optional kind, time range, categories</td></tr>
@@ -275,7 +315,7 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 <tr><td>Build connections</td><td>propose candidate connections for a cohort, entity, location, time range or category (<a href="agents.html#connections">connection builder</a>); the result is a review list of connection candidates</td></tr>
 </tbody></table>
 <p>Common options: maximum documents, maximum LLM tokens, allowed domains, language, "publish automatically" (default off), dry run (extract but do not store).</p>
-<h3 id="progress"><span class="n">8.3</span>Live progress</h3>
+<h3 id="progress"><span class="n">10.3</span>Live progress</h3>
 <ul>
 <li>After submit, web publishes the job to <code>jobs.manual</code> and the browser opens <code>/agents/jobs/{id}</code>. The page shows status, a progress bar, the step log (<code>job.events</code>: "fetching en.wikipedia.org/...", "12 candidate cohorts", "resolved 'Milan' to location 77") and token and request use.
 </li>
@@ -285,7 +325,7 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Pause, Resume and Cancel are plain POST forms that publish on <code>job.control</code>. The page shows "cancel requested" until the agent confirms through <code>job.events</code>.
 </li></ul>
-<h3 id="review"><span class="n">8.4</span>Review of results</h3>
+<h3 id="review"><span class="n">10.4</span>Review of results</h3>
 <ul>
 <li>A finished job lists its <code>job_result</code> rows (read through a query request): cohort, entity, location or connection, the action (created, matched existing, merged, rejected) and a diff-like preview.
 </li>
@@ -297,8 +337,8 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Preview: a "show on map" link opens <code>/map</code> with <code>job=ID</code>, so only that job's results are drawn (a query facet), highlighted before approval.
 </li></ul>
-<p>Built today: the dialog (publishes the job; no agent answers), the candidate list read from the database, Approve, Reject and "Approve all above" as <code>review.decide</code> commands to the store (see <a href="web.html#status">web</a>). On the mock backend the same screens run against canned topics.</p>
-<h3 id="safety"><span class="n">8.5</span>Safety and limits</h3>
+<p>Built today: the dialog with the three agents (since 0.6; the concierge creates the job, not web), the candidate list read from the database, Approve, Reject and "Approve all above" as <code>review.decide</code> commands to the store (see <a href="web.html#status">web</a>). Job pages, progress streaming and the request forms below are not built. On the mock backend (no <code>KAFKA_BROKERS</code>) the same screens run against canned topics.</p>
+<h3 id="safety"><span class="n">10.5</span>Safety and limits</h3>
 <ul>
 <li>One local user (D11). Planned: a CSRF token on all POST forms, a rate limit on job creation, a limit on concurrent manual jobs. Every job records who started it (a fixed "local" user for now).
 </li>
@@ -306,25 +346,27 @@ every stage -&gt; job.events    (progress, result rows, warnings)</code></pre>
 </li>
 <li>Pasted text and fetched pages are <strong>untrusted</strong>. They are never read as instructions for the LLM (prompt-injection guard: fixed system prompt, JSON-only output, schema validation, quote check).
 </li></ul>
-<h3 id="cannot"><span class="n">8.6</span>What the user cannot do</h3>
+<h3 id="cannot"><span class="n">10.6</span>What the user cannot do</h3>
 <p>Execute arbitrary code or SQL. The console creates only jobs of the fixed types above with validated parameters. web has no database connection at all, so even a bug in a page reaches the data only through the store's validated commands and queries.</p>
-<h2 id="bus"><span class="n">9</span>Bus use</h2>
-<table><thead><tr><th>Produces</th><th><code>jobs.scheduled</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>store.commands</code> (including <code>connection.upsert</code>), <code>lookup.requests</code> (and retry and dead-letter topics of the topics it consumes)</th></tr></thead><tbody>
-<tr><td>Consumes</td><td><code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>job.control</code>, <code>doc.fetched</code>, <code>cohort.candidates</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code></td></tr>
+<h2 id="bus"><span class="n">11</span>Bus use</h2>
+<table><thead><tr><th>Produces</th><th>built: <code>jobs.manual</code> (concierge), <code>cohort.candidates</code>, <code>chat.messages</code>, <code>agent.log</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>store.commands</code> (entity, location and cohort upserts), <code>query.requests</code>. Planned: <code>jobs.scheduled</code>, <code>doc.fetched</code>, <code>connection.upsert</code>, <code>lookup.requests</code> (and retry and dead-letter topics of the topics it consumes)</th></tr></thead><tbody>
+<tr><td>Consumes</td><td>built: <code>chat.messages</code>, <code>jobs.manual</code>, <code>cohort.candidates</code>, <code>query.replies</code>. Planned: <code>jobs.scheduled</code>, <code>job.control</code>, <code>doc.fetched</code>, <code>lookup.replies</code>, <code>cohort.published</code>, <code>dictionary.changed</code></td></tr>
 </tbody></table>
 <p>Message shapes: <a href="apis.html#bus-api">APIs</a>.</p>
-<h2 id="image"><span class="n">10</span>Process and image</h2>
+<h2 id="image"><span class="n">12</span>Process and image</h2>
 <ul>
-<li>Binary <code>cmd/agents</code> (planned), one Dockerfile <code>cmd/agents/Dockerfile</code> in the same pattern as web (<a href="building-blocks.html#images">building blocks</a>): static Go binary on distroless, non-root, read-only root file system.
+<li>Binary <code>cmd/agents</code> (built, 0.6), one Dockerfile <code>cmd/agents/Dockerfile</code> in the same pattern as web (<a href="building-blocks.html#images">building blocks</a>): static Go binary on distroless, non-root, read-only root file system.
 </li>
-<li>Networks: <code>busnet</code> and <code>internet</code>. No published port.
+<li>Networks: <code>busnet</code> and <code>internet</code> (outbound only). No published port; an internal health port <code>HEALTH_ADDR</code> (<code>:8082</code>) serves <code>/healthz</code>, and <code>agents -healthcheck</code> probes it.
 </li>
-<li>Environment: <code>KAFKA_BROKERS</code>, <code>AGENT_CONCURRENCY</code>, <code>AGENT_TYPES</code>, <code>SCHEDULER</code>, <code>LLM_*</code>, <code>MAX_TOKENS_PER_DAY</code>, <code>ALLOWED_DOMAINS</code>, <code>CONTACT_EMAIL</code> (<a href="building-blocks.html#config">configuration</a>). The LLM key is a mounted secret file.
+<li>Environment (built): <code>KAFKA_BROKERS</code>, <code>AGENT_ID</code> (default <code>agents-&lt;host&gt;</code>), <code>AGENT_TYPES</code>, <code>HEALTH_ADDR</code>, <code>LLM_API_KEY_FILE</code>, <code>LLM_MODEL</code>, <code>LLM_BASE_URL</code>, <code>LLM_TEMPERATURE</code>, <code>LLM_MAX_OUTPUT_TOKENS</code>, <code>MAX_TOKENS_PER_DAY</code>. Planned: <code>AGENT_CONCURRENCY</code>, <code>SCHEDULER</code>, <code>ALLOWED_DOMAINS</code>, <code>CONTACT_EMAIL</code> (<a href="building-blocks.html#config">configuration</a>). The LLM key is a mounted secret file: <code>make gemini-key KEY=...</code> writes <code>deployments/docker/secrets/gemini_api_key</code> (git-ignored); in Kubernetes <code>make gemini-secret KEY=...</code> creates the Secret <code>gemini-secrets</code>. The file may be empty or missing: the agents then answer that the LLM is not configured.
 </li>
 <li>Compose service and start order: <a href="building-blocks.html#compose-target">target additions</a>.
 </li></ul>
-<h2 id="roadmap"><span class="n">11</span>Roadmap</h2>
+<h2 id="roadmap"><span class="n">13</span>Roadmap</h2>
 <ol>
+<li>Done in 0.6: concierge, researcher and resolver on the Gemini API, the conversation and agent log, the heartbeat, retry and dead letter (<a href="agents.html#roster">roster</a>). This is a first slice of M1 and M4; the items below remain.
+</li>
 <li>M1: job messages with retry and dead letter, fetcher, Wikidata mapper, Resolver with lazy parents and state lineages, geocoder, validator, dedupe, publish policy, heartbeat.
 </li>
 <li>M4: Wikipedia pages, LLM extractor with guards, paste text and fetch URL jobs, ambiguity picking, the evaluation set of about 200 verified cohorts.

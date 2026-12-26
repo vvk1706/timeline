@@ -19,23 +19,25 @@ based on confidence and number of sources lets them through.
 | `web` container | built | Server-rendered HTML, three tabs (Map, Agents, Edit), works without JavaScript; scripts only enhance it |
 | `store` container | built | The only process with a database connection. Consumes commands and queries from Kafka, writes PostgreSQL, publishes events through an outbox |
 | Kafka (single broker, KRaft) | built | Topics created by a one-shot script, retry and dead-letter topics for the consumed pipeline topics |
-| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql` + `0002_manual_edit.sql`, roles `store_rw` and `companion_ro`, mock data |
+| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql`, `0002_manual_edit.sql`, `0003_conversations.sql`, roles `store_rw` and `companion_ro`, mock data |
 | Kafka UI and pgAdmin companions | built | Loopback-only operator tools |
 | In-memory mock backend | built | Used by `web` when `KAFKA_BROKERS` is not set |
-| `agents` containers | **planned** | No agent code exists. `web` publishes research jobs on `jobs.manual`; nothing consumes them yet |
+| `agents` container | **built (v0.6)** | Concierge, researcher and resolver call the Gemini API (the only container with internet and the LLM key). People talk to them on the Agents tab; proposals arrive as `needs_review` candidates. The dialog and the agents' log travel on Kafka and are stored by the `store` (`conversation`, `conversation_message`, `agent_log`). Real Gemini calls need a key (`make gemini-key`); the pipeline was verified against a fake Gemini server. More agents (extraction, connection builder, scheduler) are planned |
 | `migrate` container | **planned** | Today the schema is applied by the database image as an init script |
-| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them |
+| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them; the agents already publish `job.events` and `agent.heartbeat`, nobody consumes them yet |
 
 ## How the pieces talk (short version)
 
 ```mermaid
 flowchart LR
   B([Browser]) -->|HTTP| W[web]
-  W -->|commands, queries, jobs| K[(Kafka)]
+  W -->|commands, queries, chat| K[(Kafka)]
   K -->|replies, events| W
-  K -->|commands, queries| S[store]
+  K -->|commands, queries, chat, agent log| S[store]
   S -->|replies, events| K
   S -->|SQL| D[(PostgreSQL + PostGIS)]
+  K <-->|chat, jobs, candidates, commands| A[agents]
+  A -->|HTTPS| G([Gemini API])
 ```
 
 * The browser only ever talks HTTP to `web`.
@@ -43,6 +45,9 @@ flowchart LR
   sending a **command** over Kafka.
 * `store` answers on the topic named in the request's `reply_to` and announces changes as events
   through a transactional outbox.
+* `agents` has no database and no inbound port; it talks to Kafka and, outbound only, to the Gemini API. The
+  person's chat messages, the agents' replies and the agents' log lines are Kafka messages that the `store` also
+  writes to the database.
 * The full picture with networks and ports is in [Architecture](architecture.md).
 
 ## Core vocabulary
@@ -85,21 +90,24 @@ appear on the map.
 cmd/
   web/            web server entry point (+ Dockerfile)
   store/          store service entry point (+ Dockerfile)
+  agents/         agents container entry point (+ Dockerfile)
 data/naturalearth/  embedded Natural Earth country polygons (public domain GeoJSON)
 internal/
   bus/            Kafka contract: envelope, topics, message payloads, producer, consumer, request/reply
+  llm/            LLM client interface, Gemini REST client, daily token budget
+  agents/         concierge, researcher, resolver, runtime (consumer groups, heartbeat), agent log
   model/          shared domain types and the query (filter) logic of the map
   store/          command handlers, query handlers, outbox relay, pruning, service wiring
   remote/         Kafka-backed implementation of the web Backend interface
   mock/           in-memory Backend with seed data
   web/            HTTP handlers, templates, static JS/CSS
   mapsvg/         server-side SVG map renderer (Equal Earth projection, marker glyphs)
-migrations/       0001_init.sql, 0002_manual_edit.sql (PostgreSQL/PostGIS schema)
+migrations/       0001_init.sql, 0002_manual_edit.sql, 0003_conversations.sql (PostgreSQL/PostGIS schema)
 kafka/            broker image, Kafka UI image, create-topics.sh
 db/companion/     pgAdmin image and server list
 deployments/
   docker/         docker-compose.yml, Makefile, database init scripts, mock data SQL
-  k8s/            Kustomize manifests for Kafka, web, Kafka UI, database, pgAdmin
+  k8s/            Kustomize manifests for Kafka, web, store, agents, Kafka UI, database, pgAdmin
 projects/         design specification (markdown sources, build.py, generated txt/html)
 reports/          daily progress reports
 doc/              this documentation
@@ -111,6 +119,7 @@ doc/              this documentation
 |---|---|
 | Language | Go (`go.mod`: `go 1.22`; images build with `golang:1.23-alpine`) |
 | Kafka client | `github.com/twmb/franz-go` v1.18.1 |
+| LLM | Google Gemini REST API (`generateContent`, structured JSON output), plain `net/http`, no SDK; default model `gemini-3.5-flash-lite` |
 | Database driver | `github.com/jackc/pgx/v5` v5.7.2 (pool) |
 | Broker | Apache Kafka 3.8.0, single node, KRaft, 6 partitions per topic, 1 MB message limit |
 | Database | PostgreSQL 16 with PostGIS 3.4 (`postgis/postgis:16-3.4`), extensions `postgis` and `pg_trgm` |

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"sync"
 	"testing"
+	"time"
 
 	"chronomap/internal/bus"
 	"chronomap/internal/model"
@@ -23,7 +24,10 @@ type fakeBus struct {
 	queries  int
 	commands []bus.Envelope
 	jobs     []bus.Envelope
+	chats    []bus.Envelope
+	convRows []bus.ConversationMessageView
 	failNext bool
+	failChat bool
 }
 
 func (f *fakeBus) Publish(_ context.Context, topic, key string, env bus.Envelope) error {
@@ -32,6 +36,12 @@ func (f *fakeBus) Publish(_ context.Context, topic, key string, env bus.Envelope
 	switch topic {
 	case bus.TopicJobsManual:
 		f.jobs = append(f.jobs, env)
+		return nil
+	case bus.TopicChatMessages:
+		if f.failChat {
+			return errors.New("kafka down")
+		}
+		f.chats = append(f.chats, env)
 		return nil
 	case bus.TopicStoreCommands:
 		f.commands = append(f.commands, env)
@@ -54,6 +64,8 @@ func (f *fakeBus) Publish(_ context.Context, topic, key string, env bus.Envelope
 			rows = f.cohorts
 		case bus.KindCandidates:
 			rows = f.cands
+		case bus.KindConversation:
+			rows = f.convRows
 		case bus.KindCohort:
 			var p bus.IDParams
 			_ = json.Unmarshal(q.Params, &p)
@@ -190,30 +202,77 @@ func TestRejectedReviewCountsZero(t *testing.T) {
 	}
 }
 
-func TestSayPublishesAJobAndAnswersHonestly(t *testing.T) {
+const testConv = "11111111-2222-4333-8444-555555555555"
+
+func TestSayPublishesAChatMessageForTheConcierge(t *testing.T) {
 	b, f := newBackend()
-	b.Say("   ")
-	if len(f.jobs) != 0 || len(b.Chat()) != 1 {
+	b.Say(testConv, "alice", "   ")
+	if len(f.chats) != 0 || len(b.Chat(testConv)) != 1 {
 		t.Fatal("blank text must do nothing")
 	}
-	b.Say("Silk Road trade")
-	if len(f.jobs) != 1 {
-		t.Fatalf("%d jobs", len(f.jobs))
+	b.Say(testConv, "alice", "Silk Road trade")
+	if len(f.chats) != 1 || len(f.jobs) != 0 {
+		t.Fatalf("%d chat messages, %d jobs: web must not create jobs", len(f.chats), len(f.jobs))
 	}
-	j := f.jobs[0]
-	var jr bus.JobRequested
-	_ = j.Decode(&jr)
-	if j.Type != bus.TypeJobRequested || j.JobID == "" || jr.Origin != "manual" || jr.Type != "research_topic" ||
-		string(jr.Params) != `{"topic":"Silk Road trade"}` {
-		t.Fatalf("%+v %+v", j, jr)
+	var m bus.ChatMessage
+	_ = f.chats[0].Decode(&m)
+	if f.chats[0].Type != bus.TypeChatMessage || m.ConversationID != testConv || m.SenderKind != bus.SenderUser ||
+		m.Sender != "alice" || m.Kind != bus.ChatMessageKind || m.Content != "Silk Road trade" {
+		t.Fatalf("%+v %+v", f.chats[0], m)
 	}
-	chat := b.Chat()
-	if len(chat) != 3 || chat[1].From != "user" || chat[2].From != "agent" {
+	// Until the store reports the message, the person still sees it.
+	chat := b.Chat(testConv)
+	if len(chat) != 2 || chat[1].From != "user" || chat[1].Text != "Silk Road trade" {
 		t.Fatalf("%+v", chat)
 	}
-	// no agent exists yet: the dialog must not pretend that results arrived
-	if chat[2].Job != 0 {
-		t.Fatalf("%+v", chat[2])
+	// Another browser's conversation does not see it.
+	if len(b.Chat("22222222-2222-4333-8444-555555555555")) != 1 {
+		t.Fatal("conversations must be separate")
+	}
+}
+
+func TestChatShowsTheStoredConversation(t *testing.T) {
+	b, f := newBackend()
+	b.Say(testConv, "alice", "hello")
+	id := f.chats[0].MessageID
+	at := time.Now().UTC()
+	f.convRows = []bus.ConversationMessageView{
+		{MessageID: id, At: at, SenderKind: bus.SenderUser, Sender: "alice", Kind: bus.ChatMessageKind, Content: "hello"},
+		{MessageID: bus.NewUUID(), At: at, SenderKind: bus.SenderAgent, Sender: "concierge", Kind: bus.ChatLLMCall, Content: "answering", Model: "m", PromptTokens: 10, CompletionTokens: 5, LatencyMS: 300},
+		{MessageID: bus.NewUUID(), At: at, SenderKind: bus.SenderAgent, Sender: "concierge", Recipient: "researcher", Kind: bus.ChatHandoff, Content: "Research x", JobID: "j"},
+		{MessageID: bus.NewUUID(), At: at, SenderKind: bus.SenderAgent, Sender: "concierge", Kind: bus.ChatMessageKind, Content: "Hi!"},
+	}
+	chat := b.Chat(testConv)
+	if len(chat) != 5 { // greeting + 4 stored; the pending copy is not shown twice
+		t.Fatalf("%d: %+v", len(chat), chat)
+	}
+	call, hand, say := chat[2], chat[3], chat[4]
+	if call.Kind != "llm_call" || call.Agent != "concierge" || call.Model != "m" || call.Tokens != 15 || call.LatencyMS != 300 {
+		t.Fatalf("%+v", call)
+	}
+	if hand.Kind != "handoff" || hand.To != "researcher" || hand.JobID != "j" || say.Agent != "concierge" || say.Text != "Hi!" {
+		t.Fatalf("%+v %+v", hand, say)
+	}
+	if again := b.Chat(testConv); len(again) != 5 {
+		t.Fatalf("a stored message must stay shown once: %d", len(again))
+	}
+}
+
+func TestSayReportsAMessageThatCouldNotBeSent(t *testing.T) {
+	b, f := newBackend()
+	f.failChat = true
+	b.Say(testConv, "alice", "hello")
+	chat := b.Chat(testConv)
+	if len(chat) != 2 || chat[1].Kind != "error" || chat[1].Text == "" {
+		t.Fatalf("%+v", chat)
+	}
+	for _, m := range chat {
+		if m.From == "user" {
+			t.Fatal("an unsent message must not be shown as sent")
+		}
+	}
+	if len(b.Chat(testConv)) != 1 {
+		t.Fatal("the note is shown once")
 	}
 }
 

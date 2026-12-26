@@ -1,6 +1,8 @@
 DAY 06 REPORT - 2026-12-26
 Project: timeline
-Release: Stage 1 of command-center (control plane container) built and deployed.
+Release: Stage 1 of command-center (control plane container) built and deployed
+         (commit 23de8c3). The v0.6 agents work (agents container, Gemini, dialog,
+         review list) was committed on top of it at the end of the day.
 
 SUMMARY
 Built Stage 1 of the Command Centre (command-center) container. The command-center
@@ -14,6 +16,12 @@ timestamp, producer, topic, and message type, presenting full JSON payload cards
 on click. Agents and Controls tabs provide mock control dashboards for Stage 1.
 Changes were verified with comprehensive unit and route tests, specifications were
 updated, and the container was deployed to both Docker Compose and Kubernetes.
+
+Later the same day the Agents tab of web was fixed and everything was rebuilt and
+redeployed to both Docker Compose and Kubernetes (activities 8 to 11 below): approved
+and rejected candidates now leave the review list, the AI dialog no longer hangs
+until the next message (missing Kubernetes tables, and a page refresh that never
+reloaded), and the Kubernetes database got the v0.6 conversation tables.
 
 ACTIVITIES
 
@@ -75,14 +83,73 @@ ACTIVITIES
    - Verified with `go test ./...` and `go test -v ./internal/cc` (all tests passing).
    - Verified live HTTP endpoints on both Docker (http://127.0.0.1:8087) and K8s.
 
+8. Agents tab review list (internal/web/web.go)
+   - Approved candidates were still listed after approval, and rejected ones after
+     rejection, because the list showed every status. The list now shows only
+     pending candidates; the map and the "N pending" counter were already correct.
+   - Checked against the running web on both Docker and Kubernetes: after one
+     approve and one reject, the pending count dropped by one each time and the
+     decided candidate was gone from the list.
+
+9. AI dialog hanging until the next message (Kubernetes database)
+   - Cause: the Kubernetes database was created before v0.6 and had no conversation,
+     conversation_message or agent_log tables. The store could not save chat messages
+     or answer the conversation query (relation does not exist), so the page never
+     saw the agents' replies until a later message forced a refresh.
+   - Added a "make db-migrate" target to deployments/k8s/Makefile (applies migrations
+     0002 and 0003 to an existing database, idempotent) and ran it. Fresh databases
+     already get 0003 from the init scripts. The Docker database already had the tables.
+   - Checked on both stacks: concierge, researcher and resolver answer in order, the
+     page reloads itself while they work and stops when the resolver has replied.
+   - Messages sent before the migration were never stored and do not appear.
+
+10. Rebuild and redeploy (Docker and Kubernetes)
+   - Docker: "docker compose up -d --build --force-recreate --wait web store agents
+     command-center". The Docker containers were running images from before the fixes,
+     because Compose does not replace a container when an image is rebuilt under the
+     same tag (chronomap-*:0.1).
+   - Kubernetes (kind-mk): "make CONTEXT=kind-mk image" (builds and loads into kind),
+     then "kubectl rollout restart" of store, web, agents and command-center, for the
+     same reason: the tags did not change.
+   - Gemini key: read from the mounted secret file (LLM_API_KEY_FILE). Docker:
+     deployments/docker/secrets/gemini_api_key ("make gemini-key KEY=..."). Kubernetes:
+     Secret gemini-secrets ("make gemini-secret KEY=..."). The agents report
+     llm_configured=true on both.
+   - "go test ./..." passes (no failures).
+
+11. AI dialog frozen until the next message or a manual refresh (internal/web/web.go)
+   - Cause: after a message is sent, web redirects to /agents#chat-end. While the agents
+     work the page refreshes itself every 4 seconds (meta refresh) to the same URL,
+     /agents#chat-end. A navigation to the same URL that differs only by the fragment
+     is a scroll to the anchor, not a reload, so the browser never fetched the agents'
+     replies. curl ignores fragments, so earlier curl checks did not show it; a real
+     Chrome stayed on the user's own message.
+   - Fix: the refresh URL now carries a changing r=<unix time> parameter
+     (/agents?r=...#chat-end), so every refresh is a real navigation and the dialog
+     stays scrolled to the newest message. The unused queryPart helper was removed.
+     The refresh test in web_test.go also checks for url=/agents?r=.
+   - Checked in headless Chrome driven over the DevTools protocol, on Docker and on
+     Kubernetes: after sending a message the dialog goes from 2 to 5 to 8 lines by
+     itself (concierge, researcher, resolver) and the refresh stops when the resolver
+     has replied. Before the fix the same test stayed at 2 lines.
+   - Only web was rebuilt and restarted for this fix (Docker and Kubernetes).
+
 CURRENT STATE
-   - Docker: timeline-command-center, timeline-web, timeline-store, timeline-db,
-     timeline-kafka-1, timeline-db-companion, timeline-kafka-companion running and healthy.
-     Command Centre accessible at http://127.0.0.1:8087.
-   - Kubernetes: All deployments and statefulsets running in namespace timeline.
-     command-center running at 1/1 replicas.
+   - Docker: timeline-agents, timeline-command-center, timeline-web, timeline-store,
+     timeline-db, timeline-kafka-1, timeline-db-companion, timeline-kafka-companion
+     running and healthy. Web at http://127.0.0.1:8086, Command Centre at
+     http://127.0.0.1:8087.
+   - Kubernetes (kind-mk, namespace timeline): agents, command-center, web, store,
+     db-companion and kafka-companion at 1/1; kafka and db statefulsets running.
+   - Both databases hold a few pending test candidates from checking the dialog
+     (Black Death, Punic Wars); reject or approve them in the Agents tab.
 
 OPEN POINTS
+   - v0.6 agents work was committed and pushed at the end of the day (see the git log).
+   - No unit test covers the "only pending candidates are listed" rule in the web
+     review list, and no browser-level test covers the dialog refresh (it was checked
+     by hand with headless Chrome).
+   - An existing Kubernetes database needs "make db-migrate" once when upgrading to v0.6.
    - Stage 2: Implement active agent controls (agent.control) and runtime settings
      updates (store.commands setting.set) once agent instances are implemented.
    - Stage 2: Implement DLQ message inspection and replay capabilities.

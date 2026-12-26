@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: DB
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 PostgreSQL with PostGIS, the single source of truth for history data. Reachable
@@ -58,9 +58,10 @@ CONTENTS
   2  Image and storage
   3  Access
   4  Migration 0002: manual edit tags
-  5  Health
-  6  Backup
-  7  Sizing
+  5  Migration 0003: conversations and agent log
+  6  Health
+  7  Backup
+  8  Sizing
 
 
 -------------------------------------------------------------------------------
@@ -96,7 +97,7 @@ from store [store.txt]; the db-companion [db-companion.txt] only observes.
     password comes from a secret file (POSTGRES_PASSWORD_FILE), never from the
     environment.
   - Extensions needed by the schema: postgis and pg_trgm (name search), created
-    by the first migration (SQL schema [data-model.txt, section 14]).
+    by the first migration (SQL schema [data-model.txt, section 15]).
 
 
 -------------------------------------------------------------------------------
@@ -155,7 +156,26 @@ data model [data-model.txt, section 6].
 
 
 -------------------------------------------------------------------------------
-5. HEALTH
+5. MIGRATION 0003: CONVERSATIONS AND AGENT LOG
+-------------------------------------------------------------------------------
+
+Version 0.6 adds conversation, conversation_message and agent_log
+(migrations/0003_conversations.sql, CREATE ... IF NOT EXISTS, so it can be run
+twice). The init scripts run it as 12-conversations.sql, before 20-grants.sql
+(Compose mount and Kubernetes kustomization.yaml); the grants file already sets
+default privileges for the owner, so store_rw gets read and write and
+companion_ro read-only on the new tables without a change. An existing database
+needs it once:
+
+    cd deployments/docker && make db-migrate
+
+Without it the store logs a database error for every chat message and every log
+line, and the messages move to the retry topics until the tables exist (nothing
+is lost). The tables are in data model [data-model.txt, section 11].
+
+
+-------------------------------------------------------------------------------
+6. HEALTH
 -------------------------------------------------------------------------------
 
 pg_isready -U chronomap -d chronomap every 5 s, 10 retries. The store starts
@@ -164,7 +184,7 @@ only after the database is healthy (start order [building-blocks.txt, section
 
 
 -------------------------------------------------------------------------------
-6. BACKUP
+7. BACKUP
 -------------------------------------------------------------------------------
 
 Planned: a nightly pg_dump to a mounted volume with a documented restore. The
@@ -174,11 +194,11 @@ dictionaries or cohorts that were edited by hand.
 
 
 -------------------------------------------------------------------------------
-7. SIZING
+8. SIZING
 -------------------------------------------------------------------------------
 
 Design target: up to 1 million cohorts with the indexes in data model
-[data-model.txt, section 12]. Time-bucket page under 200 ms at the store
+[data-model.txt, section 13]. Time-bucket page under 200 ms at the store
 (performance [quality-roadmap.txt, section 1.1]). Nothing is measured yet; the
 database holds 18 mock cohorts.
 

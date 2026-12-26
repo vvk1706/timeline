@@ -25,7 +25,7 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `GET /` | redirect | 303 to `/map` |
 | `GET /map` | `mapPage` | Map tab: query panel, map, result list, selected cohort |
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
-| `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say`), redirects to `/agents#chat-end`. Body limit 8 KB |
+| `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
 | `POST /agents/review` | `review` | `action` = `approve`, `reject` (with `id`) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
 | `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
 | `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
@@ -64,9 +64,18 @@ Page content (`pageData`):
 
 * Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
   Only `from`/`to` of the query are used here (they come from the time gauge).
-* **Chat**: the dialog with the agent. `Say` records the message and publishes `job.requested.v1` on `jobs.manual` (see
-  [Kafka messages](kafka-messages.md#jobrequestedv1)). The reply text is honest: "No agent has picked it up yet".
-  The chat history is kept in memory in `web` and is not shared between instances or restarts.
+* **Chat** (v0.6): the dialog with the AI agents of the agents container. The browser's conversation id is the cookie
+  `chronomap_conversation` (a uuid made by `web`, `HttpOnly`, `SameSite=Lax`, 30 days; there is no login, D11).
+  `Say` publishes `chat.message.v1` on `chat.messages` (see [Kafka messages](kafka-messages.md#chatmessagev1)); the
+  concierge answers, hands research requests to the researcher and resolver, and every step is a line in the same
+  conversation. `Chat` reads the history from the store (`conversation` query), so it survives restarts and is shared
+  between `web` instances. Rendering: person and agent messages and errors are bubbles; hand-offs ("concierge hands
+  over to researcher") and LLM calls (model, tokens, latency) are small lines.
+* **No JavaScript needed (R1)**: while the agents are probably still working (the last line is the person's, a hand-off
+  or an LLM call, and is less than 3 minutes old) the page carries a `<meta http-equiv="refresh">` that reloads it
+  every 4 seconds and returns to `#chat-end`. The text box is a `textarea`.
+* If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
+  a failed publish shows an error note in the chat.
 * **Review list**: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
   candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
 * A badge on the tab shows the pending count.
@@ -89,7 +98,7 @@ Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections a
 | `Cohorts` | 75 seed cohorts (60 world + 15 Russian) plus approved candidates | kind `cohorts`, cached 30 s |
 | `Cohort(id)` | looks in cohorts then candidates | kind `cohort` (not cached) |
 | `Candidates` | pending/approved/rejected, newest first | kind `candidates`, cached 30 s, reversed, status mapped |
-| `Chat` / `Say` | `Say` runs a pretend agent: matches a topic pool and queues candidates with confidence | `Say` publishes a job; the agent reply is a fixed text |
+| `Chat(conv)` / `Say(conv, by, text)` | `Say` runs a pretend agent: matches a topic pool and queues candidates with confidence; the history is in memory | `Say` publishes `chat.message.v1`; `Chat` queries `conversation` and adds the person's not yet stored messages for up to 10 minutes |
 | `Review` | changes the candidate's status; approved ones become published cohorts | `review.decide.v1` target `cohort`; clears caches |
 | `ApproveAbove` | approves pending candidates `>= min` | `review.decide.v1` target `cohorts_above`; returns `count` |
 

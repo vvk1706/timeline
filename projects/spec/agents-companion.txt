@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: AGENTS-COMPANION
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The operator's read-only view of the agents, the counterpart of the Kafka
@@ -92,7 +92,7 @@ it shows is the job of the command-center [command-center.txt].
   +---------------------+------------------------+----------------------------+
   | Pipeline            | Stages (flow           | consumer-group lag,        |
   |                     | [agents.txt, section   | *.retry.*, *.dlq           |
-  |                     | 2]) with throughput,   |                            |
+  |                     | 4]) with throughput,   |                            |
   |                     | consumer lag and       |                            |
   |                     | failures per stage;    |                            |
   |                     | retry and dead-letter  |                            |
@@ -121,7 +121,7 @@ it shows is the job of the command-center [command-center.txt].
   |                     | in review, evidence    |                            |
   |                     | kinds used (connection |                            |
   |                     | builder [agents.txt,   |                            |
-  |                     | section 3.9]).         |                            |
+  |                     | section 5.9]).         |                            |
   +---------------------+------------------------+----------------------------+
   | Errors              | Recent warnings and    | job.events, heartbeat      |
   |                     | errors with the job    |                            |

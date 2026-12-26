@@ -70,9 +70,9 @@
 </div>
 </div>
 <h1>Job: topics</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The one-shot job that creates all Kafka topics. It reuses the broker image and runs kafka/create-topics.sh. Idempotent, so it can run on every start.</p>
-<p><span class="st built">built</span>One-shot job on Docker Compose (service topics) and Kubernetes (Job topics). Creates the 34 topics.</p>
+<p><span class="st built">built</span>One-shot job on Docker Compose (service topics) and Kubernetes (Job topics). Creates the 44 topics.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#script">2 What it runs</a></li>
@@ -84,7 +84,7 @@
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>Kafka is configured with <code>auto.create.topics.enable=false</code>, so topics exist only because this job created them. It runs once after the broker is healthy and exits with code 0. Running it again changes nothing (<code>--if-not-exists</code>).</p>
 <h2 id="script"><span class="n">2</span>What it runs</h2>
-<p>The script is <code>kafka/create-topics.sh</code> (<a href="kafka.html#topics-script">details</a>); the topic list and their purpose are in <a href="event-driven-design.html#topics">event-driven design</a>. It prints the topic list at the end, which is the check that the job worked: <strong>34 topics</strong>.</p>
+<p>The script is <code>kafka/create-topics.sh</code> (<a href="kafka.html#topics-script">details</a>); the topic list and their purpose are in <a href="event-driven-design.html#topics">event-driven design</a>. It prints the topic list at the end, which is the check that the job worked: <strong>44 topics</strong>.</p>
 <h2 id="image"><span class="n">3</span>Image</h2>
 <p>No image of its own. It uses <code>timeline-kafka:0.1</code>, because that image already holds the Kafka command-line tools at <code>/opt/kafka/bin</code>. The script is not baked in. It is mounted so it can be edited without a rebuild:</p>
 <table><thead><tr><th>Deployment</th><th>How the script arrives</th></tr></thead><tbody>

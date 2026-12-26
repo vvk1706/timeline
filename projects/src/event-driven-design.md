@@ -12,11 +12,11 @@ Decision G12 / P1: **Kafka is the only integration path between containers.** Th
 - A bug in a page cannot reach the data except through the store's validated commands and queries.
 - The price is that every read costs a Kafka round trip, so web caches rendered maps and the target latency is checked early (see [quality](quality-roadmap#performance)).
 
-> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. The bus code is `internal/bus` (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes `store.commands` and `query.requests` and publishes through the outbox ([store](store)). web uses the bus when `KAFKA_BROKERS` is set: it sends queries and commands, and listens to `cohort.published` to clear its caches (`dictionary.changed` clears the entity and location lists since 0.5; categories expire after 60 s) ([web](web#backend)). Since 0.5 the delete commands and the manual `edited_by` on upserts exist, web also listens to `dictionary.changed`, and the events carry the change `deleted` ([APIs](apis#bus-api)). Not built: agents, job projections, lookup requests. web publishes `jobs.manual` but nothing consumes it yet. In Kubernetes web has no `KAFKA_BROKERS` and there is no store, so the bus carries traffic only in Docker Compose.
+> **Implementation status.** Kafka, the topics and the Kafka UI are built and deployed. The bus code is `internal/bus` (envelope, producer, consumer with retry and dead letter escalation, request/reply). store consumes `store.commands` and `query.requests` and publishes through the outbox ([store](store)). web uses the bus when `KAFKA_BROKERS` is set: it sends queries and commands, and listens to `cohort.published` to clear its caches (`dictionary.changed` clears the entity and location lists since 0.5; categories expire after 60 s) ([web](web#backend)). Since 0.5 the delete commands and the manual `edited_by` on upserts exist, web also listens to `dictionary.changed`, and the events carry the change `deleted` ([APIs](apis#bus-api)). Since 0.6 the **agents container is built** ([agents](agents)): concierge, researcher and resolver consume `chat.messages`, `jobs.manual` and `cohort.candidates`, call the Gemini API, and write through `store.commands`; the dialog and the agents' log travel on `chat.messages` and `agent.log` and the store keeps both in the database ([conversation log](agents#conversation-log)). Not built: the fetch pipeline stages, job projections, lookup requests (the resolver uses the ordinary `query.requests` and `store.commands`).
 
 ## Topic catalogue {#topics}
 
-Names are lower-case and dot-separated. Every topic has 6 partitions and replication factor 1 (single broker). Messages are JSON with the envelope below and stay under 1 MB; large content travels by reference. The list is created by [`kafka/create-topics.sh`](kafka#topics-script), which is idempotent. It creates **34 topics**.
+Names are lower-case and dot-separated. Every topic has 6 partitions and replication factor 1 (single broker). Messages are JSON with the envelope below and stay under 1 MB; large content travels by reference. The list is created by [`kafka/create-topics.sh`](kafka#topics-script), which is idempotent. It creates **44 topics**.
 
 ### Commands {#topics-commands}
 
@@ -29,7 +29,7 @@ A command means "do this". One logical consumer group.
 | `job.control` | web | agents | Pause, resume, cancel. Key = job_id. Read between steps (cooperative). |
 | `store.commands` | web, agents | store | Writes: upsert entity, upsert location, upsert cohort, review decision (approve, reject, merge), save raw document, category edits. |
 | `doc.fetched` | agents | agents | Pipeline stage: a fetched, cleaned document section ready for extraction. |
-| `cohort.candidates` | agents | agents | Pipeline stage: extracted but unresolved candidates. Key = normalised entity name, so one person lands on one partition. |
+| `cohort.candidates` | agents | agents | Pipeline stage: extracted but unresolved candidates. Since 0.6 the researcher publishes one message per research job, with the proposals **by name, never ids** (`cohort.candidates.v1`), key = job_id; the resolver consumes it. |
 
 ### Events {#topics-events}
 
@@ -41,6 +41,8 @@ An event means "this happened". Produced once by the owner of the fact, consumed
 | `cohort.published` | store | web, agents | A cohort was created, changed or its review status changed. Key = cohort id. |
 | `dictionary.changed` | store | web, agents | An entity or location row was created, merged or renamed. **Compacted**, key = dictionary id. |
 | `agent.heartbeat` | agents | store, web | Liveness of each worker. The console shows "no agent online" when it is stale. |
+| `chat.messages` | web, agents | store, agents | v0.6. The dialog between people and agents, the hand-offs between agents and every LLM call (`chat.message.v1`). Key = conversation id. The store keeps each message in `conversation_message`; the concierge reads the user messages. |
+| `agent.log` | agents | store | v0.6. Operational log lines of the agents (`agent.log.v1`). Key = agent name. The store keeps them in `agent_log`. |
 
 ### Request / reply {#topics-reqrep}
 
@@ -55,13 +57,13 @@ Short-lived topics (retention 1 day).
 
 ### Failure handling {#topics-failure}
 
-For each of the five consumed pipeline topics (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`, `cohort.candidates`) there are three delayed-retry topics, `.retry.1m`, `.retry.10m`, `.retry.1h`, and a dead-letter topic `.dlq` (5 x 4 = 20 topics). Totals: 6 commands + 3 plain events + `dictionary.changed` + 4 request/reply + 20 failure topics = **34**. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in [Kafka UI](kafka-ui). Built in `internal/bus`: the consumer sends a failed message to the next retry topic with an `error` header and after the last tier to the dead-letter topic; a message that is not a valid envelope goes straight to the dead-letter topic.
+For each of the seven consumed pipeline topics (`jobs.manual`, `jobs.scheduled`, `store.commands`, `doc.fetched`, `cohort.candidates`, and since 0.6 `chat.messages` and `agent.log`) there are three delayed-retry topics, `.retry.1m`, `.retry.10m`, `.retry.1h`, and a dead-letter topic `.dlq` (7 x 4 = 28 topics). Totals: 6 commands + 5 plain events + `dictionary.changed` + 4 request/reply + 28 failure topics = **44** (34 before 0.6). The retry tiers of `chat.messages` and `agent.log` are read by the store, which persists both; the concierge, which also reads `chat.messages`, reads only the main topic, so a database failure of the store never makes an agent answer twice. A message that fails three times moves through the retry topics and then to the dead-letter topic with the error attached. Dead letters can be inspected in [Kafka UI](kafka-ui). Built in `internal/bus`: the consumer sends a failed message to the next retry topic with an `error` header and after the last tier to the dead-letter topic; a message that is not a valid envelope goes straight to the dead-letter topic.
 
 Reply flow (built): web sends a command with `reply_to = query.replies` and a fresh `correlation_id`; store applies it in one transaction and answers `command.result.v1` with the same `correlation_id`. A duplicate delivery is answered with `duplicate=true`. web waits at most 5 s ([web](web#backend)).
 
 ### Planned topics {#topics-planned}
 
-Not created by `create-topics.sh` and not in the count of 34. They arrive with the containers that need them; names are provisional (Q24).
+Not created by `create-topics.sh` and not in the count of 44. They arrive with the containers that need them; names are provisional (Q24).
 
 | Topic | From | To | Purpose |
 |---|---|---|---|

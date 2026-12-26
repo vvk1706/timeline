@@ -26,6 +26,7 @@ P2 / G12. The boundary of the store is its set of topics and nothing else:
 | Projections | Consume `jobs.manual`, `jobs.scheduled`, `job.events` and `agent.heartbeat` and keep `job`, `job_event`, `job_result`, `agent_status` up to date ([data model](data-model#jobs)). |
 | Query executor | Consume `query.requests`, compile the AST to SQL, run it, publish a paged reply on `query.replies`. |
 | Lookup service | Answer `lookup.requests` from the Resolver on `lookup.replies`. |
+| Conversation writer (0.6) | Consume `chat.messages` and `agent.log` and write `conversation`, `conversation_message` and `agent_log` ([below](store#conversations)). |
 | Outbox relay | Publish rows of the `outbox` table as `cohort.published` and `dictionary.changed`, then mark them sent. |
 | Migrations and topics | The same image later runs the one-shot commands `store migrate` and `store topics` ([migrate](migrate), [topics](topics)). |
 
@@ -61,6 +62,15 @@ The store stores descriptions as they arrive and applies no length limit (D22); 
 
 Reply: a command that sets `reply_to` gets a `command.result.v1` with the same `correlation_id`: `ok`, a `code` (`invalid`, `not_found`, `conflict`, `duplicate`, `internal`), the created `id` or a batch count. A duplicate delivery is answered `ok` with `duplicate=true`. A command without `reply_to` is fire and forget. Field definitions: `internal/bus/messages.go` and [APIs](apis#bus-api).
 
+## Conversations and agent log {#conversations}
+
+Since 0.6 the store persists the dialog and the agents' log (D28). It is the only writer; web and the agents never touch these tables.
+
+- **`HandleChat`** (`internal/store/conversation.go`) consumes `chat.message.v1`. It checks the message (`conversation_id` at most 100 characters, `sender_kind` user or agent, a sender, a `kind` of message, handoff, llm_call or error, non-empty content; there is **no length limit** on the content, D22), creates the `conversation` row on the first message (`started_by` is the first user), and inserts the message with `ON CONFLICT (message_id) DO NOTHING`, so a redelivered message adds no row. A message that is wrong on its merits is logged and dropped, because a retry cannot fix it; only a database failure returns an error and sends the message through the retry topics.
+- **`HandleAgentLog`** does the same for `agent.log.v1` into `agent_log` (level one of debug, info, warn, error; an agent, an event and a message are required).
+- **Query `conversation`** (params `{id, limit}`) returns the last `limit` messages (default 200, at most 1000) of a conversation, oldest first, with the model, tokens and latency of model calls. Unknown conversations return an empty list.
+- The store does not decide who may read a conversation: any holder of the id can (the id is a random uuid in the browser's cookie; D11 has no login). The tables hold what people typed, so a backup and the read-only role `companion_ro` see it too.
+
 ## Projections {#projections}
 
 The job queue is Kafka, not the database. The store builds read-only tables from event topics so the console can list, filter and review jobs through query requests. `job_event.message_id` is unique, which makes the projection idempotent. Details of the tables: [data model](data-model#jobs).
@@ -82,9 +92,9 @@ The change and its outbox row commit together. A relay polls `outbox` where `sen
 
 | Produces | `query.replies` (queries and command results), `lookup.replies` (planned), `cohort.published` (also carries `connection.changed.v1`), `dictionary.changed`, `settings.changed` (planned) (outbox) |
 |---|---|
-| Consumes | `store.commands`, `query.requests` (built); `lookup.requests`, `job.events`, `agent.heartbeat`, `jobs.manual`, `jobs.scheduled` (planned) |
+| Consumes | `store.commands`, `query.requests`, `chat.messages`, `agent.log` (built; the last two since 0.6); `lookup.requests`, `job.events`, `agent.heartbeat`, `jobs.manual`, `jobs.scheduled` (planned) |
 
-Failed commands go through `store.commands.retry.1m|10m|1h` and finally `store.commands.dlq` ([failure handling](event-driven-design#topics-failure)).
+Failed commands go through `store.commands.retry.1m|10m|1h` and finally `store.commands.dlq`; the same holds for `chat.messages` and `agent.log`, which the store reads in the groups `store-chat` and `store-agent-log` ([failure handling](event-driven-design#topics-failure)).
 
 ## Process and image {#image}
 

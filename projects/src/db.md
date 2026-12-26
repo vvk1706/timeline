@@ -39,6 +39,16 @@ cd deployments/docker && make db-migrate
 
 Without it the store fails on the new columns. The columns are described in [data model](data-model#manual-edit).
 
+## Migration 0003: conversations and agent log {#migration-0003}
+
+Version 0.6 adds `conversation`, `conversation_message` and `agent_log` (`migrations/0003_conversations.sql`, `CREATE ... IF NOT EXISTS`, so it can be run twice). The init scripts run it as `12-conversations.sql`, **before** `20-grants.sql` (Compose mount and Kubernetes `kustomization.yaml`); the grants file already sets default privileges for the owner, so `store_rw` gets read and write and `companion_ro` read-only on the new tables without a change. An existing database needs it once:
+
+```
+cd deployments/docker && make db-migrate
+```
+
+Without it the store logs a database error for every chat message and every log line, and the messages move to the retry topics until the tables exist (nothing is lost). The tables are in [data model](data-model#conversations).
+
 ## Health {#health}
 
 `pg_isready -U chronomap -d chronomap` every 5 s, 10 retries. The store starts only after the database is healthy ([start order](building-blocks#compose)).

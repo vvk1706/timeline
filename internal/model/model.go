@@ -149,12 +149,21 @@ type Candidate struct {
 	Job        int
 }
 
-// ChatMsg is one line of the dialog with the AI agent.
+// ChatMsg is one line of the dialog with the AI agents.
 type ChatMsg struct {
 	From string // user | agent
 	Text string
 	At   time.Time
 	Job  int // job id the message refers to, 0 if none
+
+	// Set for messages that come from the agents container (v0.6); empty in the mock.
+	Agent     string // which agent spoke: concierge, researcher, resolver
+	Kind      string // message (default) | handoff | llm_call | error
+	To        string // handoff: the agent that gets the work
+	JobID     string // the job the message belongs to
+	Model     string // llm_call: the model that answered
+	Tokens    int    // llm_call: prompt plus completion tokens
+	LatencyMS int    // llm_call
 }
 
 // Query is the state of the query panel. It lives in the URL (spec 11.2).

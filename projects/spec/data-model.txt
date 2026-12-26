@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - DATA MODEL
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The dictionaries, the cohort, connections between cohorts, time and calendar
@@ -72,10 +72,11 @@ CONTENTS
   8  Categories
   9  Sources and licences
   10  Jobs and agent bookkeeping
-  11  Messaging bookkeeping
-  12  Indexes, deduplication
-  13  What is built today
-  14  SQL schema
+  11  Conversations and agent log
+  12  Messaging bookkeeping
+  13  Indexes, deduplication
+  14  What is built today
+  15  SQL schema
 
 
 -------------------------------------------------------------------------------
@@ -93,11 +94,11 @@ only; other containers see this data as Kafka messages (APIs [apis.txt, section
 7]).
 
   | Implementation status. The PostgreSQL schema in the SQL appendix [section
-  | 14] is the target. migrations/0001_init.sql creates it and the db container
+  | 15] is the target. migrations/0001_init.sql creates it and the db container
   | applies it; the store container reads and writes it (store [store.txt]).
   | web shows the database content through the store when KAFKA_BROKERS is set,
   | otherwise it runs on an in-memory model, internal/model, with a reduced
-  | cohort (see what is built [section 13]).
+  | cohort (see what is built [section 14]).
 
 
 -------------------------------------------------------------------------------
@@ -196,7 +197,7 @@ Where it happens. One row per place or area.
         installation starts with empty dictionaries (only the Natural Earth
         base map exists) unless the optional mock data of the db init scripts
         is loaded. Every agent row is created by the Resolver [agents.txt,
-        section 3.5] while it processes a job, with its authority id and a link
+        section 5.5] while it processes a job, with its authority id and a link
         to the job.
       - Exactness comes from authority ids, not from a local copy. When the
         local dictionary has no match, the Resolver asks the authority
@@ -299,7 +300,7 @@ Consequences:
     reject an empty one and may lower confidence for a suspiciously short or
     very long one.
   - Extractor. The prompt asks for a faithful, complete statement; no character
-    budget. The quote check (agents [agents.txt, section 3.4]) is unchanged.
+    budget. The quote check (agents [agents.txt, section 5.4]) is unchanged.
   - Web. The mock chat limit of 500 characters and the 8 KB body limit protect
     the server, not the model; they are transport safeguards for the mock and
     are revisited when real jobs exist (the paste-text job needs a larger
@@ -413,7 +414,7 @@ section 3.2]). None of this is built or decided.
 5.4 Who creates them
 
   - The connection builder agent proposes candidates from the cohorts already
-    stored (agents [agents.txt, section 3.9], D26). Nothing it proposes is
+    stored (agents [agents.txt, section 5.9], D26). Nothing it proposes is
     published without review.
   - A person can create or edit a connection in the review (Agent Console,
     later the command-center).
@@ -513,7 +514,7 @@ bucket(year) = floor(year / w) * w, where w is the width of the era the year
 falls in. Examples: 1994 gives 1990, -44 gives -50, -3000 gives -3000, -3001
 gives -3100, -10001 gives -11000, -100001 gives -110000. These edge conventions
 are fixed and tested. The function exists as time_bucket(y) in the SQL appendix
-[section 14].
+[section 15].
 
 
 7.2 WHEN: three levels
@@ -699,7 +700,49 @@ groups) and are not stored here.
 
 
 -------------------------------------------------------------------------------
-11. MESSAGING BOOKKEEPING
+11. CONVERSATIONS AND AGENT LOG
+-------------------------------------------------------------------------------
+
+D28, version 0.6, migration 0003_conversations.sql. The store writes these
+three tables from the topics chat.messages and agent.log; they are the
+queryable copy of the Kafka log. The SQL is in the schema [section 15].
+
+  +----------------------+----------------------------------------------------+
+  | Table                | Content                                            |
+  +======================+====================================================+
+  | conversation         | One row per dialog: id (text; the uuid that web    |
+  |                      | keeps in the browser cookie), started_by (the      |
+  |                      | first user, D11), created_at, last_message_at.     |
+  +----------------------+----------------------------------------------------+
+  | conversation_message | One row per message, in the order at, id.          |
+  |                      | message_id (uuid, unique) is the envelope id and   |
+  |                      | the idempotency key. sender_kind is user or agent; |
+  |                      | sender is the person id or the agent name;         |
+  |                      | recipient names the addressed party (NULL means    |
+  |                      | the other side); kind is message, handoff,         |
+  |                      | llm_call or error; content is text with no length  |
+  |                      | limit (D22). For llm_call the columns model,       |
+  |                      | prompt_tokens, completion_tokens and latency_ms    |
+  |                      | say what the call cost. job_id ties the message to |
+  |                      | a job (no foreign key: the job projection is       |
+  |                      | filled later), data holds free JSON. Deleting a    |
+  |                      | conversation deletes its messages.                 |
+  +----------------------+----------------------------------------------------+
+  | agent_log            | One row per log line: message_id (unique), at,     |
+  |                      | level (debug, info, warn, error), agent, instance, |
+  |                      | event (a short machine name), message,             |
+  |                      | conversation_id and job_id (both without a foreign |
+  |                      | key, a line may exist without a dialog), data.     |
+  +----------------------+----------------------------------------------------+
+
+Indexes serve the three questions that are asked: the messages of a
+conversation (conversation_id, at, id), the messages of a job, and the log by
+time, agent, conversation or job. Nothing is deleted automatically yet; a
+retention rule (delete log lines older than N days) is open (Q26).
+
+
+-------------------------------------------------------------------------------
+12. MESSAGING BOOKKEEPING
 -------------------------------------------------------------------------------
 
 Two tables exist only because of the bus (event-driven design
@@ -716,7 +759,7 @@ it never holds secrets. saved_view holds bookmarked query states.
 
 
 -------------------------------------------------------------------------------
-12. INDEXES, DEDUPLICATION
+13. INDEXES, DEDUPLICATION
 -------------------------------------------------------------------------------
 
 Key indexes:
@@ -747,7 +790,7 @@ Resolution keys:
 
 
 -------------------------------------------------------------------------------
-13. WHAT IS BUILT TODAY
+14. WHAT IS BUILT TODAY
 -------------------------------------------------------------------------------
 
 The database is built: migrations/0001_init.sql creates 27 tables, the db
@@ -761,7 +804,7 @@ reduced shape behind the seam (web [web.txt, section 3]).
   | Real model                      | Built today                             |
   +=================================+=========================================+
   | Full schema (section SQL schema | Created in the database by              |
-  | [section 14])                   | migrations/0001_init.sql (27 tables,    |
+  | [section 15])                   | migrations/0001_init.sql (27 tables,    |
   |                                 | PostGIS, pg_trgm). Applied by the db    |
   |                                 | init scripts, not yet by a migrate job. |
   +---------------------------------+-----------------------------------------+
@@ -789,9 +832,11 @@ reduced shape behind the seam (web [web.txt, section 3]).
   +---------------------------------+-----------------------------------------+
   | Candidate from an agent         | Candidate = cohort + confidence +       |
   |                                 | status + job. Database: cohorts with    |
-  |                                 | status needs_review or rejected. The    |
-  |                                 | mock agent answers five fixed topics;   |
-  |                                 | no real agent exists.                   |
+  |                                 | status needs_review or rejected,        |
+  |                                 | written by the resolver agent since 0.6 |
+  |                                 | (generated = true). The mock agent      |
+  |                                 | answers five fixed topics; the real     |
+  |                                 | agents run in the agents container.     |
   +---------------------------------+-----------------------------------------+
   | Query parameters                | Query: f, cat, ent, loc, from, to, q,   |
   |                                 | cs, es, ls. Fields are AND, values in a |
@@ -815,7 +860,7 @@ supported.
 
 
 -------------------------------------------------------------------------------
-14. SQL SCHEMA
+15. SQL SCHEMA
 -------------------------------------------------------------------------------
 
 The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by
@@ -1190,6 +1235,54 @@ migrations/0001_init.sql; the listing below is the design copy.
       current_job_id text,
       stats      jsonb
     );
+
+    -- CONVERSATIONS AND AGENT LOG (v0.6, migrations/0003_conversations.sql; D28)
+
+    CREATE TABLE IF NOT EXISTS conversation (
+      id              text PRIMARY KEY,            -- uuid made by web, kept in the browser cookie
+      started_by      text,                        -- person id of the first user message (D11: a configured id)
+      created_at      timestamptz NOT NULL DEFAULT now(),
+      last_message_at timestamptz NOT NULL DEFAULT now()
+    );
+
+    CREATE TABLE IF NOT EXISTS conversation_message (
+      id                bigserial PRIMARY KEY,
+      message_id        uuid NOT NULL UNIQUE,      -- envelope message_id: idempotency key
+      conversation_id   text NOT NULL REFERENCES conversation(id) ON DELETE CASCADE,
+      at                timestamptz NOT NULL,      -- envelope created_at
+      sender_kind       text NOT NULL CHECK (sender_kind IN ('user','agent')),
+      sender            text NOT NULL,             -- person id, or agent name: concierge, researcher, resolver
+      recipient         text,                      -- NULL = the other side of the dialog
+      kind              text NOT NULL CHECK (kind IN ('message','handoff','llm_call','error')),
+      content           text NOT NULL,             -- no length limit (D22)
+      job_id            text,                      -- job this message belongs to (job.id; no foreign key, the job
+                                                   -- projection is filled later)
+      model             text,                      -- llm_call: the model that answered
+      prompt_tokens     integer,
+      completion_tokens integer,
+      latency_ms        integer,
+      data              jsonb
+    );
+    CREATE INDEX IF NOT EXISTS conversation_message_by_conversation ON conversation_message (conversation_id, at, id);
+    CREATE INDEX IF NOT EXISTS conversation_message_by_job ON conversation_message (job_id) WHERE job_id IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS agent_log (         -- operational log of the agents (topic agent.log)
+      id              bigserial PRIMARY KEY,
+      message_id      uuid NOT NULL UNIQUE,
+      at              timestamptz NOT NULL,
+      level           text NOT NULL CHECK (level IN ('debug','info','warn','error')),
+      agent           text NOT NULL,
+      instance        text,
+      event           text NOT NULL,               -- short machine name: started, job.failed, llm.error
+      message         text NOT NULL,
+      conversation_id text,                        -- no foreign key: a log line may exist without a dialog
+      job_id          text,
+      data            jsonb
+    );
+    CREATE INDEX IF NOT EXISTS agent_log_by_time ON agent_log (at DESC);
+    CREATE INDEX IF NOT EXISTS agent_log_by_agent ON agent_log (agent, at DESC);
+    CREATE INDEX IF NOT EXISTS agent_log_by_conversation ON agent_log (conversation_id, at) WHERE conversation_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS agent_log_by_job ON agent_log (job_id, at) WHERE job_id IS NOT NULL;
 
     -- MESSAGING BOOKKEEPING (store only, section 4.5)
     CREATE TABLE outbox (                      -- transactional outbox: written in the same

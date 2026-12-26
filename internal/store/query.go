@@ -85,6 +85,12 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 		}
 		b, _ := json.Marshal(u.view())
 		return pageOf(q, 1, []json.RawMessage{b}, limit), nil
+	case bus.KindConversation:
+		var p bus.ConversationParams
+		if err := json.Unmarshal(q.Params, &p); err != nil || p.ID == "" {
+			return bus.QueryReply{}, invalid("conversation query needs params {\"id\": \"...\"}")
+		}
+		total, rows, err = s.queryConversation(ctx, p, q.Offset, limit)
 	case bus.KindCandidates:
 		total, rows, err = s.queryCohorts(ctx, "c.generated", q.Offset, limit)
 	case bus.KindCohort:

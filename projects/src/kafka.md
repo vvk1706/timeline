@@ -63,7 +63,7 @@ The log lives in `kafkadata`. `make down` keeps it; `make reset` deletes it (Com
 
 ## Topic script {#topics-script}
 
-`kafka/create-topics.sh` creates the 34 topics, is idempotent (`--if-not-exists`) and is safe to run on every start. Defaults: 6 partitions, replication factor 1. Special cases: `dictionary.changed` has `cleanup.policy=compact`; the four request/reply topics have `retention.ms=86400000` (1 day); the five pipeline topics each get `.retry.1m`, `.retry.10m`, `.retry.1h` and `.dlq`. `KAFKA_BROKERS` (default `kafka:9092`) selects the broker. The catalogue is in [event-driven design](event-driven-design#topics); the runner is the [topics](topics) job. Later the script moves into the store image (`store topics`).
+`kafka/create-topics.sh` creates the 44 topics, is idempotent (`--if-not-exists`) and is safe to run on every start. Defaults: 6 partitions, replication factor 1. Special cases: `dictionary.changed` has `cleanup.policy=compact`; the four request/reply topics have `retention.ms=86400000` (1 day); the seven pipeline topics (the five of before 0.6, plus `chat.messages` and `agent.log`) each get `.retry.1m`, `.retry.10m`, `.retry.1h` and `.dlq`. `KAFKA_BROKERS` (default `kafka:9092`) selects the broker. The catalogue is in [event-driven design](event-driven-design#topics); the runner is the [topics](topics) job. Later the script moves into the store image (`store topics`).
 
 ## Build {#build}
 

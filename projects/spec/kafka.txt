@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: KAFKA
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 The message broker: one Apache Kafka node in KRaft mode, the durable log of all
@@ -223,14 +223,15 @@ the topics job again.
 6. TOPIC SCRIPT
 -------------------------------------------------------------------------------
 
-kafka/create-topics.sh creates the 34 topics, is idempotent (--if-not-exists)
+kafka/create-topics.sh creates the 44 topics, is idempotent (--if-not-exists)
 and is safe to run on every start. Defaults: 6 partitions, replication factor
 1. Special cases: dictionary.changed has cleanup.policy=compact; the four
-request/reply topics have retention.ms=86400000 (1 day); the five pipeline
-topics each get .retry.1m, .retry.10m, .retry.1h and .dlq. KAFKA_BROKERS
-(default kafka:9092) selects the broker. The catalogue is in event-driven
-design [event-driven-design.txt, section 2]; the runner is the topics
-[topics.txt] job. Later the script moves into the store image (store topics).
+request/reply topics have retention.ms=86400000 (1 day); the seven pipeline
+topics (the five of before 0.6, plus chat.messages and agent.log) each get
+.retry.1m, .retry.10m, .retry.1h and .dlq. KAFKA_BROKERS (default kafka:9092)
+selects the broker. The catalogue is in event-driven design
+[event-driven-design.txt, section 2]; the runner is the topics [topics.txt]
+job. Later the script moves into the store image (store topics).
 
 
 -------------------------------------------------------------------------------

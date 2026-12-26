@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CHRONOMAP SPECIFICATION (HUB)
- Project specification, version 0.4 (draft), 2026-12-02
+ Project specification, version 0.6 (draft), 2026-12-26
 ===============================================================================
 
 Entry point of the specification set. Chronomap is a server-rendered Earth map
@@ -10,11 +10,14 @@ Agents collect the data and propose connections between cohorts, Kafka carries
 everything, a store owns the database, companions let the operator look inside
 and one command-center steers.
 
-Status: partial Version 0.5 draft. Built: platform (Kafka, topics, Kafka UI,
+Status: partial Version 0.6 draft. Built: platform (Kafka, topics, Kafka UI,
 Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db,
 db-companion, the bus code, connection storage, manual create, edit and delete
-of all four data entities (D27). Not built: agents, agents-companion,
-command-center, migrate job, the store on Kubernetes.
+of all four data entities (D27), and since 0.6 the agents container (concierge,
+researcher, resolver on the Gemini API), the dialog between people and agents,
+and the conversation and agent log in the database. Not built: the fetch
+pipeline stages, agents-companion, command-center, migrate job, the store on
+Kubernetes.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -64,17 +67,18 @@ CONTENTS
   2  Documents
       2.1  General part
       2.2  Containers
-  3  Changes in 0.5
-  4  Changes in 0.4
-      4.1  Structure
-      4.2  Architecture decisions added
-      4.3  Containers and platform
-      4.4  Product changes seen in the web container
-      4.5  Open questions added
-      4.6  Later changes D22 to D26
-      4.7  Decided later
-  5  Not built yet
-  6  Version 0.3
+  3  Changes in 0.6
+  4  Changes in 0.5
+  5  Changes in 0.4
+      5.1  Structure
+      5.2  Architecture decisions added
+      5.3  Containers and platform
+      5.4  Product changes seen in the web container
+      5.5  Open questions added
+      5.6  Later changes D22 to D26
+      5.7  Decided later
+  6  Not built yet
+  7  Version 0.3
 
 
 -------------------------------------------------------------------------------
@@ -122,7 +126,7 @@ else describes what exists in the repository.
   |                              | jobs, the SQL schema,  |                   |
   |                              | what is built today.   |                   |
   +------------------------------+------------------------+-------------------+
-  | Event-driven design [spec/ev | Why Kafka only, the 34 | topics and bus    |
+  | Event-driven design [spec/ev | Why Kafka only, the 44 | topics and bus    |
   | ent-driven-design.txt]       | topics, the envelope,  | code built;       |
   |                              | patterns, reliability, | carries web and   |
   |                              | rules.                 | store traffic     |
@@ -164,12 +168,16 @@ else describes what exists in the repository.
   |                             | budgets, jobs, dead   |                     |
   |                             | letters, audit.       |                     |
   +-----------------------------+-----------------------+---------------------+
-  | agents [spec/agents.txt]    | Research pipeline,    | planned             |
-  |                             | connection builder,   |                     |
-  |                             | publishing policy,    |                     |
-  |                             | LLM configuration,    |                     |
-  |                             | Agent Console         |                     |
-  |                             | behaviour.            |                     |
+  | agents [spec/agents.txt]    | Agents (0.6:          | partial (no         |
+  |                             | concierge,            | fetching, scheduler |
+  |                             | researcher, resolver; | or connection       |
+  |                             | Gemini API),          | builder)            |
+  |                             | conversation and      |                     |
+  |                             | agent log, research   |                     |
+  |                             | pipeline, publishing  |                     |
+  |                             | policy, LLM           |                     |
+  |                             | configuration, Agent  |                     |
+  |                             | Console behaviour.    |                     |
   +-----------------------------+-----------------------+---------------------+
   | agents-companion            | Read-only view of the | planned (D23)       |
   | [spec/agents-companion.txt] | agents.               |                     |
@@ -205,7 +213,56 @@ else describes what exists in the repository.
 
 
 -------------------------------------------------------------------------------
-3. CHANGES IN 0.5
+3. CHANGES IN 0.6
+-------------------------------------------------------------------------------
+
+Version 0.6 builds the agents container and the human to AI dialog, and records
+every conversation. Everything below is built and tested; the notes say where
+it is specified.
+
+  - A new container, agents (chronomap-agents:0.1, cmd/agents): three agents,
+    concierge (talks to the person, answers questions, hands research on),
+    researcher (asks the model for dated, placed facts) and resolver (turns
+    names into dictionary rows and proposes cohorts) (agents [spec/agents.txt,
+    section 2]). They call the Gemini API over HTTPS (LLM configuration
+    [spec/agents.txt, section 8]). The key is a mounted secret file; the
+    container has no database and no inbound port, and joins a new network
+    internet (outbound only).
+  - The Agents tab is a real dialog. The person's message goes to
+    chat.messages; the concierge answers, or hands a research_topic job to the
+    researcher; the researcher publishes cohort.candidates; the resolver stores
+    the proposals as needs_review cohorts for the person to approve. The page
+    shows each agent by name, the hand-offs and every model call with its
+    tokens and time, and reloads itself while the agents work (no script, R1).
+    One conversation per browser (cookie, D11: no login) (web UI
+    [spec/web-ui.txt, section 7], routes [spec/apis.txt, section 2]).
+  - Logging over Kafka, stored in the database. Two new topics, chat.messages
+    (the dialog, hand-offs and model calls) and agent.log (operational lines).
+    The store consumes both and keeps them in the new tables conversation,
+    conversation_message and agent_log (data model [spec/data-model.txt,
+    section 11], store [spec/store.txt, section 5]). The topic list is now 44
+    (event-driven design [spec/event-driven-design.txt, section 2]).
+  - Bus: messages chat.message.v1, agent.log.v1, cohort.candidates.v1, a filled
+    agent.heartbeat.v1, the query kind conversation (APIs [spec/apis.txt,
+    section 7]).
+  - Database: migration migrations/0003_conversations.sql (idempotent). A new
+    database gets it from the init scripts (12-conversations.sql); an existing
+    one needs make db-migrate once (db [spec/db.txt, section 5]).
+  - Deployment: the compose service agents with read_only, cap_drop: ALL and a
+    health check by the binary; the Kubernetes Deployment agents; make
+    gemini-key KEY=... (Compose) and make gemini-secret KEY=... (Kubernetes)
+    store the key. Without a key the agents start and tell the person that the
+    LLM is not configured (building blocks [spec/building-blocks.txt, section
+    8]).
+  - Decisions D28 and D29 (principles [spec/principles-goals.txt, section 6]).
+
+Not part of 0.6: fetching and extracting from web pages (the researcher uses
+what the model knows, and says so on every source it attaches), the scheduler,
+the connection builder, agents-companion, and job.control (pause and cancel).
+
+
+-------------------------------------------------------------------------------
+4. CHANGES IN 0.5
 -------------------------------------------------------------------------------
 
 Version 0.5 adds human editing of the data (goal G3, decision D7, now also
@@ -252,17 +309,17 @@ history of edits (only the last edit is kept), and any login (Q25, Q14).
 
 
 -------------------------------------------------------------------------------
-4. CHANGES IN 0.4
+5. CHANGES IN 0.4
 -------------------------------------------------------------------------------
 
 Version 0.3 was one file of 19 sections and three appendices. Version 0.4 is
 rebuilt around what was done in the first four days. Five further changes (D22
 to D26) were added afterwards and are described in the section below [section
-4.6]; they are specification only and the technology and architecture of each
+5.6]; they are specification only and the technology and architecture of each
 is decided later.
 
 
-4.1 Structure
+5.1 Structure
 
   - One file became a constellation: six general documents and nine container
     documents. The old sections map as follows: 1-2 to principles; 3 and 6 to
@@ -275,7 +332,7 @@ is decided later.
     generated by projects/build.py.
 
 
-4.2 Architecture decisions added
+5.2 Architecture decisions added
 
   +-----+---------------------------------------------------------------------+
   | Id  | Decision                                                            |
@@ -304,7 +361,7 @@ Also new: goal G13 and principles P1-P11 (principles
 [spec/principles-goals.txt, section 4]).
 
 
-4.3 Containers and platform
+5.3 Containers and platform
 
   - New and built: web (image chronomap-web:0.1, 11 MB), kafka-companion
     (timeline-kafka-companion:0.1), the thin broker image timeline-kafka:0.1,
@@ -318,7 +375,7 @@ Also new: goal G13 and principles P1-P11 (principles
     migrate is specified as store migrate.
 
 
-4.4 Product changes seen in the web container
+5.4 Product changes seen in the web container
 
   - Map tab and Agents tab, both server-rendered with an inline SVG map; zoom,
     pan, live in-place query, hover link between list and map.
@@ -334,7 +391,7 @@ Also new: goal G13 and principles P1-P11 (principles
     uncompressed.
 
 
-4.5 Open questions added
+5.5 Open questions added
 
 Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep
 the mock seed as a demo dataset, which conflicts with D7). Q4 is answered in
@@ -342,7 +399,7 @@ practice by D17. Q19 to Q24 belong to the later changes below. The full list is
 in quality and roadmap [spec/quality-roadmap.txt, section 5].
 
 
-4.6 Later changes D22 to D26
+5.6 Later changes D22 to D26
 
 Status at the time of writing: D22 is built (no limits in the store and the
 schema); D23 is half built (db-companion exists, agents-companion does not);
@@ -355,7 +412,7 @@ unbuilt parts is deferred on purpose.
   +=====+==================================+==================================+
   | D22 | No limits on description fields. | data model [spec/data-model.txt, |
   |     | The 200-character limit on "what | section 4], agents               |
-  |     | happened" is gone from the       | [spec/agents.txt, section 3.4]   |
+  |     | happened" is gone from the       | [spec/agents.txt, section 5.4]   |
   |     | model, the extractor schema and  |                                  |
   |     | the validator; the 500-character |                                  |
   |     | chat limit and 8 KB body limit   |                                  |
@@ -383,7 +440,7 @@ unbuilt parts is deferred on purpose.
   |     | connection_source.               |                                  |
   +-----+----------------------------------+----------------------------------+
   | D26 | A connection builder agent that  | agents [spec/agents.txt, section |
-  |     | proposes candidate connections   | 3.9]                             |
+  |     | proposes candidate connections   | 5.9]                             |
   |     | for review; it never publishes   |                                  |
   |     | on its own.                      |                                  |
   +-----+----------------------------------+----------------------------------+
@@ -395,7 +452,7 @@ agent.control) in event-driven design [spec/event-driven-design.txt, section
 section 3].
 
 
-4.7 Decided later
+5.7 Decided later
 
   +-----------------------------------------------------------+---------------+
   | Topic                                                     | Question      |
@@ -413,7 +470,7 @@ section 3].
 
 
 -------------------------------------------------------------------------------
-5. NOT BUILT YET
+6. NOT BUILT YET
 -------------------------------------------------------------------------------
 
 For orientation, the work that separates the current state from the target.
@@ -422,11 +479,11 @@ and the db and db-companion containers.
 
   1. The migrate job (store migrate) in place of the db init scripts (migrate
      [spec/migrate.txt]), and the store on Kubernetes (store [spec/store.txt,
-     section 9]).
+     section 10]).
   2. Job projections, lookup requests and the query AST in the store (store
      [spec/store.txt]).
   3. agents, starting with the Wikidata path (agents [spec/agents.txt, section
-     11]).
+     13]).
   4. Manual edit of categories and connection categories, merging rows, and a
      history of edits (G3, D7) (quality [spec/quality-roadmap.txt, section 3],
      M10). Manual create, edit and delete of the four data entities is built in
@@ -437,7 +494,7 @@ and the db and db-companion containers.
 
 
 -------------------------------------------------------------------------------
-6. VERSION 0.3
+7. VERSION 0.3
 -------------------------------------------------------------------------------
 
 The previous single-file specification (137 KB, sections 1-19 and appendices

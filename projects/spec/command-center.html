@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: command-center</h1>
-<p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
+<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
 <p>The control plane of the system. One container from which the operator commands and controls agents, settings, jobs and dead letters. It is the only place that issues control commands; the companions only observe.</p>
 <p><span class="st built">built</span>Stage 1 built with 4 tabs (Data, Events, Agents, Controls).</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -155,7 +155,7 @@
 <table><thead><tr><th>Produces</th><th><code>store.commands</code> (settings, data administration), <code>job.control</code>, <code>jobs.manual</code> (retries), <code>agent.control</code> (planned)</th></tr></thead><tbody>
 <tr><td>Consumes</td><td><code>agent.heartbeat</code>, <code>job.events</code>, <code>settings.changed</code>, the <code>*.dlq</code> topics (read), <code>query.replies</code> (for lists)</td></tr>
 </tbody></table>
-<p><code>agent.control</code> and <code>settings.changed</code> are <strong>planned topics that do not exist yet</strong> (<a href="event-driven-design.html#topics-planned">event-driven design</a>). The 34 topics created today do not change until these are built.</p>
+<p><code>agent.control</code> and <code>settings.changed</code> are <strong>planned topics that do not exist yet</strong> (<a href="event-driven-design.html#topics-planned">event-driven design</a>). The 44 topics created today do not change until these are built.</p>
 <h2 id="deployment"><span class="n">8</span>Deployment (proposed)</h2>
 <ul>
 <li>Image <code>chronomap-command-center</code> (D13), same hardening as the other containers (<a href="building-blocks.html#hardening">building blocks</a>).

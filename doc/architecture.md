@@ -19,7 +19,7 @@ flowchart TB
     topics["<b>topics</b><br/>one-shot"]
     kafka[("<b>kafka</b><br/>:9092")]
     store["<b>store</b><br/>only DB client"]
-    agents["<b>agents</b><br/>planned"]
+    agents["<b>agents</b><br/>concierge, researcher,<br/>resolver"]
   end
 
   subgraph dbnet["dbnet (internal): db-companion is a member too"]
@@ -32,7 +32,8 @@ flowchart TB
   web <-->|"commands, queries,<br/>replies, events"| kafka
   kui -->|admin| kafka
   topics -->|create topics| kafka
-  agents -.->|planned| kafka
+  agents <-->|"chat, jobs, candidates,<br/>log, commands"| kafka
+  agents -->|"HTTPS (Gemini API)"| llm(["Gemini API"])
   kafka <-->|"commands, queries,<br/>replies, events"| store
   store -->|"SQL (store_rw)"| db
   pga -->|"SQL (read-only)"| db
@@ -40,7 +41,7 @@ flowchart TB
   style uinet fill:#ffffff,stroke:#9aa4b2
   style busnet fill:#f7f8fa,stroke:#9aa4b2
   style dbnet fill:#f7f8fa,stroke:#9aa4b2
-  style agents stroke-dasharray: 5 5
+  style llm fill:#ffffff,stroke:#9aa4b2
 ```
 
 `web`, `kafka-companion` and `db-companion` are drawn in the host-facing network, but each also belongs to the internal network named in the
@@ -49,20 +50,23 @@ The topics behind the arrows:
 
 | Arrow | Topics |
 |---|---|
-| web to kafka | `store.commands` (review decisions, manual upserts and deletes), `query.requests` (reads), `jobs.manual` (research jobs) |
-| kafka to web | `query.replies` (replies to queries and commands), `cohort.published` and `dictionary.changed` (cache invalidation) |
-| kafka to store | `store.commands` and its retry tiers, `query.requests` |
+| web to kafka | `store.commands` (review decisions, manual upserts and deletes), `query.requests` (reads), `chat.messages` (what the person types) |
+| kafka to web | `query.replies` (replies to queries and commands, and the conversation), `cohort.published` and `dictionary.changed` (cache invalidation) |
+| agents to kafka | `chat.messages` (replies, hand-offs, model calls), `jobs.manual`, `cohort.candidates`, `job.events`, `agent.log`, `agent.heartbeat`, `store.commands` (entity, location and cohort upserts), `query.requests` |
+| kafka to agents | `chat.messages` (concierge), `jobs.manual` (researcher), `cohort.candidates` (resolver), `query.replies`, and their retry tiers |
+| kafka to store | `store.commands`, `chat.messages` and `agent.log` with their retry tiers, `query.requests` |
 | store to kafka | replies on `query.replies`, outbox events on `cohort.published` and `dictionary.changed`, moves to `retry.*` and `dlq` topics |
 
-Three Docker networks implement the access rules:
+Four Docker networks implement the access rules:
 
 | Network | Members | Purpose |
 |---|---|---|
-| `busnet` (internal) | kafka, topics, store, web, kafka-companion | Only containers on it can reach `kafka:9092`. No published ports |
+| `busnet` (internal) | kafka, topics, store, web, agents, kafka-companion | Only containers on it can reach `kafka:9092`. No published ports |
 | `dbnet` (internal) | db, store, db-companion | Only `store` (and the read-only pgAdmin) can reach `db:5432` |
 | `uinet` | web, kafka-companion, db-companion | Carries the ports published on `127.0.0.1` |
+| `internet` | agents | Outbound access to the Gemini API. The only container with it. Nothing is published |
 
-`web` is on `busnet` and `uinet` but not on `dbnet`, so it **cannot** reach the database even if compromised.
+`web` is on `busnet` and `uinet` but not on `dbnet`, so it **cannot** reach the database even if compromised. `agents` is on `busnet` and `internet` only: it has no database and no inbound port.
 The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](deployment.md)).
 
 ## Containers
@@ -76,7 +80,7 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 | `db` | `postgis/postgis:16-3.4` | PostgreSQL + PostGIS, schema applied by init scripts | - |
 | `kafka-companion` | `kafka/companion/Dockerfile` (Provectus Kafka UI v0.7.2) | Operator UI for topics and messages | Kafka |
 | `db-companion` | `db/companion/Dockerfile` (pgAdmin 4) | Operator UI with a read-only database role | PostgreSQL |
-| `agents` | not built | Will research topics and propose cohorts | Kafka (planned) |
+| `agents` | `cmd/agents/Dockerfile` (`chronomap-agents:0.1`) | Three agents (concierge, researcher, resolver) that talk to people and call the Gemini API; the only container with internet and the API key | Kafka, Gemini API |
 | `migrate` | not built | Will apply schema migrations | PostgreSQL (planned) |
 
 ## Go package architecture
@@ -85,6 +89,9 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 flowchart LR
   cmdweb["cmd/web"]
   cmdstore["cmd/store"]
+  cmdagents["cmd/agents"]
+  agents["internal/agents"]
+  llm["internal/llm"]
   web["internal/web"]
   remote["internal/remote"]
   mock["internal/mock"]
@@ -99,6 +106,9 @@ flowchart LR
   cmdweb --> mock
   cmdweb --> ne
   cmdstore --> store
+  cmdagents --> agents
+  agents --> llm
+  agents --> bus
   web --> model
   web --> mapsvg
   remote --> bus
@@ -114,6 +124,8 @@ flowchart LR
 | `internal/store` | Command handlers, query handlers, outbox relay, pruning, `Service` that wires consumers | `bus`, pgx |
 | `internal/remote` | `Backend` implementation that talks to the store over Kafka, with caches | `bus`, `model` |
 | `internal/mock` | `Backend` implementation on in-memory seed data (75 cohorts) | `model` |
+| `internal/agents` | The three agents (`concierge.go`, `researcher.go`, `resolver.go`), the `Roster`, the `Runtime` (consumer groups, retry tiers, heartbeat) and the Kafka-backed agent log (`log.go`) | `bus`, `llm` |
+| `internal/llm` | `Client` interface, the Gemini implementation (`gemini.go`) and the daily token `Budget` | stdlib |
 | `internal/web` | HTTP handlers, templates, static assets, view models | `model`, `mapsvg` |
 | `internal/mapsvg` | Equal Earth projection, base map path from GeoJSON, marker glyph shapes, SVG rendering | stdlib |
 
@@ -125,8 +137,8 @@ type Backend interface {
     Cohorts() []model.Cohort
     Cohort(id int) (model.Cohort, bool)
     Candidates() []model.Candidate
-    Chat() []model.ChatMsg
-    Say(text string)
+    Chat(conv string) []model.ChatMsg
+    Say(conv, by, text string)
     Review(id int, approve bool)
     ApproveAbove(min float64) int
 
@@ -228,24 +240,44 @@ flowchart TD
   t3 -- fails again --> dlq
 ```
 
-### Research request (job)
+### Conversation and research request
 
 ```mermaid
 sequenceDiagram
   participant U as User
   participant W as web
   participant K as Kafka
-  participant A as agents (planned)
+  participant C as concierge
+  participant R as researcher
+  participant V as resolver
+  participant G as Gemini API
+  participant S as store
 
-  U->>W: POST /agents/chat text="Silk Road trade"
-  W->>K: jobs.manual: job.requested.v1 {type: research_topic, params: {topic}, origin: manual}
-  W-->>U: chat reply "sent to the agents ... no agent has picked it up yet"
-  K-->>A: planned consumer
-  A-->>K: planned: store.commands cohort.upsert.v1 (generated = true)
+  U->>W: POST /agents/chat text="research the Silk Road"
+  W->>K: chat.messages: chat.message.v1 {conversation_id, sender_kind: user}
+  W-->>U: 303 redirect, page reloads itself every 4 s
+  K-->>C: chat.message.v1
+  C->>S: query.requests: conversation (the last turns)
+  C->>G: generateContent (system prompt, turns, JSON schema)
+  G-->>C: {action: research, reply, topic}
+  C->>K: chat.messages: llm_call, reply, handoff
+  C->>K: jobs.manual: job.requested.v1 {type: research_topic, params}
+  K-->>R: job.requested.v1
+  R->>G: generateContent (topic, categories, JSON schema)
+  G-->>R: candidates by name
+  R->>K: chat.messages: llm_call, handoff
+  R->>K: cohort.candidates: cohort.candidates.v1 (names, never ids)
+  K-->>V: cohort.candidates.v1
+  V->>S: query.requests: entities, locations
+  V->>S: store.commands: entity.upsert, location.upsert, cohort.upsert (generated, needs_review)
+  V->>K: chat.messages: "Proposed N facts, M wait for your review"
+  K-->>S: chat.messages, agent.log (stored in conversation_message, agent_log)
   K-->>W: cohort.published invalidates caches, candidates appear in review
 ```
 
-Today nothing consumes `jobs.manual`; the message waits in Kafka (retention 30 days) until an agent exists.
+Every arrow into `chat.messages` and `agent.log` is also stored in the database by the store. A message that the
+agents repeat after a crash has the same `message_id` (derived from the message it answers), so the store keeps one row.
+Without an API key (`LLM_API_KEY_FILE` empty) the concierge answers with an `error` message that says so.
 
 ## Reliability and consistency rules
 
@@ -257,6 +289,7 @@ Today nothing consumes `jobs.manual`; the message waits in Kafka (retention 30 d
 | No lost events | `store/outbox.go` | Events are written to the `outbox` table in the same transaction as the change and published by a relay; a crash can duplicate an event but never lose one |
 | Ordered events | `RelayOnce` | Rows are sent in `id` order; on a publish failure the batch stops so later rows wait |
 | Multiple store instances | `RelayOnce` | `FOR UPDATE SKIP LOCKED` lets a second instance take other rows |
+| Idempotent agent replies | `bus.DeriveUUID`, `agents` | An agent derives the id of its reply, of the job and of the candidate message from the message it answers; after a crash the same ids are sent again and the store keeps one row |
 | Offsets committed after handling | `bus.Consumer.Run` | Auto-commit is off; offsets are committed only for records whose handler returned |
 | Retry without blocking | `store.Service.Run` | Every retry tier is read by its own consumer group, so a sleeping tier never holds back the main topic |
 | Deterministic failures are answered, not retried | `store.classify` | SQLSTATE `23505` becomes `conflict`; other `23xxx`/`22xxx` become `invalid`; other errors are retried |
@@ -266,7 +299,7 @@ Today nothing consumes `jobs.manual`; the message waits in Kafka (retention 30 d
 
 ## Security posture
 
-* `web` and `store` run as `nonroot` in distroless images, read-only root filesystem, all capabilities dropped,
+* `web`, `store` and `agents` run as `nonroot` in distroless images, read-only root filesystem, all capabilities dropped,
   `no-new-privileges`.
 * The store password is a mounted secret file (`DB_PASSWORD_FILE`), merged into `DB_URL` at start-up; it never
   appears in the environment.
@@ -274,4 +307,5 @@ Today nothing consumes `jobs.manual`; the message waits in Kafka (retention 30 d
   statement timeout and 5 connections.
 * Published ports are bound to `127.0.0.1` only. Kafka itself is not published unless the debug override is used.
 * `web` sends `Content-Security-Policy: default-src 'self'` and related headers (see [Web application](web.md#security-headers)).
+* The Gemini API key is a mounted secret file (`LLM_API_KEY_FILE`) that only `agents` sees. It is sent in the `x-goog-api-key` header and never appears in a URL, an error text, a Kafka message or a log line. The text of a person goes only into the message part of a model call, never into the system prompt. Conversations leave the machine for the provider when the agents answer.
 * Kafka traffic is `PLAINTEXT` inside the internal network; there is no authentication on the bus yet.
