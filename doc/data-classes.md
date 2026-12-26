@@ -63,10 +63,11 @@ type SourceRef struct {
 | Struct | Message type | Key fields | Details |
 |---|---|---|---|
 | `CategoryEdit` | `category.edit.v1` | `Action`, `Slug`, `Name*`, `Description*`, `Colour*`, `Glyph*`, `SortOrder*`, `MergeInto` | [section](kafka-messages.md#categoryeditv1) |
-| `EntityUpsert` | `entity.upsert.v1` | `ID`, `Kind`, `Name`, `Description*`, `WikidataID*`, `WikipediaURL*`, `ImageURL*`, `StartYear*`, `EndYear*`, `HomeLocationID*`, `Significance*`, `Status`, `Names[]` | [section](kafka-messages.md#entityupsertv1) |
-| `LocationUpsert` | `location.upsert.v1` | `ID`, `Kind`, `Name`, `Lon*`, `Lat*`, `Precision`, `ParentID*`, `GeonamesID*`, `PleiadesID*`, `WikidataID*`, `Significance*`, `Status`, `Names[]` | [section](kafka-messages.md#locationupsertv1) |
-| `CohortUpsert` | `cohort.upsert.v1` | `ID`, `Title`, `Summary`, `Category`, `Tags`, `YearFrom`, `YearTo`, month/day pointers, `Calendar`, `CalendarInferred`, `PrecisionFrom/To`, `DisplayDate`, `Significance*`, `Confidence`, `Status`, `AutoPublish`, `Generated`, `Entities[]`, `Locations[]`, `Sources[]` | [section](kafka-messages.md#cohortupsertv1) |
-| `ConnectionUpsert` | `connection.upsert.v1` | `ID`, `FromCohortID`, `ToCohortID`, `Direction`, `Category`, `Description`, `Effect`, `EffectReverse*`, `Status`, `Confidence`, `Generated`, `Sources[]` | [section](kafka-messages.md#connectionupsertv1) |
+| `EntityUpsert` | `entity.upsert.v1` | `ID`, `Kind`, `Name`, `Description*`, `WikidataID*`, `WikipediaURL*`, `ImageURL*`, `StartYear*`, `EndYear*`, `HomeLocationID*`, `Significance*`, `Status`, `Names[]`, `EditedBy` | [section](kafka-messages.md#entityupsertv1) |
+| `LocationUpsert` | `location.upsert.v1` | `ID`, `Kind`, `Name`, `Lon*`, `Lat*`, `Precision`, `ParentID*`, `GeonamesID*`, `PleiadesID*`, `WikidataID*`, `Significance*`, `Status`, `Names[]`, `EditedBy` | [section](kafka-messages.md#locationupsertv1) |
+| `CohortUpsert` | `cohort.upsert.v1` | `ID`, `Title`, `Summary`, `Category`, `Tags`, `YearFrom`, `YearTo`, month/day pointers, `Calendar`, `CalendarInferred`, `PrecisionFrom/To`, `DisplayDate`, `Significance*`, `Confidence`, `Status`, `AutoPublish`, `Generated`, `Entities[]`, `Locations[]`, `Sources[]`, `EditedBy` | [section](kafka-messages.md#cohortupsertv1) |
+| `ConnectionUpsert` | `connection.upsert.v1` | `ID`, `FromCohortID`, `ToCohortID`, `Direction`, `Category`, `Description`, `Effect`, `EffectReverse*`, `Status`, `Confidence`, `Generated`, `Sources[]`, `EditedBy` | [section](kafka-messages.md#connectionupsertv1) |
+| `RowDelete` | `*.delete.v1` | `ID`, `EditedBy`, `WithConnections` | [section](kafka-messages.md#entitydeletev1-locationdeletev1-cohortdeletev1-connectiondeletev1) |
 | `ReviewDecide` | `review.decide.v1` | `Target`, `ID`, `Decision`, `MinConfidence*`, `Note` | [section](kafka-messages.md#reviewdecidev1) |
 | `RawDocumentSave` | `raw_document.save.v1` | `ID` (sha256), `URL`, `Body`, `ContentType`, `HTTPStatus` | [section](kafka-messages.md#raw_documentsavev1) |
 
@@ -162,6 +163,7 @@ classDiagram
 | `QueryRun` | `Kind`, `Params` (raw JSON), `Offset`, `Limit` | Request body of `query.run.v1` |
 | `IDParams` | `ID` | Params of kind `cohort` |
 | `ConnectionsParams` | `CohortID`, `PublishedOnly` | Params of kind `connections` |
+| `UsageParams` | `Target`, `ID` | Params of kind `usage` (v0.5) |
 | `QueryReply` | `Kind`, `OK`, `Code`, `Error`, `Offset`, `Next`, `Total`, `Items` (raw JSON) | Reply page |
 
 ### Row types (`QueryReply.Items`)
@@ -187,6 +189,7 @@ type CohortView struct {
 
 type ConnectionView struct {
     ID, FromCohortID, ToCohortID int64
+    FromTitle, ToTitle string // end titles, for lists (v0.5)
     Direction     string   // forward | both
     Category      string   // slug
     Description, Effect string
@@ -194,8 +197,18 @@ type ConnectionView struct {
     Status        string
     Confidence    float64
     Generated     bool
+    EditedBy      string
+    EditedAt      *time.Time
 }
 ```
+
+Added in v0.5 for the Edit tab:
+
+* `EntityView`: `ID`, `Kind`, `Name`, `Description`, `StartYear*`, `EndYear*`, `Significance`, `Cohorts`, `EditedBy`, `EditedAt*`
+* `LocationView`: `ID`, `Kind`, `Name`, `Lon`, `Lat`, `HasGeo`, `Precision`, `Significance`, `Cohorts`, `EditedBy`, `EditedAt*`
+* `ConnectionCategoryView`: `Slug`, `Name`, `Colour`, `IsDirected`
+* `UsageView`: `Cohorts`, `Connections`, `Children`
+* `CohortView` also carries `YearTo`, `EditedBy`, `EditedAt*`, `Entities[]` and `Locations[]` (the full link slices are populated on the single-row `cohort` query).
 
 `CohortView` is deliberately flat: it holds what the map needs, not the full cohort. The store builds it with the
 `cohortSelect` SQL (first entity, first located place, first year, first source).
@@ -220,7 +233,7 @@ type ConnectionView struct {
 | Directions | `forward`, `both` |
 | Candidate states (UI) | `pending`, `approved`, `rejected` |
 | Result codes | `invalid`, `not_found`, `conflict`, `duplicate`, `internal` |
-| Query kinds | `ping`, `categories`, `cohorts`, `candidates`, `cohort`, `connections` |
+| Query kinds | `ping`, `categories`, `cohorts`, `cohorts_all`, `candidates`, `cohort`, `connections`, `entities`, `locations`, `connection_categories`, `usage` |
 | Retry tiers | `1m`, `10m`, `1h` (delays 1 minute, 10 minutes, 1 hour) |
 
 ---
@@ -255,6 +268,12 @@ disaster, society, other. (The database seeds the same slugs with slightly diffe
 | `Year` | int | Signed; `FormatYear(-44)` = `"44 BCE"` |
 | `Significance` | int | 0..100, drives marker size (`4 + significance/25`) |
 | `Source` | string | Name of the first source |
+
+### Edit-tab domain types (v0.5)
+
+Added in `internal/model`: `Ref` (`ID`, `Role`), `Entity`, `Location`, `Connection`, `ConnCategory`, `Usage`, and kind/precision
+lists (`EntityKinds`, `LocationKinds`, `Precisions`). `Cohort` also gained `YearTo`, `Status`, `EditedBy`, `EditedAt`, `Entities[]`
+and `Locations[]`.
 
 ### `Candidate`
 

@@ -14,8 +14,8 @@ on the server, draws the map as inline SVG, and talks to the rest of the system 
 3. `web.New(backend, naturalearth.Countries)` builds the base map path from the embedded GeoJSON and parses the templates.
 4. HTTP server timeouts: read header 5 s, read 10 s, write 20 s, idle 60 s. Graceful shutdown 5 s on SIGINT/SIGTERM.
 
-`remote.Start` returns at once. It opens a producer, a `Listener` on `query.replies`, a `Listener` on `cohort.published`, and
-starts `warm`, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
+`remote.Start` returns at once. It opens a producer, a `Listener` on `query.replies`, a `Listener` on `cohort.published`, a `Listener`
+on `dictionary.changed`, and starts `warm`, which pings the store every 2 s until it answers so that the reply listener owns its partitions before the first
 page needs data. **`web` serves pages even when Kafka or the store is down**; failed fetches return the last good data.
 
 ## Routes
@@ -27,6 +27,9 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say`), redirects to `/agents#chat-end`. Body limit 8 KB |
 | `POST /agents/review` | `review` | `action` = `approve`, `reject` (with `id`) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
+| `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
+| `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
+| `POST /edit/{kind}/delete` | `editDelete` | Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, `Origin` check) |
 | `GET /healthz` | inline | `200 ok` (does **not** check Kafka or the store) |
 | `GET /static/...` | file server | Embedded `app.js`, `map.js`, `gauge.js`, `style.css` |
 
@@ -68,6 +71,16 @@ Page content (`pageData`):
   candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
 * A badge on the tab shows the pending count.
 
+## Edit tab (`/edit`, v0.5)
+
+Reuses the Map layout (map, legend, shared `panel.html` query panel, matching cohorts list) with an editor under the map.
+Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections are listed and edited from the selected cohort.
+
+* Every write stamps `EDITOR_ID` (default `local-editor`, no login per D11) and displays "Editing as ...".
+* Dictionary lists include a search box and show how many cohorts reference each row.
+* A refused save re-renders the form with `"Not saved: <reason>"` and keeps what the person typed; a successful save redirects with a `"Saved ... (by <editor>)"` notice.
+* Cross-site POSTs are refused via an `Origin` check, and request bodies are capped at 64 KB.
+
 ## Backends
 
 | Method | `mock.Backend` | `remote.Backend` |
@@ -84,8 +97,9 @@ Page content (`pageData`):
 
 A generic `cache[T]` holds one value with a fetch time. The mutex is held **during** the fetch, so concurrent page loads wait for a
 single request. A failed fetch returns the last good value (the zero value if nothing was ever fetched) and logs an error.
-Events on `cohort.published` clear the cohort and candidate caches at once; the 30 s TTL is only a safety net for lost events.
-After a review command `web` clears the caches itself without waiting for the event, so the next page already shows the decision.
+Events on `cohort.published` clear the cohort and candidate caches at once; events on `dictionary.changed` clear the entity,
+location and cohort caches at once. The 30 s TTL is only a safety net for lost events.
+After a review or manual edit command `web` clears the relevant caches itself without waiting for the event, so the next page already shows the decision.
 Categories are not cleared by events (no category event exists); they expire after 60 s.
 
 ## Map rendering (`internal/mapsvg`)
@@ -106,7 +120,9 @@ Categories are not cleared by events (no category event exists); they expire aft
 | `map.js` | 225 | Wheel and button zoom (max 12x), drag to pan, double-click zoom, in-place page updates (fetch + swap) so the view survives filtering, hover highlighting between marker and row, zoom to a chosen row, `popstate` reload |
 | `gauge.js` | 132 | Two-thumb **time gauge** in the header that mirrors the `from`/`to` boxes in both directions. Piecewise-linear scale from 20000 BCE to 2025: segments 20000-3000 BCE (step 100), 3000 BCE-1 (step 10), 1-1500 (step 5), 1500-2025 (step 1) so recent history is not crushed |
 
-`style.css` (197 lines) is the single stylesheet. Templates: `layout.html` (head, legend, foot), `map.html`, `agents.html`.
+`style.css` is the single stylesheet. Note: `.js .query .actions { display: none; }` hides only the query panel's "Show me" button
+when scripts run so Edit form Save/Create/Delete buttons remain visible. Templates: `layout.html` (head, legend, foot), `panel.html`
+(shared query panel), `map.html`, `agents.html`, `edit.html`.
 
 ## Security headers
 
@@ -116,7 +132,7 @@ Set on every response by `Server.Handler`:
 Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'
 X-Content-Type-Options: nosniff
 Referrer-Policy: same-origin
-Cache-Control: no-store            (only for /map and /agents)
+Cache-Control: no-store            (only for /map, /agents and /edit*)
 ```
 
 No inline scripts or styles are used, which the CSP requires. Templates use `html/template` (contextual escaping); the SVG and swatches

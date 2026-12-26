@@ -1,0 +1,69 @@
+# store container (spec G12, store): the ONLY pod with database credentials.
+# Equivalent of the "store" service in deployments/docker/docker-compose.yml.
+# Carries both timeline/bus-client=true (kafka:9092) and timeline/db-client=true
+# (db:5432). No Service is published for the health port; only probes use it.
+#
+# Requires Secret "db-secrets" (created by "make db-secrets" / "make db").
+# The image is built locally (cmd/store/Dockerfile) and loaded into the cluster
+# with "make image" (kind load), hence imagePullPolicy: IfNotPresent.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store
+  labels:
+    app.kubernetes.io/name: store
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: store
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: store
+        timeline/bus-client: "true"   # allowed to reach kafka:9092 (see networkpolicy.yaml)
+        timeline/db-client: "true"    # allowed to reach db:5432 (see db/networkpolicy.yaml)
+    spec:
+      enableServiceLinks: false
+      automountServiceAccountToken: false   # not needed, and its mount would collide with /run/secrets
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: timeline-store
+          image: chronomap-store:0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: health, containerPort: 8081 }
+          env:
+            - { name: KAFKA_BROKERS, value: "kafka:9092" }
+            - { name: DB_URL, value: "postgres://store_rw@db:5432/chronomap" }
+            - { name: DB_PASSWORD_FILE, value: /run/secrets/db_store_password }
+            - { name: OUTBOX_POLL_INTERVAL, value: "200ms" }
+            - { name: PROCESSED_RETENTION, value: "168h" }
+            - { name: HEALTH_ADDR, value: ":8081" }
+          volumeMounts:
+            - { name: secrets, mountPath: /run/secrets, readOnly: true }
+          startupProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 5
+            failureThreshold: 36
+          readinessProbe:
+            httpGet: { path: /healthz, port: health }
+            periodSeconds: 10
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+      volumes:
+        - name: secrets
+          secret:
+            secretName: db-secrets
+            items:
+              - { key: db_store_password, path: db_store_password }

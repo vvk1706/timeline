@@ -16,10 +16,10 @@ based on confidence and number of sources lets them through.
 
 | Part | State | Notes |
 |---|---|---|
-| `web` container | built | Server-rendered HTML, two tabs (Map, Agents), works without JavaScript; scripts only enhance it |
+| `web` container | built | Server-rendered HTML, three tabs (Map, Agents, Edit), works without JavaScript; scripts only enhance it |
 | `store` container | built | The only process with a database connection. Consumes commands and queries from Kafka, writes PostgreSQL, publishes events through an outbox |
 | Kafka (single broker, KRaft) | built | Topics created by a one-shot script, retry and dead-letter topics for the consumed pipeline topics |
-| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql`, roles `store_rw` and `companion_ro`, mock data |
+| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql` + `0002_manual_edit.sql`, roles `store_rw` and `companion_ro`, mock data |
 | Kafka UI and pgAdmin companions | built | Loopback-only operator tools |
 | In-memory mock backend | built | Used by `web` when `KAFKA_BROKERS` is not set |
 | `agents` containers | **planned** | No agent code exists. `web` publishes research jobs on `jobs.manual`; nothing consumes them yet |
@@ -94,7 +94,7 @@ internal/
   mock/           in-memory Backend with seed data
   web/            HTTP handlers, templates, static JS/CSS
   mapsvg/         server-side SVG map renderer (Equal Earth projection, marker glyphs)
-migrations/       0001_init.sql, the PostgreSQL/PostGIS schema
+migrations/       0001_init.sql, 0002_manual_edit.sql (PostgreSQL/PostGIS schema)
 kafka/            broker image, Kafka UI image, create-topics.sh
 db/companion/     pgAdmin image and server list
 deployments/

@@ -47,6 +47,7 @@ spec:
             - { name: http, containerPort: 8080 }
           env:
             - { name: HTTP_ADDR, value: ":8080" }
+            - { name: KAFKA_BROKERS, value: "kafka:9092" }     # empty = in-memory mock; otherwise data comes from store over Kafka
             - { name: EDITOR_ID, value: "local-editor" }   # user id stamped on manual edits (v0.5)
           readinessProbe:
             httpGet: { path: /healthz, port: http }

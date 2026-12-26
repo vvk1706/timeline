@@ -137,6 +137,7 @@ OPEN POINTS
      per field, a confirmation step before saving.
    - Carried over from day 04: no agents, so jobs.manual messages are not
      consumed; web filters in memory over the full cohort list; Kubernetes has
-     no store manifest and no KAFKA_BROKERS for web; web does not use
-     dictionary.changed (its caches expire by TTL, except after its own
-     writes); snapshot feature dropped for now; no database backup.
+     no store manifest and no KAFKA_BROKERS for web (added after day 05);
+     snapshot feature dropped for now; no database backup.
+     Note (corrected during review): internal/remote/remote.go already
+     subscribes to dictionary.changed and clears the dictionary/cohort caches.

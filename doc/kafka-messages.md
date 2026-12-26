@@ -60,11 +60,11 @@ automatic topic creation disabled.
 
 | Topic | Kind | Config | Producer | Consumer | Carries |
 |---|---|---|---|---|---|
-| `store.commands` | command | default | web (agents planned) | store (group `store`) | The seven store commands |
+| `store.commands` | command | default | web (agents planned) | store (group `store`) | The eleven store commands |
 | `query.requests` | request | retention 1 day | web | store (group `store-query`) | `query.run.v1` |
 | `query.replies` | reply | retention 1 day | store | web (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
 | `cohort.published` | event | default | store (outbox) | web (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
-| `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | nobody yet | `dictionary.changed.v1` |
+| `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | web (`Listener`) | `dictionary.changed.v1` |
 | `jobs.manual` | command | default | web | nobody yet | `job.requested.v1` |
 | `jobs.scheduled` | command | default | planned | planned | job requests from a scheduler |
 | `job.control` | command | default | planned | planned | job control (cancel, ...) |
@@ -156,6 +156,7 @@ Payload `EntityUpsert`. Creates or updates a dictionary row for *who*.
 | `significance` | int? | 0..100 |
 | `status` | string | `verified`, `auto` (default), `disputed` |
 | `names` | NameVariant[] | If present, **replaces** all alias rows; absent leaves them |
+| `edited_by` | string | Optional (v0.5). Marks a manual edit: stamps `edited_by`/`edited_at` and refuses matching creates with `conflict` |
 
 Matching order: `id`, then `wikidata_id`, then `kind` + case-insensitive `name` (and `start_year` when both rows
 have one; merged rows are ignored). An agent that asks twice gets the same row. On update, absent fields keep their value.
@@ -178,6 +179,7 @@ Payload `LocationUpsert`. Creates or updates a dictionary row for *where*.
 | `significance` | int? | 0..100 |
 | `status` | string | `verified`, `auto`, `disputed` |
 | `names` | NameVariant[] | Replaces alias rows when present |
+| `edited_by` | string | Optional (v0.5). Marks a manual edit: stamps `edited_by`/`edited_at` and refuses matching creates with `conflict` |
 
 Matching order: `id`, then any of `wikidata_id`/`geonames_id`/`pleiades_id`, then `kind` + case-insensitive `name`.
 Result: `id`, `created`. Event: `dictionary.changed.v1`.
@@ -206,6 +208,7 @@ Payload `CohortUpsert`. Creates, merges or updates a cohort.
 | `entities` | EntityRef[] | `{id, role}`; role `actor` (default) `target ruler author participant` |
 | `locations` | LocationRef[] | `{id, role}`; role `where` (default) `from to via area` |
 | `sources` | SourceRef[] | Matched by `url`, created if new |
+| `edited_by` | string | Optional (v0.5). Marks a manual edit: stamps `edited_by`/`edited_at`, refuses near-duplicate merges (`conflict`), publishes new cohorts by default, and leaves agent bookkeeping untouched on update |
 
 Behaviour:
 
@@ -236,6 +239,7 @@ Payload `ConnectionUpsert`. Creates or updates a link between two cohorts.
 | `confidence` | float | 0..1 |
 | `generated` | bool | |
 | `sources` | SourceRef[] | Stored in `connection_source` |
+| `edited_by` | string | Optional (v0.5). Marks a manual edit: stamps `edited_by`/`edited_at`, refuses duplicate pair/category (`conflict`), publishes by default (downgraded to `needs_review` if an end is unpublished), keeps existing status on update when empty |
 
 Rules: a two-way link is stored once with the **lower cohort id as `from`**. The same pair and category exists once
 (a repeat updates it and keeps the greater confidence). A connection requested as `published` is downgraded to
@@ -264,6 +268,20 @@ Behaviour:
   Event: `connection.changed.v1` with `change = reviewed`.
 
 Event for each changed cohort: `cohort.published.v1` with `change = reviewed`.
+
+### `entity.delete.v1`, `location.delete.v1`, `cohort.delete.v1`, `connection.delete.v1`
+
+Payload `RowDelete` (v0.5). Removes one row on request of a person.
+
+| Field | Type | Notes |
+|---|---|---|
+| `id` | int64 | Required |
+| `edited_by` | string | Required (non-blank); recorded in change events |
+| `with_connections` | bool | `cohort.delete.v1` only: deletes connections touching the cohort instead of refusing |
+
+Behaviour: refuses with `conflict` if an entity or location is used by cohorts or other rows (child places, merged rows,
+entity homes), or if a cohort still has connections without `with_connections`. Emits `change: "deleted"` on
+`dictionary.changed` or `cohort.published`.
 
 ### `raw_document.save.v1`
 
@@ -329,9 +347,14 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `ping` | none | `["pong"]` | Hello round trip; `web` pings until the store answers |
 | `categories` | none | `CategoryView[]` | Active categories ordered by `sort_order, id` |
 | `cohorts` | none | `CohortView[]` | Cohorts with `status = published` |
+| `cohorts_all` | none | `CohortView[]` | Cohorts of every status, with or without a place (v0.5) |
 | `candidates` | none | `CohortView[]` | Cohorts with `generated = true`, any status |
-| `cohort` | `IDParams {id}` | `CohortView[]` (0 or 1) | One cohort of any status |
-| `connections` | `ConnectionsParams {cohort_id, published_only}` | `ConnectionView[]` | Connections touching the cohort |
+| `cohort` | `IDParams {id}` | `CohortView[]` (0 or 1) | One cohort of any status, including `entities` and `locations` links with roles |
+| `connections` | `ConnectionsParams {cohort_id, published_only}` | `ConnectionView[]` | Connections touching the cohort (with `from_title`, `to_title`) |
+| `entities` | none | `EntityView[]` | Unmerged entity rows with cohort usage counts (v0.5) |
+| `locations` | none | `LocationView[]` | Unmerged location rows with geometry flag and cohort usage counts (v0.5) |
+| `connection_categories` | none | `ConnectionCategoryView[]` | Active connection categories (v0.5) |
+| `usage` | `UsageParams {target, id}` | `UsageView[]` (1 row) | Counts of cohorts, connections and children still pointing at a row (v0.5) |
 
 Cohort rows are ordered by id. An unknown kind or missing params gives `ok: false, code: invalid`.
 
@@ -367,8 +390,9 @@ Topic `cohort.published`, key = cohort id. Payload `CohortPublished`.
 | Field | Type | Values |
 |---|---|---|
 | `cohort_id` | int64 | |
-| `status` | string | Status after the change |
-| `change` | string | `created`, `updated`, `reviewed` |
+| `status` | string | Status after the change (`deleted` for a delete) |
+| `change` | string | `created`, `updated`, `reviewed`, `deleted` |
+| `edited_by` | string | Present on manual edits (v0.5) |
 
 Despite its name the event is sent for every cohort change, not only on publication. `web` listens and clears its cohort caches.
 
@@ -380,7 +404,8 @@ Topic `cohort.published` (shared), key = `c` + connection id. Payload `Connectio
 |---|---|---|
 | `connection_id`, `from_cohort_id`, `to_cohort_id` | int64 | |
 | `status` | string | |
-| `change` | string | `created`, `updated`, `reviewed` |
+| `change` | string | `created`, `updated`, `reviewed`, `deleted` |
+| `edited_by` | string | Present on manual edits (v0.5) |
 
 ### `dictionary.changed.v1`
 
@@ -390,7 +415,8 @@ Topic `dictionary.changed` (compacted), key = row id. Payload `DictionaryChanged
 |---|---|---|
 | `dictionary` | string | `entity` or `location` |
 | `id` | int64 | |
-| `change` | string | `created`, `updated` |
+| `change` | string | `created`, `updated`, `deleted` |
+| `edited_by` | string | Present on manual edits (v0.5) |
 
 Because the topic is compacted by key, entity 7 and location 7 share the key `7`; the latest of the two wins on
 compaction. This is a property of the current key choice (key = row id without the dictionary name).
@@ -427,10 +453,14 @@ message in use**: `web` publishes it when the user sends a chat message on the A
 | Type | Topic | Direction | Payload struct | Status |
 |---|---|---|---|---|
 | `category.edit.v1` | `store.commands` | to store | `CategoryEdit` | implemented |
-| `entity.upsert.v1` | `store.commands` | to store | `EntityUpsert` | implemented |
-| `location.upsert.v1` | `store.commands` | to store | `LocationUpsert` | implemented |
-| `cohort.upsert.v1` | `store.commands` | to store | `CohortUpsert` | implemented |
-| `connection.upsert.v1` | `store.commands` | to store | `ConnectionUpsert` | implemented |
+| `entity.upsert.v1` | `store.commands` | to store | `EntityUpsert` | implemented, used by web |
+| `location.upsert.v1` | `store.commands` | to store | `LocationUpsert` | implemented, used by web |
+| `cohort.upsert.v1` | `store.commands` | to store | `CohortUpsert` | implemented, used by web |
+| `connection.upsert.v1` | `store.commands` | to store | `ConnectionUpsert` | implemented, used by web |
+| `entity.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
+| `location.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
+| `cohort.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
+| `connection.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
 | `review.decide.v1` | `store.commands` | to store | `ReviewDecide` | implemented, used by web |
 | `raw_document.save.v1` | `store.commands` | to store | `RawDocumentSave` | implemented |
 | `command.result.v1` | reply topic | from store | `CommandResult` | implemented |
@@ -438,7 +468,7 @@ message in use**: `web` publishes it when the user sends a chat message on the A
 | `query.reply.v1` | reply topic | from store | `QueryReply` | implemented |
 | `cohort.published.v1` | `cohort.published` | from store | `CohortPublished` | implemented, consumed by web |
 | `connection.changed.v1` | `cohort.published` | from store | `ConnectionChanged` | implemented |
-| `dictionary.changed.v1` | `dictionary.changed` | from store | `DictionaryChanged` | implemented |
+| `dictionary.changed.v1` | `dictionary.changed` | from store | `DictionaryChanged` | implemented, consumed by web |
 | `job.requested.v1` | `jobs.manual` | from web | `JobRequested` | produced, not consumed |
 | `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | agents | - | type name only |
 | `agent.heartbeat.v1` | `agent.heartbeat` | agents | - | type name only |
@@ -453,7 +483,8 @@ message in use**: `web` publishes it when the user sends a chat message on the A
 | `store-retry-1h` | `store.commands.retry.1h` | yes | `Store.HandleCommand` |
 | `store-query` | `query.requests` | no | `Store.HandleQuery` |
 | (none, from end) | `query.replies` | no | `web`: `Requester.Deliver` |
-| (none, from end) | `cohort.published` | no | `web`: cache invalidation |
+| (none, from end) | `cohort.published` | no | `web`: cohort cache invalidation |
+| (none, from end) | `dictionary.changed` | no | `web`: dictionary and cohort cache invalidation |
 
 Producers use idempotent, `acks=all` defaults of franz-go, a sticky key partitioner, a 1 MB batch limit and 5 retries,
 and `Publish` waits for the broker acknowledgement.

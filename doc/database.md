@@ -1,7 +1,7 @@
 # Database
 
 PostgreSQL 16 with PostGIS 3.4 (`postgis/postgis:16-3.4`), database `chronomap`. The schema is
-`migrations/0001_init.sql`. It is owned and written by the `store` container only (G12); `web` has no connection.
+`migrations/0001_init.sql` plus `migrations/0002_manual_edit.sql` (v0.5). It is owned and written by the `store` container only (G12); `web` has no connection.
 
 Extensions: `postgis` (geometry) and `pg_trgm` (trigram indexes for name search).
 
@@ -170,6 +170,17 @@ Indexes: `(year_from, year_to)`, `category_id`, GIN on `tags`.
   Unique `(from_cohort_id, to_cohort_id, category_id)`; indexes on from, to and category.
 * **`connection_source`** `(connection_id, source_id)` + `quote`, `extraction_run_id`.
 
+### Manual edit columns (`0002_manual_edit.sql`)
+
+In v0.5, `entity`, `location`, `cohort` and `connection` each gained two nullable columns:
+
+| Column | Type | Notes |
+|---|---|---|
+| `edited_by` | text | User id stamped when a manual command carries `edited_by`; `NULL` if never edited by a person |
+| `edited_at` | timestamptz | Timestamp of the last manual edit |
+
+Agent writes leave these columns unchanged.
+
 ### Job projections (reserved for agents)
 
 No Go code reads or writes these yet.
@@ -233,6 +244,7 @@ On the **first start of an empty data volume** the postgres image runs, in order
 |---|---|
 | `00-roles.sh` | Creates `store_rw` and `companion_ro` |
 | `10-schema.sql` | `migrations/0001_init.sql` |
+| `11-manual-edit.sql` | `migrations/0002_manual_edit.sql` (for an existing database run `make db-migrate`) |
 | `20-grants.sql` | Grants and role settings |
 | `30-mock-data.sql` | 19 locations (with aliases), 25 entities (with aliases and authority ids) |
 | `31-mock-cohorts.sql` | 18 cohorts with links, sources and raw documents, entity relations, location control, 5 connection categories, 6 connections, 4 jobs with events and results, an agent status, outbox and processed-message rows, authority lookups, settings, 2 saved views; then resets all sequences |

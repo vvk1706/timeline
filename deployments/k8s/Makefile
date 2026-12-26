@@ -10,6 +10,7 @@ RENDER  = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone .
 # kind cluster name = context name without the "kind-" prefix (kind-mk -> mk)
 KIND_CLUSTER ?= $(patsubst kind-%,%,$(CONTEXT))
 WEB_IMAGE    ?= chronomap-web:0.1
+STORE_IMAGE  ?= chronomap-store:0.1
 DB_IMAGE     ?= timeline-db-companion:0.1
 DB_RENDER    = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone db
 
@@ -18,16 +19,18 @@ DB_RENDER    = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone db
 render:        ## print the manifests that would be applied
 	@$(RENDER)
 
-image:         ## build the web and Kafka images (loaded into the cluster only for kind-* contexts)
+image:         ## build the web, store and Kafka images (loaded into the cluster only for kind-* contexts)
 	docker build -f ../../cmd/web/Dockerfile -t $(WEB_IMAGE) ../..
+	docker build -f ../../cmd/store/Dockerfile -t $(STORE_IMAGE) ../..
 	$(MAKE) -C ../../kafka build
-	@case "$(CONTEXT)" in kind-*) kind load docker-image $(WEB_IMAGE) timeline-kafka:0.1 timeline-kafka-companion:0.1 --name $(KIND_CLUSTER);; *) echo "context $(CONTEXT) shares the local image store, no load needed";; esac
+	@case "$(CONTEXT)" in kind-*) kind load docker-image $(WEB_IMAGE) $(STORE_IMAGE) timeline-kafka:0.1 timeline-kafka-companion:0.1 --name $(KIND_CLUSTER);; *) echo "context $(CONTEXT) shares the local image store, no load needed";; esac
 
-up:            ## start Kafka, create topics, start Kafka UI and web (run "make image" first: builds and loads web + Kafka images)
+up:            ## start Kafka, create topics, start Kafka UI, store and web (run "make db" and "make image" first)
 	-$(KUBECTL) -n $(NS) delete job topics --ignore-not-found
 	$(RENDER) | $(KUBECTL) apply -f -
 	$(KUBECTL) -n $(NS) rollout status statefulset/kafka --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/kafka-companion --timeout=240s
+	$(KUBECTL) -n $(NS) rollout status deployment/store --timeout=240s
 	$(KUBECTL) -n $(NS) rollout status deployment/web --timeout=240s
 	$(KUBECTL) -n $(NS) wait --for=condition=complete job/topics --timeout=240s
 	$(KUBECTL) -n $(NS) logs job/topics | tail -n 40
@@ -43,8 +46,8 @@ ui:            ## forward Kafka UI to http://127.0.0.1:8081 (Ctrl-C to stop)
 web:           ## forward web to http://127.0.0.1:8086 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/web 8086:8080
 
-down:          ## remove Kafka, Kafka UI, web and the Job, keep the data (PVC)
-	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion deployment/web service/web statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
+down:          ## remove Kafka, Kafka UI, store, web and the Job, keep the data (PVC)
+	$(KUBECTL) -n $(NS) delete deployment/kafka-companion service/kafka-companion deployment/store deployment/web service/web statefulset/kafka service/kafka networkpolicy/kafka-bus-only job/topics --ignore-not-found
 
 logs:
 	$(KUBECTL) -n $(NS) logs -f statefulset/kafka

@@ -1,7 +1,7 @@
 # Chronomap documentation
 
 Documentation of the current state of the application (repository `timeline`, Go module `chronomap`,
-HEAD `e289830`, release v0.4.1). It describes what the code does today. Parts that are specified
+HEAD `fed60c6`, release v0.5). It describes what the code does today. Parts that are specified
 but not yet implemented are marked **planned**.
 
 | Document | Content |

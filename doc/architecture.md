@@ -49,8 +49,8 @@ The topics behind the arrows:
 
 | Arrow | Topics |
 |---|---|
-| web to kafka | `store.commands` (review decisions), `query.requests` (reads), `jobs.manual` (research jobs) |
-| kafka to web | `query.replies` (replies to queries and commands), `cohort.published` (cache invalidation) |
+| web to kafka | `store.commands` (review decisions, manual upserts and deletes), `query.requests` (reads), `jobs.manual` (research jobs) |
+| kafka to web | `query.replies` (replies to queries and commands), `cohort.published` and `dictionary.changed` (cache invalidation) |
 | kafka to store | `store.commands` and its retry tiers, `query.requests` |
 | store to kafka | replies on `query.replies`, outbox events on `cohort.published` and `dictionary.changed`, moves to `retry.*` and `dlq` topics |
 
@@ -69,7 +69,7 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 
 | Container | Image / source | Role | Talks to |
 |---|---|---|---|
-| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.1`) | Presentation layer: renders the Map and Agents tabs, turns user actions into Kafka messages | Kafka only |
+| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.1`) | Presentation layer: renders the Map, Agents and Edit tabs, turns user actions into Kafka messages | Kafka only |
 | `store` | `cmd/store/Dockerfile` (`chronomap-store:0.1`) | Owns the database. Applies commands, answers queries, relays outbox events, prunes bookkeeping | Kafka, PostgreSQL |
 | `kafka` | `kafka/Dockerfile` (`timeline-kafka:0.1`, Apache Kafka 3.8.0) | Message bus, KRaft single node, topic auto-creation off | - |
 | `topics` | same image as `kafka` + `kafka/create-topics.sh` | One-shot, idempotent topic creation | Kafka |
@@ -129,6 +129,19 @@ type Backend interface {
     Say(text string)
     Review(id int, approve bool)
     ApproveAbove(min float64) int
+
+    // Edit tab (v0.5)
+    AllCohorts() []model.Cohort
+    Entities() []model.Entity
+    Locations() []model.Location
+    ConnCategories() []model.ConnCategory
+    Connections(cohortID int) []model.Connection
+    Usage(target string, id int) model.Usage
+    SaveEntity(by string, e model.Entity) (int, error)
+    SaveLocation(by string, l model.Location) (int, error)
+    SaveCohort(by string, c model.Cohort) (int, error)
+    SaveConnection(by string, k model.Connection) (int, error)
+    Delete(by, target string, id int, withConnections bool) error
 }
 ```
 

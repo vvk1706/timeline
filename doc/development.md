@@ -29,17 +29,18 @@ go test ./...                         # unit tests, no external services
 TEST_DB_URL=postgres://chronomap@127.0.0.1:5432/chronomap go test ./internal/store   # adds the database tests
 ```
 
-Last run on this repository state: all packages pass (`bus`, `mapsvg`, `model`, `remote`, `store`, `web`); `cmd/*`, `data/naturalearth`
-and `mock` have no tests.
+Last recorded run in v0.5 (see `reports/day-05-report.txt`): all unit test packages pass (`bus`, `mapsvg`, `mock`, `model`, `remote`, `store`, `web`);
+`cmd/*` and `data/naturalearth` have no tests. Database tests (`store_db_test.go`, `store_manual_test.go`) require `TEST_DB_URL` and skip without it.
 
-| Package | Test functions | What they cover |
-|---|---|---|
-| `internal/bus` | 11 | UUID, envelope round trip and `Reply`, `ParseEnvelope` rejections, retry topic names, `Requester.Query` paging and non-advancing `next`, error replies, command results, timeouts and waiter cleanup, publish errors |
-| `internal/model` | 13 | Query parsing, filtering, facets/skip, folding (`ё`), URL round trip |
-| `internal/mapsvg` | 5 | Projection, base path, marker rendering |
-| `internal/remote` | 7 | Query-reply mapping, candidate status mapping and order, cache until event, last good value on failure, review commands, `Say` publishing a job |
-| `internal/store` | 5 unit + 8 database | Time bucket edges, bucket lists, error classification; database tests (skipped without `TEST_DB_URL`): entity/location matching, cohort create/merge/buckets, validation, connection rules, review batch, category edit, raw document, queries |
-| `internal/web` | 32 | Redirects, both tabs, query panel, facets, chips, review and chat forms, security headers, healthz |
+| Package | Coverage |
+|---|---|
+| `internal/bus` | UUID, envelope round trip and `Reply`, `ParseEnvelope` rejections, retry topic names, `Requester.Query` paging and non-advancing `next`, error replies, command results, timeouts and waiter cleanup, publish errors |
+| `internal/model` | Query parsing, filtering, facets/skip, folding (`ё`), URL round trip, `LinkTo` |
+| `internal/mapsvg` | Projection, base path, marker rendering |
+| `internal/mock` | Manual editing rules (`edit_test.go`): cohort, connection, entity and location CRUD and delete usage checks |
+| `internal/remote` | Query-reply mapping, candidate status mapping and order, cache until event, last good value on failure, review commands, `Say` publishing a job, manual save/delete commands |
+| `internal/store` | Unit tests (time bucket edges, bucket lists, error classification); database tests (`store_db_test.go`, `store_manual_test.go`, skipped without `TEST_DB_URL`): entity/location matching, cohort create/merge/buckets, validation, connection rules, review batch, category edit, raw document, queries, manual edit tags and delete conflict checks |
+| `internal/web` | Map/Agents tabs, query panel, facets, chips, review and chat forms, security headers, healthz, plus `edit_test.go` (Edit tab CRUD, duplicate refusal, delete checks, `EDITOR_ID`, cross-site `Origin` refusal) |
 
 The database tests run each case inside a transaction through `Store.apply` and roll it back, so they leave no data behind.
 
@@ -64,45 +65,45 @@ Environment: `MERMAID_JS` (path to `mermaid.min.js`, default: looked up in `doc/
 
 | Area | Status |
 |---|---|
-| Map and Agents tabs, query panel, time gauge, zoom and pan | done |
-| Kafka message set for the store (7 commands, 6 queries, 3 event types) | done |
-| Store: idempotency, outbox, retry tiers, dead letters, pruning, health | done |
-| Web over Kafka with caching and event invalidation | done |
-| Database schema, roles, mock data, pgAdmin | done |
+| Map, Agents and Edit tabs, query panel, time gauge, zoom and pan | done |
+| Kafka message set for the store (11 commands, 11 queries, 3 event types) | done |
+| Store: idempotency, outbox, retry tiers, dead letters, pruning, health, manual edit & delete rules | done |
+| Web over Kafka with caching and event invalidation (`cohort.published`, `dictionary.changed`) | done |
+| Database schema (`0001_init.sql`, `0002_manual_edit.sql`), roles, mock data, pgAdmin | done |
 | Docker Compose stack | done |
-| Kubernetes: Kafka, web, Kafka UI, database | done; **store missing** |
-| Connections: command, query, review | done in the store; **no UI** |
-| Entity and location dictionaries: commands | done in the store; **no UI, no query kinds** |
+| Kubernetes: Kafka, web (with `KAFKA_BROKERS`), store, Kafka UI, database | done |
+| Connections: command, delete, query, review, Edit tab UI | done; no map visualization or connection-category UI |
+| Entity and location dictionaries: commands, deletes, queries, Edit tab UI | done |
+| Categories & connection categories: Edit tab forms | not started (command only) |
 | Agents (research, extraction, connection builder) | not started |
 | Job, job event, agent status projections | tables only |
-| `migrate` container | not started; schema applied by init scripts |
-| Authentication and authorisation | none (single local user, ports bound to loopback) |
+| `migrate` container | not started; schema applied by init scripts / `make db-migrate` |
+| Authentication and authorisation | none (single local user, `EDITOR_ID` label, ports bound to loopback) |
 | Settings and saved views | tables only |
 
 ## Known gaps and observations
 
 These come from reading the code; they are not necessarily bugs, but anyone extending the system should know them.
 
-1. **Kubernetes web has no store.** `deployments/k8s/web.yaml` sets no `KAFKA_BROKERS` and no store manifest exists, so a cluster web runs on the mock.
-2. **`dictionary.changed` compaction key.** The key is the row id only. Entity 7 and location 7 share key `7`, so compaction keeps only the newer of the two.
-   Nothing consumes the topic yet; include the dictionary name in the key before adding a consumer that relies on compaction.
-3. **`cohort.published` is not only for publications.** It is emitted for every created, updated or reviewed cohort in any status, and shares its topic
+1. **`dictionary.changed` compaction key.** The key is the row id only. Entity 7 and location 7 share key `7`, so compaction keeps only the newer of the two.
+   `web` already listens on `dictionary.changed` to invalidate its caches (so cache clearing works), but include the dictionary name in the key before adding a consumer that relies on compaction.
+2. **`cohort.published` is not only for publications.** It is emitted for every created, updated, reviewed or deleted cohort in any status, and shares its topic
    with `connection.changed.v1`. Consumers must read `status` and `change`.
-4. **Queries are not retried.** `query.requests` has no retry topics. If the database fails while answering, the query is dropped and the web caller times out after 5 s
+3. **Queries are not retried.** `query.requests` has no retry topics. If the database fails while answering, the query is dropped and the web caller times out after 5 s
    (web then shows its last good data).
-5. **Category changes emit no event.** `web` learns of a category edit only when its 60 s cache expires.
-6. **Glyph mismatch.** The store accepts `swords`, `arrow` and `book` for categories (and the database seeds them), but `mapsvg.Shape` draws only
+4. **Category changes emit no event.** `web` learns of a category edit only when its 60 s cache expires.
+5. **Glyph mismatch.** The store accepts `swords`, `arrow` and `book` for categories (and the database seeds them), but `mapsvg.Shape` draws only
    `circle square diamond triangle cross star`; the others render as circles. The in-memory starter categories use different colours and glyphs from the database seed.
-7. **The UI shows one entity and one place per cohort.** Cohorts may have several; `CohortView` carries the first only. Cohorts without any located place never appear on the map.
-8. **Chat is not persistent.** The dialog lives in `web` memory; with several `web` instances each has its own.
-9. **Unused fields.** `ReviewDecide.Note` is accepted and ignored; `created_by_run`, `extraction_run_id` and `created_by_job` are never written;
+6. **The map shows one entity and one place per cohort.** Cohorts may have several; `CohortView` carries the first only (the single-row `cohort` query now includes all `entities` and `locations` with roles for the Edit tab). Cohorts without any located place never appear on the map.
+7. **Chat is not persistent.** The dialog lives in `web` memory; with several `web` instances each has its own.
+8. **Unused fields.** `ReviewDecide.Note` is accepted and ignored; `created_by_run`, `extraction_run_id` and `created_by_job` are never written;
    the result code `duplicate` and `internal` are defined but unused (duplicates use the `duplicate` flag).
-10. **Review of an already-decided cohort.** Approving a published cohort (or rejecting a rejected one) changes nothing and returns `count: 0`; `web` then reports
-    nothing special to the user.
-11. **Unsent outbox rows are never pruned**, by design; a permanently failing publish blocks every later row (order is preserved).
-12. **No bus security.** Kafka uses `PLAINTEXT` inside the internal network; any container on `busnet` can publish commands.
-13. **Topics without constants.** `doc.fetched`, `cohort.candidates`, `lookup.requests` and `lookup.replies` are created by the script but have no Go constant or payload yet.
-14. **Two mock data sets.** `internal/mock` (75 cohorts, no database) and the SQL mock data (18 cohorts, 16 published) differ; the web UI shows whichever backend is active.
+9. **Review of an already-decided cohort.** Approving a published cohort (or rejecting a rejected one) changes nothing and returns `count: 0`; `web` then reports
+   nothing special to the user.
+10. **Unsent outbox rows are never pruned**, by design; a permanently failing publish blocks every later row (order is preserved).
+11. **No bus security.** Kafka uses `PLAINTEXT` inside the internal network; any container on `busnet` can publish commands.
+12. **Topics without constants.** `doc.fetched`, `cohort.candidates`, `lookup.requests` and `lookup.replies` are created by the script but have no Go constant or payload yet.
+13. **Two mock data sets.** `internal/mock` (75 cohorts, no database) and the SQL mock data (18 cohorts, 16 published) differ; the web UI shows whichever backend is active.
 
 ## Conventions used in the code
 
