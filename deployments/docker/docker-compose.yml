@@ -77,6 +77,30 @@ services:
       retries: 3
     restart: unless-stopped
 
+  command-center:                          # control plane, http://127.0.0.1:8087 (spec command-center)
+    build: { context: ../.., dockerfile: cmd/command-center/Dockerfile }
+    image: chronomap-command-center:0.1
+    container_name: timeline-command-center
+    environment:
+      HTTP_ADDR: ":8080"
+      KAFKA_BROKERS: ${CC_KAFKA_BROKERS:-kafka:9092}     # empty = in-memory mock; otherwise data/events over Kafka (no DB credentials)
+    ports:
+      - "127.0.0.1:${COMMAND_CENTER_PORT:-8087}:8080"  # loopback only (D11, D20)
+    depends_on:
+      kafka: { condition: service_healthy }
+    networks:
+      busnet: {}                           # kafka only: command-center has no database credentials (P2, G12)
+      uinet: {}                            # carries the published port
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "/command-center", "-healthcheck"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+    restart: unless-stopped
+
   store:                                   # the ONLY container with a database connection (spec store)
     build: { context: ../.., dockerfile: cmd/store/Dockerfile }
     image: chronomap-store:0.1

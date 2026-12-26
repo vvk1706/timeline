@@ -1,0 +1,50 @@
+{{define "controls_tab"}}
+<main class="main-content">
+  <div class="mock-panel">
+    <span class="mock-badge">Stage 1 Mock</span>
+    <h2>System &amp; Pipeline Controls</h2>
+    <p>
+      Command Centre administers runtime settings, LLM provider budgets, job dispatch, and dead-letter queues solely via Kafka messages. In Stage 1, these controls are mocked.
+    </p>
+
+    <div class="controls-grid">
+      <div class="control-box">
+        <h3>LLM Provider Settings</h3>
+        <p>Model selection, token budgets, and temperature parameters.</p>
+        <div>Provider: <code>watsonx / granite-3-8b</code></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Edit Settings</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Dead Letter Queue (DLQ)</h3>
+        <p>Inspect and replay failed Kafka messages from <code>*.dlq</code> topics.</p>
+        <div>Pending in DLQ: <strong>0 messages</strong></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Replay All</button>
+          <button class="btn" disabled>Purge</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Budget &amp; Rate Limits</h3>
+        <p>Daily token budgets, per-host request limits, and concurrency caps.</p>
+        <div>Daily Budget Usage: <strong>0%</strong></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Adjust Budgets</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Data Administration</h3>
+        <p>Administrative merges, category management, and full re-indexing.</p>
+        <div>Store Status: <span class="status-badge ok">Healthy</span></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Merge Rows</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{{end}}

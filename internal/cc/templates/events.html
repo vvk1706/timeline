@@ -1,0 +1,55 @@
+{{define "events_tab"}}
+<main class="main-content">
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Kafka Events Stream</h2>
+      <span class="count">{{len .Events}} events captured</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>Timestamp</th>
+            <th>Topic</th>
+            <th>Producer</th>
+            <th>Message Type</th>
+            <th>Message ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Events}}
+          <tr onclick="window.location.href='/events?sel={{.ID}}'" class="{{if eq $.SelEventID .ID}}selected{{end}}">
+            <td>{{stamp .Timestamp}}</td>
+            <td><code>{{.Topic}}</code></td>
+            <td><strong>{{.Producer}}</strong></td>
+            <td><code>{{.Type}}</code></td>
+            <td>{{.ID}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="5" class="muted">No events captured from Kafka yet.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+
+    {{if .SelectedEvent}}
+    {{with .SelectedEvent}}
+    <article class="card-view" id="event-card">
+      <h3>Event Card: {{.Type}} <a href="/events" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">Message ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">Timestamp</span><span class="card-value">{{stamp .Timestamp}}</span></div>
+        <div class="card-item"><span class="card-label">Topic</span><span class="card-value"><code>{{.Topic}}</code></span></div>
+        <div class="card-item"><span class="card-label">Producer</span><span class="card-value"><strong>{{.Producer}}</strong></span></div>
+        <div class="card-item"><span class="card-label">Event Type</span><span class="card-value"><code>{{.Type}}</code></span></div>
+      </div>
+      <div class="card-item">
+        <span class="card-label">Full Payload</span>
+        <div class="card-value"><pre><code>{{.Payload}}</code></pre></div>
+      </div>
+    </article>
+    {{end}}
+    {{end}}
+  </section>
+</main>
+{{end}}

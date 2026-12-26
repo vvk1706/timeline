@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap - Command Centre</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="top">
+  <h1>Chronomap Command Centre</h1>
+  <nav class="tabs" aria-label="Main">
+    <a href="/data"{{if eq .Tab "data"}} class="active" aria-current="page"{{end}}>Data</a>
+    <a href="/events"{{if eq .Tab "events"}} class="active" aria-current="page"{{end}}>Events</a>
+    <a href="/agents"{{if eq .Tab "agents"}} class="active" aria-current="page"{{end}}>Agents</a>
+    <a href="/controls"{{if eq .Tab "controls"}} class="active" aria-current="page"{{end}}>Controls</a>
+  </nav>
+</header>
+{{if eq .Tab "data"}}
+  {{template "data_tab" .}}
+{{else if eq .Tab "events"}}
+  {{template "events_tab" .}}
+{{else if eq .Tab "agents"}}
+  {{template "agents_tab" .}}
+{{else if eq .Tab "controls"}}
+  {{template "controls_tab" .}}
+{{end}}
+</body>
+</html>

@@ -7,8 +7,7 @@ The control plane of the system. One container from which the operator commands
 and controls agents, settings, jobs and dead letters. It is the only place that
 issues control commands; the companions only observe.
 
-Status: planned Not built. Requirements and boundaries only (D24). Technology,
-packaging and the exact command set are decided later (Q24).
+Status: built Stage 1 built with 4 tabs (Data, Events, Agents, Controls).
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -59,7 +58,7 @@ CONTENTS
   3  Functions
   4  Settings flow
   5  Safety
-  6  Pages and routes (planned)
+  6  Pages and routes
   7  Bus use (target)
   8  Deployment (proposed)
   9  Open decisions
@@ -90,9 +89,16 @@ belongs to the companions (Kafka UI [kafka-ui.txt], db-companion
 [db-companion.txt], agents-companion [agents-companion.txt]); the
 command-center is where the operator then acts.
 
-  | Implementation status. Not built. Until it exists the same keys come from
-  | environment variables and need a container restart (agents [agents.txt,
-  | section 6]).
+  | Implementation status. Stage 1 implemented with four tabs: - Data tab:
+  | Presents all data from the database (entities dictionary, locations
+  | dictionary, cohorts, connections) in scrollable tables (7 lines tall), with
+  | full record cards on click. - Events tab: Streams and lists all events in
+  | Kafka with timestamps, producer, topic, and message types, with full
+  | payload event cards on click. - Agents tab: Mocks for agent instance
+  | status, coordination, and global kill switch. - Controls tab: Mocks for
+  | settings, dead letter queues, and data administration. - Communication: The
+  | container interacts with other containers over Kafka only, without any
+  | database credentials.
 
 
 -------------------------------------------------------------------------------
@@ -233,35 +239,32 @@ documented default.
 
 
 -------------------------------------------------------------------------------
-6. PAGES AND ROUTES (PLANNED)
+6. PAGES AND ROUTES
 -------------------------------------------------------------------------------
 
 Server-rendered HTML like web [web.txt], same security headers (APIs [apis.txt,
-section 9]). Technology is open (Q24); the page set is the requirement.
+section 9]).
 
-  +------------------------------------------+--------------------------------+
-  | Path                                     | Content                        |
-  +==========================================+================================+
-  | GET /                                    | Status board: agents online,   |
-  |                                          | running jobs, lag, dead        |
-  |                                          | letters, budget used, kill     |
-  |                                          | switch state.                  |
-  +------------------------------------------+--------------------------------+
-  | GET /agents, POST /agents/{id}/...       | Agent instances and their      |
-  |                                          | control.                       |
-  +------------------------------------------+--------------------------------+
-  | GET /settings, POST /settings            | Settings with validation and   |
-  |                                          | history.                       |
-  +------------------------------------------+--------------------------------+
-  | GET /jobs, POST                          | All jobs.                      |
-  | /jobs/{id}/pause|resume|cancel|retry     |                                |
-  +------------------------------------------+--------------------------------+
-  | GET /deadletters, POST /deadletters/...  | Dead letters and replay.       |
-  +------------------------------------------+--------------------------------+
-  | GET /audit                               | The audit log.                 |
-  +------------------------------------------+--------------------------------+
-  | GET /healthz                             | Health.                        |
-  +------------------------------------------+--------------------------------+
+  +---------------+-----------------------------------------------------------+
+  | Path          | Content                                                   |
+  +===============+===========================================================+
+  | GET /         | Redirects to /data.                                       |
+  +---------------+-----------------------------------------------------------+
+  | GET /data     | Data tab: Dictionaries (entities, locations), Cohorts,    |
+  |               | and Connections in scrollable tables (7 visible rows)     |
+  |               | with record full cards on click.                          |
+  +---------------+-----------------------------------------------------------+
+  | GET /events   | Events tab: List of Kafka events with timestamp,          |
+  |               | producer, and topic, with full event card on click.       |
+  +---------------+-----------------------------------------------------------+
+  | GET /agents   | Agents tab: Mock control and status for agent instances   |
+  |               | and kill switch.                                          |
+  +---------------+-----------------------------------------------------------+
+  | GET /controls | Controls tab: Mock system controls (settings, DLQ, rate   |
+  |               | limits, administration).                                  |
+  +---------------+-----------------------------------------------------------+
+  | GET /healthz  | Health check (ok).                                        |
+  +---------------+-----------------------------------------------------------+
 
 
 -------------------------------------------------------------------------------

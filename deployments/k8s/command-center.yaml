@@ -1,0 +1,65 @@
+# command-center container (spec command-center). Equivalent of the "command-center" service in
+# deployments/docker/docker-compose.yml. Exposed on every node via NodePort 31087
+# (http://<node-ip>:31087); "make command-center" port-forwards to http://127.0.0.1:8087.
+# The image is built locally (cmd/command-center/Dockerfile) and loaded into the cluster
+# with "make image" (kind load), hence imagePullPolicy: IfNotPresent.
+apiVersion: v1
+kind: Service
+metadata:
+  name: command-center
+  labels:
+    app.kubernetes.io/name: command-center
+spec:
+  type: NodePort
+  selector:
+    app.kubernetes.io/name: command-center
+  ports:
+    - { name: http, port: 8080, targetPort: http, nodePort: 31087 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: command-center
+  labels:
+    app.kubernetes.io/name: command-center
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: command-center
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: command-center
+        timeline/bus-client: "true"   # allowed to reach kafka:9092 (see networkpolicy.yaml)
+    spec:
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: timeline-command-center
+          image: chronomap-command-center:0.1
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          env:
+            - { name: HTTP_ADDR, value: ":8080" }
+            - { name: KAFKA_BROKERS, value: "kafka:9092" }     # empty = in-memory mock; otherwise data comes from store over Kafka
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 5
+            failureThreshold: 6
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            initialDelaySeconds: 10
+            periodSeconds: 15
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }

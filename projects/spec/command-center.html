@@ -72,14 +72,14 @@
 <h1>Container: command-center</h1>
 <p class="muted">Chronomap project specification, version 0.4 (draft), 2026-12-02</p>
 <p>The control plane of the system. One container from which the operator commands and controls agents, settings, jobs and dead letters. It is the only place that issues control commands; the companions only observe.</p>
-<p><span class="st planned">planned</span>Not built. Requirements and boundaries only (D24). Technology, packaging and the exact command set are decided later (Q24).</p>
+<p><span class="st built">built</span>Stage 1 built with 4 tabs (Data, Events, Agents, Controls).</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#role">1 Role</a></li>
 <li><a href="#why">2 Why a separate container</a></li>
 <li><a href="#functions">3 Functions</a></li>
 <li><a href="#settings">4 Settings flow</a></li>
 <li><a href="#safety">5 Safety</a></li>
-<li><a href="#routes">6 Pages and routes (planned)</a></li>
+<li><a href="#routes">6 Pages and routes</a></li>
 <li><a href="#bus">7 Bus use (target)</a></li>
 <li><a href="#deployment">8 Deployment (proposed)</a></li>
 <li><a href="#open">9 Open decisions</a></li>
@@ -99,7 +99,7 @@
 <li>issue the administrative data commands that are not part of research (merge, archive, category and connection-category edits, re-run after a prompt change).
 </li></ul>
 <p>It is a <strong>control plane</strong>. It holds no data of its own, reads and writes only through Kafka messages (<a href="event-driven-design.html#rules">event-driven design</a>) and has no database credentials (P2). Observation (what is happening) belongs to the companions (<a href="kafka-ui.html">Kafka UI</a>, <a href="db-companion.html">db-companion</a>, <a href="agents-companion.html">agents-companion</a>); the command-center is where the operator then <strong>acts</strong>.</p>
-<div class="box"><p><strong>Implementation status.</strong> Not built. Until it exists the same keys come from environment variables and need a container restart (<a href="agents.html#llm">agents</a>).</p></div>
+<div class="box"><p><strong>Implementation status.</strong> Stage 1 implemented with four tabs: - <strong>Data tab</strong>: Presents all data from the database (entities dictionary, locations dictionary, cohorts, connections) in scrollable tables (7 lines tall), with full record cards on click. - <strong>Events tab</strong>: Streams and lists all events in Kafka with timestamps, producer, topic, and message types, with full payload event cards on click. - <strong>Agents tab</strong>: Mocks for agent instance status, coordination, and global kill switch. - <strong>Controls tab</strong>: Mocks for settings, dead letter queues, and data administration. - <strong>Communication</strong>: The container interacts with other containers over Kafka only, without any database credentials.</p></div>
 <h2 id="why"><span class="n">2</span>Why a separate container</h2>
 <table><thead><tr><th>Question</th><th>Answer</th></tr></thead><tbody>
 <tr><td>Why not the Agents tab of web?</td><td>The Agent Console (web) is for research: ask for information, watch progress, review results. It creates jobs of fixed, validated types. Control functions change how the whole system behaves and can stop it. They need their own page set, their own stricter access rule and an audit trail.</td></tr>
@@ -141,16 +141,15 @@
 </li>
 <li>The kill switch is delivered on a dedicated topic that agents read between steps, and separately by the heartbeat settings version, so one lost message does not leave an agent running.
 </li></ul>
-<h2 id="routes"><span class="n">6</span>Pages and routes (planned)</h2>
-<p>Server-rendered HTML like <a href="web.html">web</a>, same security headers (<a href="apis.html#headers">APIs</a>). Technology is open (Q24); the page set is the requirement.</p>
+<h2 id="routes"><span class="n">6</span>Pages and routes</h2>
+<p>Server-rendered HTML like <a href="web.html">web</a>, same security headers (<a href="apis.html#headers">APIs</a>).</p>
 <table><thead><tr><th>Path</th><th>Content</th></tr></thead><tbody>
-<tr><td><code>GET /</code></td><td>Status board: agents online, running jobs, lag, dead letters, budget used, kill switch state.</td></tr>
-<tr><td><code>GET /agents</code>, <code>POST /agents/{id}/...</code></td><td>Agent instances and their control.</td></tr>
-<tr><td><code>GET /settings</code>, <code>POST /settings</code></td><td>Settings with validation and history.</td></tr>
-<tr><td><code>GET /jobs</code>, <code>POST /jobs/{id}/pause|resume|cancel|retry</code></td><td>All jobs.</td></tr>
-<tr><td><code>GET /deadletters</code>, <code>POST /deadletters/...</code></td><td>Dead letters and replay.</td></tr>
-<tr><td><code>GET /audit</code></td><td>The audit log.</td></tr>
-<tr><td><code>GET /healthz</code></td><td>Health.</td></tr>
+<tr><td><code>GET /</code></td><td>Redirects to <code>/data</code>.</td></tr>
+<tr><td><code>GET /data</code></td><td>Data tab: Dictionaries (entities, locations), Cohorts, and Connections in scrollable tables (7 visible rows) with record full cards on click.</td></tr>
+<tr><td><code>GET /events</code></td><td>Events tab: List of Kafka events with timestamp, producer, and topic, with full event card on click.</td></tr>
+<tr><td><code>GET /agents</code></td><td>Agents tab: Mock control and status for agent instances and kill switch.</td></tr>
+<tr><td><code>GET /controls</code></td><td>Controls tab: Mock system controls (settings, DLQ, rate limits, administration).</td></tr>
+<tr><td><code>GET /healthz</code></td><td>Health check (<code>ok</code>).</td></tr>
 </tbody></table>
 <h2 id="bus"><span class="n">7</span>Bus use (target)</h2>
 <table><thead><tr><th>Produces</th><th><code>store.commands</code> (settings, data administration), <code>job.control</code>, <code>jobs.manual</code> (retries), <code>agent.control</code> (planned)</th></tr></thead><tbody>

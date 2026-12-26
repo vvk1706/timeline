@@ -1,7 +1,7 @@
 title: Container: command-center
 group: container
 order: 15
-status: planned Not built. Requirements and boundaries only (D24). Technology, packaging and the exact command set are decided later (Q24).
+status: built Stage 1 built with 4 tabs (Data, Events, Agents, Controls).
 summary: The control plane of the system. One container from which the operator commands and controls agents, settings, jobs and dead letters. It is the only place that issues control commands; the companions only observe.
 ---
 ## Role {#role}
@@ -16,7 +16,12 @@ The command-center does the **command and control** functions that no other cont
 
 It is a **control plane**. It holds no data of its own, reads and writes only through Kafka messages ([event-driven design](event-driven-design#rules)) and has no database credentials (P2). Observation (what is happening) belongs to the companions ([Kafka UI](kafka-ui), [db-companion](db-companion), [agents-companion](agents-companion)); the command-center is where the operator then **acts**.
 
-> **Implementation status.** Not built. Until it exists the same keys come from environment variables and need a container restart ([agents](agents#llm)).
+> **Implementation status.** Stage 1 implemented with four tabs:
+> - **Data tab**: Presents all data from the database (entities dictionary, locations dictionary, cohorts, connections) in scrollable tables (7 lines tall), with full record cards on click.
+> - **Events tab**: Streams and lists all events in Kafka with timestamps, producer, topic, and message types, with full payload event cards on click.
+> - **Agents tab**: Mocks for agent instance status, coordination, and global kill switch.
+> - **Controls tab**: Mocks for settings, dead letter queues, and data administration.
+> - **Communication**: The container interacts with other containers over Kafka only, without any database credentials.
 
 ## Why a separate container {#why}
 
@@ -58,19 +63,18 @@ Rules: settings never contain secrets; a value has a type and a validator; a cha
 - It can only send the fixed command types it knows. It cannot run SQL, read the database or call the internet.
 - The kill switch is delivered on a dedicated topic that agents read between steps, and separately by the heartbeat settings version, so one lost message does not leave an agent running.
 
-## Pages and routes (planned) {#routes}
+## Pages and routes {#routes}
 
-Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers)). Technology is open (Q24); the page set is the requirement.
+Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers)).
 
 | Path | Content |
 |---|---|
-| `GET /` | Status board: agents online, running jobs, lag, dead letters, budget used, kill switch state. |
-| `GET /agents`, `POST /agents/{id}/...` | Agent instances and their control. |
-| `GET /settings`, `POST /settings` | Settings with validation and history. |
-| `GET /jobs`, `POST /jobs/{id}/pause\|resume\|cancel\|retry` | All jobs. |
-| `GET /deadletters`, `POST /deadletters/...` | Dead letters and replay. |
-| `GET /audit` | The audit log. |
-| `GET /healthz` | Health. |
+| `GET /` | Redirects to `/data`. |
+| `GET /data` | Data tab: Dictionaries (entities, locations), Cohorts, and Connections in scrollable tables (7 visible rows) with record full cards on click. |
+| `GET /events` | Events tab: List of Kafka events with timestamp, producer, and topic, with full event card on click. |
+| `GET /agents` | Agents tab: Mock control and status for agent instances and kill switch. |
+| `GET /controls` | Controls tab: Mock system controls (settings, DLQ, rate limits, administration). |
+| `GET /healthz` | Health check (`ok`). |
 
 ## Bus use (target) {#bus}
 

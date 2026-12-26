@@ -1,0 +1,88 @@
+DAY 06 REPORT - 2026-12-26
+Project: timeline
+Release: Stage 1 of command-center (control plane container) built and deployed.
+
+SUMMARY
+Built Stage 1 of the Command Centre (command-center) container. The command-center
+serves as the control plane for the system, talking to other containers strictly
+over Kafka (no database credentials or direct database connections). Stage 1
+features 4 tabs: Data, Events, Agents, and Controls. The Data tab presents all
+database records (Entities dictionary, Locations dictionary, Cohorts, and
+Connections) in 7-line scrollable tables, with full record cards rendered upon
+row selection. The Events tab captures and streams all Kafka messages with
+timestamp, producer, topic, and message type, presenting full JSON payload cards
+on click. Agents and Controls tabs provide mock control dashboards for Stage 1.
+Changes were verified with comprehensive unit and route tests, specifications were
+updated, and the container was deployed to both Docker Compose and Kubernetes.
+
+ACTIVITIES
+
+1. Command Centre Core & Backend (internal/cc/backend.go, mock.go)
+   - Created RemoteBackend using bus.Requester to query store via query.requests
+     and query.replies for all entities, locations, cohorts, and connections.
+   - Subscribes to and records live Kafka events across all relevant topics
+     (cohort.published, dictionary.changed, job.events, agent.heartbeat,
+     store.commands, jobs.manual, jobs.scheduled, job.control, query.requests,
+     query.replies) with in-memory caching and invalidation on change events.
+   - Created MockBackend for standalone testing and execution without Kafka.
+
+2. Command Centre Server & UI (internal/cc/server.go, templates/, static/style.css)
+   - HTTP server with security headers (CSP, X-Content-Type-Options, Referrer-Policy,
+     Cache-Control) and embedded templates/assets.
+   - Routes: GET / (redirects to /data), GET /data, GET /events, GET /agents,
+     GET /controls, GET /healthz.
+   - Data tab (templates/data.html): 4 scrollable table sections (Entities, Locations,
+     Cohorts, Connections) restricted to 7 visible rows with vertical scrolling.
+     Clicking any record displays its complete metadata card.
+   - Events tab (templates/events.html): 7-line scrollable table of all Kafka events
+     with timestamps, topic, producer, and type. Clicking an event displays its full
+     JSON payload card.
+   - Agents tab (templates/agents.html): Mock status & controls for Seeder, Discovery,
+     Connection Builder, and Global Kill Switch.
+   - Controls tab (templates/controls.html): Mock controls for LLM Provider settings,
+     Dead Letter Queues (DLQ), Rate Limits / Budgets, and Data Administration.
+
+3. Command Entrypoint & Containerization (cmd/command-center/)
+   - Created cmd/command-center/main.go with HTTP server, graceful shutdown, and
+     -healthcheck flag for container health probes.
+   - Created cmd/command-center/Dockerfile multi-stage build on distroless Debian 12
+     non-root image.
+
+4. Docker Compose Deployment (deployments/docker/docker-compose.yml)
+   - Added command-center container service listening on port 8087 (127.0.0.1:8087:8080).
+   - Connected to busnet and uinet (no dbnet connection, honoring P2 / G12).
+   - Built and deployed image chronomap-command-center:0.1; container is running and healthy.
+
+5. Kubernetes Deployment (deployments/k8s/)
+   - Created deployments/k8s/command-center.yaml (Deployment, NodePort Service on
+     port 31087, non-root security context, read-only root filesystem, health probes).
+   - Added command-center.yaml to deployments/k8s/kustomization.yaml.
+   - Updated deployments/k8s/Makefile with image build/load targets, rollout status,
+     and port-forward target (`make command-center`).
+   - Deployed all workloads to Kubernetes (kind-mk cluster) in namespace timeline;
+     all pods (command-center, web, store, kafka, kafka-companion, db, db-companion)
+     are running and healthy.
+
+6. Specifications & Documentation (projects/src/command-center.md)
+   - Updated specifications for command-center describing Stage 1 implementation,
+     boundaries, and active routes.
+   - Rebuilt documentation with python3 projects/build.py (all links verified OK).
+
+7. Verification & Tests
+   - Created internal/cc/server_test.go covering route resolution, root redirect,
+     health check, Data tab table & card rendering, Events tab stream & card rendering,
+     and mock Agents/Controls tabs.
+   - Verified with `go test ./...` and `go test -v ./internal/cc` (all tests passing).
+   - Verified live HTTP endpoints on both Docker (http://127.0.0.1:8087) and K8s.
+
+CURRENT STATE
+   - Docker: timeline-command-center, timeline-web, timeline-store, timeline-db,
+     timeline-kafka-1, timeline-db-companion, timeline-kafka-companion running and healthy.
+     Command Centre accessible at http://127.0.0.1:8087.
+   - Kubernetes: All deployments and statefulsets running in namespace timeline.
+     command-center running at 1/1 replicas.
+
+OPEN POINTS
+   - Stage 2: Implement active agent controls (agent.control) and runtime settings
+     updates (store.commands setting.set) once agent instances are implemented.
+   - Stage 2: Implement DLQ message inspection and replay capabilities.

@@ -1,0 +1,52 @@
+{{define "agents_tab"}}
+<main class="main-content">
+  <div class="mock-panel">
+    <span class="mock-badge">Stage 1 Mock</span>
+    <h2>Agents Status &amp; Overseer</h2>
+    <p>
+      Command Centre monitors and steers background agent instances over Kafka (using <code>agent.control</code> and <code>agent.heartbeat</code>). In Stage 1, agent coordination controls are mocked.
+    </p>
+
+    <div class="controls-grid">
+      <div class="control-box">
+        <h3>Seeder Agent</h3>
+        <p>Pre-populates dictionary records and baseline historical entities.</p>
+        <div>Status: <span class="status-badge ok">Online / Idle</span></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Pause</button>
+          <button class="btn" disabled>Restart</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Discovery &amp; Extractor</h3>
+        <p>Extracts cohorts from primary sources and verified reference corpora.</p>
+        <div>Status: <span class="status-badge ok">Online / Active</span></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Pause</button>
+          <button class="btn" disabled>Restart</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Connection Builder</h3>
+        <p>Discovers and proposes cause-and-effect links between published cohorts.</p>
+        <div>Status: <span class="status-badge warn">Standby</span></div>
+        <div style="margin-top: 8px;">
+          <button class="btn" disabled>Start</button>
+          <button class="btn" disabled>Configure</button>
+        </div>
+      </div>
+
+      <div class="control-box">
+        <h3>Global Kill Switch</h3>
+        <p>Emergency halt across all active agent workers and topic consumers.</p>
+        <div>Status: <span class="status-badge ok">Disarmed</span></div>
+        <div style="margin-top: 8px;">
+          <button class="btn danger" disabled>Kill All Agents</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</main>
+{{end}}

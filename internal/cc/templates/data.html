@@ -1,0 +1,240 @@
+{{define "data_tab"}}
+<main class="main-content">
+  <!-- Dictionaries: Entities -->
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Entities Dictionary</h2>
+      <span class="count">{{len .Entities}} records</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Kind</th>
+            <th>Start Year</th>
+            <th>End Year</th>
+            <th>Significance</th>
+            <th>Cohorts Count</th>
+            <th>Edited By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Entities}}
+          <tr onclick="window.location.href='/data?sel_type=entity&amp;sel_id={{.ID}}'" class="{{if and (eq $.SelType "entity") (eq $.SelID .ID)}}selected{{end}}">
+            <td>{{.ID}}</td>
+            <td><strong>{{.Name}}</strong></td>
+            <td>{{.Kind}}</td>
+            <td>{{if .StartYear}}{{.StartYear}}{{else}}-{{end}}</td>
+            <td>{{if .EndYear}}{{.EndYear}}{{else}}-{{end}}</td>
+            <td>{{.Significance}}</td>
+            <td>{{.Cohorts}}</td>
+            <td>{{if .EditedBy}}{{.EditedBy}}{{else}}-{{end}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="8" class="muted">No entities found.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and (eq .SelType "entity") .SelectedEntity}}
+    {{with .SelectedEntity}}
+    <article class="card-view" id="entity-card">
+      <h3>Entity Card #{{.ID}}: {{.Name}} <a href="/data" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">Name</span><span class="card-value">{{.Name}}</span></div>
+        <div class="card-item"><span class="card-label">Kind</span><span class="card-value">{{.Kind}}</span></div>
+        <div class="card-item"><span class="card-label">Period</span><span class="card-value">{{if .StartYear}}{{.StartYear}}{{else}}?{{end}} to {{if .EndYear}}{{.EndYear}}{{else}}?{{end}}</span></div>
+        <div class="card-item"><span class="card-label">Significance</span><span class="card-value">{{.Significance}} / 100</span></div>
+        <div class="card-item"><span class="card-label">Cohorts Count</span><span class="card-value">{{.Cohorts}}</span></div>
+        <div class="card-item"><span class="card-label">Edited By</span><span class="card-value">{{if .EditedBy}}{{.EditedBy}} ({{stamp .EditedAt}}){{else}}Not manually edited{{end}}</span></div>
+      </div>
+      {{if .Description}}
+      <div class="card-item"><span class="card-label">Description</span><span class="card-value">{{.Description}}</span></div>
+      {{end}}
+    </article>
+    {{end}}
+    {{end}}
+  </section>
+
+  <!-- Dictionaries: Locations -->
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Locations Dictionary</h2>
+      <span class="count">{{len .Locations}} records</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Kind</th>
+            <th>Coordinates</th>
+            <th>Precision</th>
+            <th>Significance</th>
+            <th>Cohorts Count</th>
+            <th>Edited By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Locations}}
+          <tr onclick="window.location.href='/data?sel_type=location&amp;sel_id={{.ID}}'" class="{{if and (eq $.SelType "location") (eq $.SelID .ID)}}selected{{end}}">
+            <td>{{.ID}}</td>
+            <td><strong>{{.Name}}</strong></td>
+            <td>{{.Kind}}</td>
+            <td>{{if .HasGeo}}{{.Lon}}, {{.Lat}}{{else}}-{{end}}</td>
+            <td>{{.Precision}}</td>
+            <td>{{.Significance}}</td>
+            <td>{{.Cohorts}}</td>
+            <td>{{if .EditedBy}}{{.EditedBy}}{{else}}-{{end}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="8" class="muted">No locations found.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and (eq .SelType "location") .SelectedLocation}}
+    {{with .SelectedLocation}}
+    <article class="card-view" id="location-card">
+      <h3>Location Card #{{.ID}}: {{.Name}} <a href="/data" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">Name</span><span class="card-value">{{.Name}}</span></div>
+        <div class="card-item"><span class="card-label">Kind</span><span class="card-value">{{.Kind}}</span></div>
+        <div class="card-item"><span class="card-label">Longitude / Latitude</span><span class="card-value">{{if .HasGeo}}{{.Lon}}, {{.Lat}}{{else}}No geometry{{end}}</span></div>
+        <div class="card-item"><span class="card-label">Precision</span><span class="card-value">{{.Precision}}</span></div>
+        <div class="card-item"><span class="card-label">Significance</span><span class="card-value">{{.Significance}} / 100</span></div>
+        <div class="card-item"><span class="card-label">Cohorts Count</span><span class="card-value">{{.Cohorts}}</span></div>
+        <div class="card-item"><span class="card-label">Edited By</span><span class="card-value">{{if .EditedBy}}{{.EditedBy}} ({{stamp .EditedAt}}){{else}}Not manually edited{{end}}</span></div>
+      </div>
+    </article>
+    {{end}}
+    {{end}}
+  </section>
+
+  <!-- Cohorts -->
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Cohorts</h2>
+      <span class="count">{{len .Cohorts}} records</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Title</th>
+            <th>Category</th>
+            <th>Entity</th>
+            <th>Place</th>
+            <th>Year</th>
+            <th>Status</th>
+            <th>Significance</th>
+            <th>Edited By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Cohorts}}
+          <tr onclick="window.location.href='/data?sel_type=cohort&amp;sel_id={{.ID}}'" class="{{if and (eq $.SelType "cohort") (eq $.SelID .ID)}}selected{{end}}">
+            <td>{{.ID}}</td>
+            <td><strong>{{.Title}}</strong></td>
+            <td>{{.Category}}</td>
+            <td>{{.Entity}}</td>
+            <td>{{.Place}}</td>
+            <td>{{year .Year}}</td>
+            <td><span class="status-badge {{if eq .Status "published"}}ok{{else if eq .Status "needs_review"}}warn{{else}}info{{end}}">{{.Status}}</span></td>
+            <td>{{.Significance}}</td>
+            <td>{{if .EditedBy}}{{.EditedBy}}{{else}}-{{end}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="9" class="muted">No cohorts found.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and (eq .SelType "cohort") .SelectedCohort}}
+    {{with .SelectedCohort}}
+    <article class="card-view" id="cohort-card">
+      <h3>Cohort Card #{{.ID}}: {{.Title}} <a href="/data" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">Title</span><span class="card-value">{{.Title}}</span></div>
+        <div class="card-item"><span class="card-label">Category</span><span class="card-value">{{.Category}}</span></div>
+        <div class="card-item"><span class="card-label">Year Range</span><span class="card-value">{{year .Year}}{{if and .YearTo (ne .YearTo .Year)}} to {{year .YearTo}}{{end}}</span></div>
+        <div class="card-item"><span class="card-label">Main Entity</span><span class="card-value">{{.Entity}}</span></div>
+        <div class="card-item"><span class="card-label">Main Place</span><span class="card-value">{{.Place}} ({{.Lon}}, {{.Lat}})</span></div>
+        <div class="card-item"><span class="card-label">Status</span><span class="card-value">{{.Status}}</span></div>
+        <div class="card-item"><span class="card-label">Significance</span><span class="card-value">{{.Significance}} / 100</span></div>
+        <div class="card-item"><span class="card-label">Source URL</span><span class="card-value">{{if .Source}}<a href="{{.Source}}" target="_blank" rel="noopener">{{.Source}}</a>{{else}}-{{end}}</span></div>
+        <div class="card-item"><span class="card-label">Edited By</span><span class="card-value">{{if .EditedBy}}{{.EditedBy}} ({{stamp .EditedAt}}){{else}}Not manually edited{{end}}</span></div>
+      </div>
+      <div class="card-item"><span class="card-label">Summary</span><span class="card-value">{{.Summary}}</span></div>
+    </article>
+    {{end}}
+    {{end}}
+  </section>
+
+  <!-- Connections -->
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Connections</h2>
+      <span class="count">{{len .Connections}} records</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>From Cohort</th>
+            <th>Direction</th>
+            <th>To Cohort</th>
+            <th>Category</th>
+            <th>Status</th>
+            <th>Edited By</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Connections}}
+          <tr onclick="window.location.href='/data?sel_type=connection&amp;sel_id={{.ID}}'" class="{{if and (eq $.SelType "connection") (eq $.SelID .ID)}}selected{{end}}">
+            <td>{{.ID}}</td>
+            <td>#{{.From}} {{.FromTitle}}</td>
+            <td>{{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}}</td>
+            <td>#{{.To}} {{.ToTitle}}</td>
+            <td>{{.Category}}</td>
+            <td><span class="status-badge {{if eq .Status "published"}}ok{{else}}warn{{end}}">{{.Status}}</span></td>
+            <td>{{if .EditedBy}}{{.EditedBy}}{{else}}-{{end}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="7" class="muted">No connections found.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and (eq .SelType "connection") .SelectedConnection}}
+    {{with .SelectedConnection}}
+    <article class="card-view" id="connection-card">
+      <h3>Connection Card #{{.ID}}: #{{.From}} &rarr; #{{.To}} <a href="/data" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">From Cohort</span><span class="card-value">#{{.From}} {{.FromTitle}}</span></div>
+        <div class="card-item"><span class="card-label">Direction</span><span class="card-value">{{.Direction}}</span></div>
+        <div class="card-item"><span class="card-label">To Cohort</span><span class="card-value">#{{.To}} {{.ToTitle}}</span></div>
+        <div class="card-item"><span class="card-label">Category</span><span class="card-value">{{.Category}}</span></div>
+        <div class="card-item"><span class="card-label">Status</span><span class="card-value">{{.Status}}</span></div>
+        <div class="card-item"><span class="card-label">Edited By</span><span class="card-value">{{if .EditedBy}}{{.EditedBy}} ({{stamp .EditedAt}}){{else}}Not manually edited{{end}}</span></div>
+      </div>
+      <div class="card-item"><span class="card-label">Description</span><span class="card-value">{{.Description}}</span></div>
+      <div class="card-item"><span class="card-label">Effect</span><span class="card-value">{{.Effect}}</span></div>
+      {{if .EffectReverse}}
+      <div class="card-item"><span class="card-label">Reverse Effect</span><span class="card-value">{{.EffectReverse}}</span></div>
+      {{end}}
+    </article>
+    {{end}}
+    {{end}}
+  </section>
+</main>
+{{end}}
