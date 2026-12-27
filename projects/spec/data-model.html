@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Data model</h1>
-<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-27</p>
 <p>The dictionaries, the cohort, connections between cohorts, time and calendar rules, categories, sources, the job projections and the full SQL schema. The database belongs to the store container; this document is the contract every other container codes against.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#overview">1 Overview</a></li>
@@ -370,9 +370,9 @@
 </tbody></table>
 <p>Job statuses: queued, running, paused, cancel_requested, done, failed, dead, cancelled. Job types: research_topic, research_entity, research_location, research_decade, fetch_url, extract_text, geocode, dedupe, validate, enrich_entity, refresh_source, build_connections (planned, D26). Priority, attempts and locking are Kafka concerns (topic choice, retry topics, consumer groups) and are not stored here.</p>
 <h2 id="conversations"><span class="n">11</span>Conversations and agent log</h2>
-<p>D28, version 0.6, migration <code>0003_conversations.sql</code>. The store writes these three tables from the topics <code>chat.messages</code> and <code>agent.log</code>; they are the queryable copy of the Kafka log. The SQL is in <a href="data-model.html#sql">the schema</a>.</p>
+<p>D28, version 0.6, migration <code>0003_conversations.sql</code> (completion columns: D30, 0.7, <code>0004_dialog_complete.sql</code>). The store writes these three tables from the topics <code>chat.messages</code> and <code>agent.log</code>; they are the queryable copy of the Kafka log. The SQL is in <a href="data-model.html#sql">the schema</a>.</p>
 <table><thead><tr><th>Table</th><th>Content</th></tr></thead><tbody>
-<tr><td><code>conversation</code></td><td>One row per dialog: <code>id</code> (text; the uuid that web keeps in the browser cookie), <code>started_by</code> (the first user, D11), <code>created_at</code>, <code>last_message_at</code>.</td></tr>
+<tr><td><code>conversation</code></td><td>One row per dialog: <code>id</code> (text; the uuid that web keeps in the browser cookie), <code>started_by</code> (the first user, D11), <code>created_at</code>, <code>last_message_at</code>. Since 0.7 (D30, migration <code>0004_dialog_complete.sql</code>): <code>completed_at</code> and <code>completed_by</code>, both NULL while the dialog is open. Completing a dialog sets them; the messages stay in <code>conversation_message</code>, and web continues with a new <code>id</code>.</td></tr>
 <tr><td><code>conversation_message</code></td><td>One row per message, in the order <code>at</code>, <code>id</code>. <code>message_id</code> (uuid, unique) is the envelope id and the idempotency key. <code>sender_kind</code> is <code>user</code> or <code>agent</code>; <code>sender</code> is the person id or the agent name; <code>recipient</code> names the addressed party (NULL means the other side); <code>kind</code> is <code>message</code>, <code>handoff</code>, <code>llm_call</code> or <code>error</code>; <code>content</code> is text with no length limit (D22). For <code>llm_call</code> the columns <code>model</code>, <code>prompt_tokens</code>, <code>completion_tokens</code> and <code>latency_ms</code> say what the call cost. <code>job_id</code> ties the message to a job (no foreign key: the job projection is filled later), <code>data</code> holds free JSON. Deleting a conversation deletes its messages.</td></tr>
 <tr><td><code>agent_log</code></td><td>One row per log line: <code>message_id</code> (unique), <code>at</code>, <code>level</code> (debug, info, warn, error), <code>agent</code>, <code>instance</code>, <code>event</code> (a short machine name), <code>message</code>, <code>conversation_id</code> and <code>job_id</code> (both without a foreign key, a line may exist without a dialog), <code>data</code>.</td></tr>
 </tbody></table>
@@ -623,6 +623,7 @@ CREATE TABLE cohort (
   created_at      timestamptz NOT NULL DEFAULT now(),
   edited_by       text,                      -- v0.5 (0002): person who last edited it by hand
   edited_at       timestamptz,
+  duplicate_of    bigint REFERENCES cohort(id) ON DELETE SET NULL,  -- v0.7 (0005): the cohort this candidate repeats
   CHECK (year_from &lt;&gt; 0 AND year_to &lt;&gt; 0),
   CHECK (year_from &lt;= year_to),
   CHECK (year_from &gt;= -300000),                              -- start of prehistory (D10)
@@ -843,6 +844,11 @@ CREATE INDEX IF NOT EXISTS agent_log_by_time ON agent_log (at DESC);
 CREATE INDEX IF NOT EXISTS agent_log_by_agent ON agent_log (agent, at DESC);
 CREATE INDEX IF NOT EXISTS agent_log_by_conversation ON agent_log (conversation_id, at) WHERE conversation_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS agent_log_by_job ON agent_log (job_id, at) WHERE job_id IS NOT NULL;
+
+-- COMPLETED DIALOGS (v0.7, migrations/0004_dialog_complete.sql; D30)
+ALTER TABLE conversation ADD COLUMN IF NOT EXISTS completed_at timestamptz;  -- NULL = still open
+ALTER TABLE conversation ADD COLUMN IF NOT EXISTS completed_by text;         -- person id that completed it
+CREATE INDEX IF NOT EXISTS conversation_by_completed ON conversation (completed_at DESC) WHERE completed_at IS NOT NULL;
 
 -- MESSAGING BOOKKEEPING (store only, section 4.5)
 CREATE TABLE outbox (                      -- transactional outbox: written in the same

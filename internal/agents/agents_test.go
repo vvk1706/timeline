@@ -51,6 +51,8 @@ type rig struct {
 	nextID   int64
 	refuse   string // command type the store refuses as invalid
 	down     bool   // the store does not answer: commands fail
+	dupTitle string // a cohort.upsert with this title joins a candidate that already waits (Duplicate)
+	repTitle string // a cohort.upsert with this title repeats cohort 7 in the database (DuplicateOf)
 }
 
 type pub struct {
@@ -74,6 +76,16 @@ func (r *rig) Publish(_ context.Context, topic, key string, env bus.Envelope) er
 		} else {
 			r.nextID++
 			res.ID = r.nextID + 100
+			if env.Type == bus.TypeCohortUpsert {
+				var cu bus.CohortUpsert
+				_ = env.Decode(&cu)
+				if r.dupTitle != "" && cu.Title == r.dupTitle {
+					res.Created, res.Duplicate = false, true
+				}
+				if r.repTitle != "" && cu.Title == r.repTitle {
+					res.DuplicateOf = 7
+				}
+			}
 		}
 		rep, _ := env.Reply("store", bus.TypeCommandResult, res)
 		go r.req.Deliver(rep)
@@ -181,7 +193,7 @@ func TestConciergeHandsResearchToTheResearcher(t *testing.T) {
 	_ = jobs[0].env.Decode(&jr)
 	var p bus.ResearchParams
 	_ = json.Unmarshal(jr.Params, &p)
-	if jr.Type != bus.JobResearchTopic || p.Topic != "Silk Road trade" || p.ConversationID != conv || p.RequestedBy != "me" || jobs[0].env.JobID == "" {
+	if jr.Type != bus.JobResearchTopic || p.Topic != "Silk Road trade" || p.Message != "please research the Silk Road" || p.ConversationID != conv || p.RequestedBy != "me" || jobs[0].env.JobID == "" {
 		t.Fatalf("%+v %+v", jr, p)
 	}
 	var handoff *bus.ChatMessage
@@ -255,11 +267,15 @@ func TestConciergeUsesEarlierTurnsAsContext(t *testing.T) {
 	}
 }
 
-const researchAnswer = `{"candidates":[
- {"title":"Fall of Constantinople","summary":"The Ottomans took the city.","category":"war","entity_name":"Ottoman Empire","entity_kind":"empire","place_name":"Constantinople","place_kind":"city","lat":41.0,"lon":28.98,"year_from":1453,"year_to":1453,"month_from":5,"day_from":29,"confidence":0.95,"source_title":"Fall of Constantinople"},
- {"title":"No place","summary":"x","category":"war","entity_name":"Someone","place_name":"","year_from":1000,"year_to":1000,"confidence":0.9},
- {"title":"Backwards","summary":"x","category":"war","entity_name":"A","place_name":"B","year_from":1000,"year_to":900,"confidence":0.9},
- {"title":"Old day","summary":"x","category":"war","entity_name":"A","place_name":"B","year_from":-4000,"year_to":-4000,"month_from":3,"day_from":4,"confidence":0.6,"entity_kind":"bogus"}
+// longSummary is a summary of n words.
+func longSummary(n int) string { return strings.TrimSpace(strings.Repeat("word ", n)) }
+
+var researchAnswer = `{"candidates":[
+ {"title":"Fall of Constantinople","summary":"` + longSummary(100) + `","category":"war","entity_name":"Ottoman Empire","entity_kind":"empire","place_name":"Constantinople","place_kind":"city","lat":41.0,"lon":28.98,"year_from":1453,"year_to":1453,"month_from":5,"day_from":29,"confidence":0.95,"source_title":"Fall of Constantinople"},
+ {"title":"No place","summary":"` + longSummary(120) + `","category":"war","entity_name":"Someone","place_name":"","year_from":1000,"year_to":1000,"confidence":0.9},
+ {"title":"Backwards","summary":"` + longSummary(120) + `","category":"war","entity_name":"A","place_name":"B","year_from":1000,"year_to":900,"confidence":0.9},
+ {"title":"Too short","summary":"` + longSummary(99) + `","category":"war","entity_name":"A","place_name":"B","year_from":1000,"year_to":1000,"confidence":0.9},
+ {"title":"Old day","summary":"` + longSummary(150) + `","category":"war","entity_name":"A","place_name":"B","year_from":-4000,"year_to":-4000,"month_from":3,"day_from":4,"confidence":0.6,"entity_kind":"bogus"}
 ]}`
 
 func jobEnv(t *testing.T, p bus.ResearchParams) bus.Envelope {
@@ -277,7 +293,7 @@ func TestResearcherPublishesNamesNotIds(t *testing.T) {
 	l := &fakeLLM{texts: []string{researchAnswer}}
 	r, e := newRig(l)
 	r.cats = []bus.CategoryView{{Slug: "war"}, {Slug: "other"}}
-	in := jobEnv(t, bus.ResearchParams{Topic: "Ottoman conquest", ConversationID: conv, RequestedBy: "me"})
+	in := jobEnv(t, bus.ResearchParams{Topic: "Ottoman conquest", Message: "Исследуй завоевание", ConversationID: conv, RequestedBy: "me"})
 	if err := (&researcher{e}).handle(context.Background(), bus.TopicJobsManual, in); err != nil {
 		t.Fatal(err)
 	}
@@ -299,6 +315,11 @@ func TestResearcherPublishesNamesNotIds(t *testing.T) {
 	}
 	if !strings.Contains(l.reqs[0].System, "war, other") || strings.Contains(l.reqs[0].System, "Ottoman conquest") || !strings.Contains(l.reqs[0].Messages[0].Text, "Ottoman conquest") {
 		t.Fatalf("prompt layout: %+v", l.reqs[0])
+	}
+	// the language of the person is in the request, and the 100-word rule is in the prompt
+	if !strings.Contains(l.reqs[0].Messages[0].Text, "Исследуй завоевание") || !strings.Contains(l.reqs[0].System, "language of the person's message") ||
+		!strings.Contains(l.reqs[0].System, "at least 120 words") {
+		t.Fatalf("language or length missing from the prompt: %+v", l.reqs[0])
 	}
 	var kinds []string
 	for _, m := range r.chat(t) {
@@ -430,6 +451,46 @@ func TestResolverFindsOrCreatesRowsAndProposesCohorts(t *testing.T) {
 	}
 }
 
+func TestResolverDoesNotCountProposalsThatJoinAWaitingCandidate(t *testing.T) {
+	r, e := newRig(&fakeLLM{})
+	r.dupTitle = "Fall of Constantinople"
+	if err := (&resolver{e}).handle(context.Background(), bus.TopicCohortCandidates, candidates(t)); err != nil {
+		t.Fatal(err)
+	}
+	msgs := r.chat(t)
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "0 wait for your review") || !strings.Contains(msgs[0].Content, "1 were already waiting for review") || !strings.Contains(msgs[0].Content, "Fall of Constantinople") {
+		t.Fatalf("%+v", msgs)
+	}
+
+	r, e = newRig(&fakeLLM{})
+	r.dupTitle = "Fall of Constantinople"
+	in := candidates(t)
+	var c bus.CohortCandidates
+	_ = in.Decode(&c)
+	c.Candidates = c.Candidates[:1]
+	in, _ = bus.NewEnvelope("researcher", bus.TypeCohortCandidates, c)
+	if err := (&resolver{e}).handle(context.Background(), bus.TopicCohortCandidates, in); err != nil {
+		t.Fatal(err)
+	}
+	msgs = r.chat(t)
+	if len(msgs) != 1 || !strings.HasPrefix(msgs[0].Content, "Nothing new to review") {
+		t.Fatalf("%+v", msgs)
+	}
+}
+
+func TestResolverTellsWhichProposalsRepeatACohortInTheDatabase(t *testing.T) {
+	r, e := newRig(&fakeLLM{})
+	r.repTitle = "Fall of Constantinople"
+	if err := (&resolver{e}).handle(context.Background(), bus.TopicCohortCandidates, candidates(t)); err != nil {
+		t.Fatal(err)
+	}
+	msgs := r.chat(t)
+	// a repeat still waits for review, as a candidate with its own choices
+	if len(msgs) != 1 || !strings.Contains(msgs[0].Content, "1 wait for your review") || !strings.Contains(msgs[0].Content, "1 of them already exist in the database") {
+		t.Fatalf("%+v", msgs)
+	}
+}
+
 func TestResolverSkipsRefusedProposalsAndRetriesWhenStoreIsDown(t *testing.T) {
 	r, e := newRig(&fakeLLM{})
 	r.refuse = bus.TypeCohortUpsert
@@ -483,5 +544,35 @@ func TestRosterAndLog(t *testing.T) {
 	_ = lines[0].env.Decode(&al)
 	if al.Level != bus.LogWarn || al.Agent != Researcher || al.Instance != "inst" || al.Event != "llm.error" || al.ConversationID != conv || al.JobID != "j" || !strings.Contains(string(al.Data), `"n":1`) {
 		t.Fatalf("%+v", al)
+	}
+}
+
+func TestResearcherGivesTheModelThePersonsOwnWords(t *testing.T) {
+	for msg, want := range map[string]string{"Исследуй Ледовое побоище": "answer in this language): Исследуй Ледовое побоище", "  ": "answer in this language): Ottoman conquest", "": "answer in this language): Ottoman conquest"} {
+		l := &fakeLLM{texts: []string{researchAnswer}}
+		_, e := newRig(l)
+		in := jobEnv(t, bus.ResearchParams{Topic: "Ottoman conquest", Message: msg, ConversationID: conv})
+		if err := (&researcher{e}).handle(context.Background(), bus.TopicJobsManual, in); err != nil {
+			t.Fatal(err)
+		}
+		if got := l.reqs[0].Messages[0].Text; !strings.Contains(got, want) {
+			t.Errorf("message %q: request %q, want it to contain %q", msg, got, want)
+		}
+	}
+}
+
+func TestCleanCandidatesKeepsOnlySummariesOfAtLeast100Words(t *testing.T) {
+	mk := func(words int) rawCandidate {
+		return rawCandidate{Title: "t", Summary: longSummary(words), EntityName: "e", PlaceName: "p", YearFrom: 1, YearTo: 1, Confidence: 0.9}
+	}
+	out, dropped := cleanCandidates([]rawCandidate{mk(99), mk(100), mk(250), mk(1)}, 10)
+	if len(out) != 2 || dropped != 2 {
+		t.Fatalf("kept %d, dropped %d, want 2 and 2", len(out), dropped)
+	}
+	// words are counted the way a reader counts them, also in Cyrillic and across line breaks
+	ru := mk(0)
+	ru.Summary = strings.Repeat("слово\n", 100)
+	if out, _ := cleanCandidates([]rawCandidate{ru}, 10); len(out) != 1 {
+		t.Fatal("100 Russian words must be accepted")
 	}
 }

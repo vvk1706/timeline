@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: web</h1>
-<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-27</p>
 <p>The presentation container. Server-rendered HTML pages with an inline SVG Earth map, a query panel, the Agents tab, and small optional scripts. It is the only container a user talks to. Its UI is specified in a separate document.</p>
 <p><span class="st built">built</span>Runs on the store over Kafka when <code>KAFKA_BROKERS</code> is set (Docker Compose does this by default), otherwise on an in-memory mock (Kubernetes today). Image chronomap-web:0.1, 11 MB.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -91,7 +91,7 @@
 <h2 id="status"><span class="n">2</span>Status</h2>
 <table><thead><tr><th>Capability</th><th>State</th></tr></thead><tbody>
 <tr><td>Map tab: map, query panel, results, selected card</td><td>built</td></tr>
-<tr><td>Agents tab: map, dialog with the agents, review (approve, reject, approve all)</td><td>built (0.6: real agents over Kafka; the mock agent without <code>KAFKA_BROKERS</code>)</td></tr>
+<tr><td>Agents tab: map, dialog with the agents, review (accept, reject, delete, accept all), complete dialog</td><td>built (0.6: real agents over Kafka; the mock agent without <code>KAFKA_BROKERS</code>)</td></tr>
 <tr><td>Zoom and pan, live in-place query, hover link, time gauge</td><td>built</td></tr>
 <tr><td>Static assets embedded in the binary, <code>/healthz</code>, health command</td><td>built</td></tr>
 <tr><td>Security headers, request body limit, HTML escaping</td><td>built</td></tr>
@@ -112,6 +112,9 @@
 <tr><td><code>Cohort(id)</code></td><td>One cohort, for the selected card.</td><td><code>query.requests</code> kind <code>cohort</code>, or the cached list</td></tr>
 <tr><td><code>Candidates()</code></td><td>Candidates with status pending, approved or rejected.</td><td><code>query.requests</code> kind <code>candidates</code> (job projection planned)</td></tr>
 <tr><td><code>Chat(conv)</code>, <code>Say(conv, by, text)</code></td><td>The dialog of one conversation. <code>Say</code> publishes the person's message (0.6).</td><td><code>chat.messages</code> publish (built); <code>Chat</code> is the <code>conversation</code> query plus the person's own messages that the store has not stored yet (shown for at most 10 minutes). web never creates a job: the concierge does.</td></tr>
+<tr><td><code>CompleteDialog(conv, by)</code></td><td>Completes the dialog (0.7, D30).</td><td><code>store.commands</code> <code>conversation.complete.v1</code>, with <code>reply_to</code>; the pending messages of the conversation are dropped. The mock keeps the dialog in memory and starts again with the greeting.</td></tr>
+<tr><td><code>Delete(by, "cohort", id, true)</code> (Delete button on a candidate, 0.7)</td><td>Removes a candidate.</td><td><code>cohort.delete.v1</code> with <code>with_connections</code>; the mock also removes agent candidates.</td></tr>
+<tr><td><code>ResolveDuplicate(id, replace)</code> (0.7)</td><td>Replace or merge a candidate that repeats a cohort in the database; the candidate is removed.</td><td><code>review.decide</code> with decision <code>replace</code> or <code>merge</code>; the cache is cleared after the answer; the mock does the same in memory</td></tr>
 <tr><td><code>Review(id, approve)</code>, <code>ApproveAbove(min)</code></td><td>Decisions.</td><td><code>store.commands</code> <code>review.decide.v1</code>, with <code>reply_to</code>; the cache is cleared after the answer</td></tr>
 <tr><td><code>Categories()</code></td><td>The editable categories.</td><td><code>query.requests</code> kind <code>categories</code>; cached 60 s</td></tr>
 </tbody></table>

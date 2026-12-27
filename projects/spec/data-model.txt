@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - DATA MODEL
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The dictionaries, the cohort, connections between cohorts, time and calendar
@@ -703,9 +703,10 @@ groups) and are not stored here.
 11. CONVERSATIONS AND AGENT LOG
 -------------------------------------------------------------------------------
 
-D28, version 0.6, migration 0003_conversations.sql. The store writes these
-three tables from the topics chat.messages and agent.log; they are the
-queryable copy of the Kafka log. The SQL is in the schema [section 15].
+D28, version 0.6, migration 0003_conversations.sql (completion columns: D30,
+0.7, 0004_dialog_complete.sql). The store writes these three tables from the
+topics chat.messages and agent.log; they are the queryable copy of the Kafka
+log. The SQL is in the schema [section 15].
 
   +----------------------+----------------------------------------------------+
   | Table                | Content                                            |
@@ -713,6 +714,12 @@ queryable copy of the Kafka log. The SQL is in the schema [section 15].
   | conversation         | One row per dialog: id (text; the uuid that web    |
   |                      | keeps in the browser cookie), started_by (the      |
   |                      | first user, D11), created_at, last_message_at.     |
+  |                      | Since 0.7 (D30, migration                          |
+  |                      | 0004_dialog_complete.sql): completed_at and        |
+  |                      | completed_by, both NULL while the dialog is open.  |
+  |                      | Completing a dialog sets them; the messages stay   |
+  |                      | in conversation_message, and web continues with a  |
+  |                      | new id.                                            |
   +----------------------+----------------------------------------------------+
   | conversation_message | One row per message, in the order at, id.          |
   |                      | message_id (uuid, unique) is the envelope id and   |
@@ -1063,6 +1070,7 @@ migrations/0001_init.sql; the listing below is the design copy.
       created_at      timestamptz NOT NULL DEFAULT now(),
       edited_by       text,                      -- v0.5 (0002): person who last edited it by hand
       edited_at       timestamptz,
+      duplicate_of    bigint REFERENCES cohort(id) ON DELETE SET NULL,  -- v0.7 (0005): the cohort this candidate repeats
       CHECK (year_from <> 0 AND year_to <> 0),
       CHECK (year_from <= year_to),
       CHECK (year_from >= -300000),                              -- start of prehistory (D10)
@@ -1283,6 +1291,11 @@ migrations/0001_init.sql; the listing below is the design copy.
     CREATE INDEX IF NOT EXISTS agent_log_by_agent ON agent_log (agent, at DESC);
     CREATE INDEX IF NOT EXISTS agent_log_by_conversation ON agent_log (conversation_id, at) WHERE conversation_id IS NOT NULL;
     CREATE INDEX IF NOT EXISTS agent_log_by_job ON agent_log (job_id, at) WHERE job_id IS NOT NULL;
+
+    -- COMPLETED DIALOGS (v0.7, migrations/0004_dialog_complete.sql; D30)
+    ALTER TABLE conversation ADD COLUMN IF NOT EXISTS completed_at timestamptz;  -- NULL = still open
+    ALTER TABLE conversation ADD COLUMN IF NOT EXISTS completed_by text;         -- person id that completed it
+    CREATE INDEX IF NOT EXISTS conversation_by_completed ON conversation (completed_at DESC) WHERE completed_at IS NOT NULL;
 
     -- MESSAGING BOOKKEEPING (store only, section 4.5)
     CREATE TABLE outbox (                      -- transactional outbox: written in the same

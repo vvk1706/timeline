@@ -73,14 +73,14 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 
 | Container | Image / source | Role | Talks to |
 |---|---|---|---|
-| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.1`) | Presentation layer: renders the Map, Agents and Edit tabs, turns user actions into Kafka messages | Kafka only |
-| `store` | `cmd/store/Dockerfile` (`chronomap-store:0.1`) | Owns the database. Applies commands, answers queries, relays outbox events, prunes bookkeeping | Kafka, PostgreSQL |
+| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.7`) | Presentation layer: renders the Map, Agents and Edit tabs, turns user actions into Kafka messages | Kafka only |
+| `store` | `cmd/store/Dockerfile` (`chronomap-store:0.7`) | Owns the database. Applies commands, answers queries, relays outbox events, prunes bookkeeping | Kafka, PostgreSQL |
 | `kafka` | `kafka/Dockerfile` (`timeline-kafka:0.1`, Apache Kafka 3.8.0) | Message bus, KRaft single node, topic auto-creation off | - |
 | `topics` | same image as `kafka` + `kafka/create-topics.sh` | One-shot, idempotent topic creation | Kafka |
 | `db` | `postgis/postgis:16-3.4` | PostgreSQL + PostGIS, schema applied by init scripts | - |
 | `kafka-companion` | `kafka/companion/Dockerfile` (Provectus Kafka UI v0.7.2) | Operator UI for topics and messages | Kafka |
 | `db-companion` | `db/companion/Dockerfile` (pgAdmin 4) | Operator UI with a read-only database role | PostgreSQL |
-| `agents` | `cmd/agents/Dockerfile` (`chronomap-agents:0.1`) | Three agents (concierge, researcher, resolver) that talk to people and call the Gemini API; the only container with internet and the API key | Kafka, Gemini API |
+| `agents` | `cmd/agents/Dockerfile` (`chronomap-agents:0.7`) | Three agents (concierge, researcher, resolver) that talk to people and call the Gemini API; the only container with internet and the API key | Kafka, Gemini API |
 | `migrate` | not built | Will apply schema migrations | PostgreSQL (planned) |
 
 ## Go package architecture

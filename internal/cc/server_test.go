@@ -81,12 +81,51 @@ func TestCommandCentreRoutes(t *testing.T) {
 		}
 	}
 
-	// 7. Agents tab (mock)
+	// 7. Agents tab: indicators (name, health, tokens) instead of the mock panel
 	rec = httptest.NewRecorder()
 	req = httptest.NewRequest("GET", "/agents", nil)
 	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Stage 1 Mock") || !strings.Contains(rec.Body.String(), "Agents Status") {
-		t.Errorf("GET /agents: mock not rendered properly")
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "Stage 1 Mock") {
+		t.Errorf("GET /agents: status %d or mock panel still shown", rec.Code)
+	}
+	for _, expected := range []string{"concierge", "researcher", "resolver", "Online", "Offline", "Tokens consumed", "12400"} {
+		if !strings.Contains(rec.Body.String(), expected) {
+			t.Errorf("GET /agents: missing indicator text %q", expected)
+		}
+	}
+	// the three tables below the dialogs table, with the columns of their database tables
+	body = rec.Body.String()
+	pos := strings.Index(body, `id="dialogs"`)
+	for _, expected := range []string{`id="conversations"`, "<h2>Conversations</h2>", `id="conversation-messages"`, "<h2>Conversations messages</h2>",
+		"completion_tokens", `id="agent-logs"`, "<h2>Agents Logs</h2>", "job.finished", "last_message_at"} {
+		i := strings.Index(body, expected)
+		if i < 0 || i < pos {
+			t.Errorf("GET /agents: %q missing or above the dialogs table", expected)
+		}
+	}
+
+	// 7b. Agents tab: completed dialogs table, and a dialog opened with its messages
+	body = rec.Body.String()
+	for _, expected := range []string{"Dialogs", "completed dialogs stored", "Silk Road trade"} {
+		if !strings.Contains(body, expected) {
+			t.Errorf("GET /agents: missing %q", expected)
+		}
+	}
+	dialogs := be.Dialogs()
+	if len(dialogs) == 0 {
+		t.Fatal("mock has no dialog")
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/agents?sel="+dialogs[0].ID, nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `id="dialog-card"`) || !strings.Contains(rec.Body.String(), "Research: Silk Road trade") {
+		t.Errorf("GET /agents?sel=...: dialog not rendered")
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("GET", "/agents?sel=nope", nil)
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), `id="dialog-card"`) {
+		t.Errorf("an unknown dialog must show no card")
 	}
 
 	// 8. Controls tab (mock)

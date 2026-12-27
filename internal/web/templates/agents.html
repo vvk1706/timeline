@@ -19,7 +19,11 @@
 
   <aside class="side agents" aria-label="Agents">
     <section class="chatbox" aria-label="Dialog with the AI agent">
-      <div class="panelhead"><h2>Dialog with the AI agents</h2>{{if .Refresh}}<span class="meta" role="status">The agents are working &ndash; this page updates itself.</span>{{end}}</div>
+      <div class="panelhead"><h2>Dialog with the AI agents</h2>{{if .Refresh}}<span class="meta" role="status">The agents are working &ndash; this page updates itself.</span>{{end}}
+        <form method="post" action="/agents/complete" class="inline"><button type="submit" class="btn">Complete dialog</button></form>
+      </div>
+      {{if .DialogNote}}<p class="notice" role="status">{{.DialogNote}}</p>{{end}}
+      <div class="chatscroll">
       <ol class="chat">
         {{range .Chat}}
         {{if eq .Kind "llm_call"}}
@@ -41,6 +45,7 @@
         {{end}}
         <li id="chat-end" aria-hidden="true"></li>
       </ol>
+      </div>
       <form method="post" action="/agents/chat" class="compose">
         <label class="sr" for="text">Message to the agents</label>
         <textarea id="text" name="text" rows="2" required autocomplete="off" placeholder="Ask a question, or say what to research: Silk Road trade, Black Death, Roman Empire"></textarea>
@@ -70,22 +75,29 @@
       {{else}}
       <ul class="cands">
         {{range .Cands}}
-        <li class="cand {{.Status}}{{if .Sel}} sel{{end}}">
+        <li class="cand {{.Status}}{{if .Sel}} sel{{end}}{{if .Existing}} repeat{{end}}">
           <div class="ctitle">
             <a href="{{.Href}}">{{.Swatch}} {{.Title}}</a>
             <span class="conf" title="Confidence">{{pct .Confidence}}%</span>
           </div>
+          {{if .Existing}}<p class="existed"><strong>already existed</strong> &middot; <a href="{{.Existing}}">view the existing cohort #{{.DuplicateOf}}</a></p>{{end}}
           <p class="meta">{{.CatName}} &middot; {{year .Year}} &middot; {{.Place}} &middot; Entity: {{.Entity}} {{if .Job}} &middot; Job #{{.Job}}{{end}}</p>
           <p>{{.Summary}}</p>
           <p class="meta">Source: {{.Source}}</p>
           {{if eq .Status "pending"}}
           <form method="post" action="/agents/review" class="inline">
             <input type="hidden" name="id" value="{{.ID}}">
-            <button type="submit" name="action" value="approve" class="btn ok">Approve</button>
-            <button type="submit" name="action" value="reject" class="btn bad">Reject</button>
+            {{if .Existing}}
+            <button type="submit" name="action" value="replace" class="btn ok">Replace</button>
+            <button type="submit" name="action" value="merge" class="btn ok">Merge</button>
+            {{else}}
+            <button type="submit" name="action" value="approve" class="btn ok">Accept</button>
+            {{end}}
+            <button type="submit" name="action" value="reject" class="btn warn">Reject</button>
+            <button type="submit" name="action" value="delete" class="btn bad">Delete</button>
           </form>
           {{else}}
-          <p class="status">{{if eq .Status "approved"}}Approved - published on the map{{else}}Rejected{{end}}</p>
+          <p class="status">{{if eq .Status "approved"}}Accepted - published on the map{{else}}Rejected{{end}}</p>
           {{end}}
         </li>
         {{end}}

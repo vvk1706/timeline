@@ -151,6 +151,8 @@ func (s *Store) apply(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.Com
 		return s.cohortDelete(ctx, tx, env)
 	case bus.TypeConnectionDelete:
 		return s.connectionDelete(ctx, tx, env)
+	case bus.TypeConversationDone:
+		return s.conversationComplete(ctx, tx, env)
 	case bus.TypeReviewDecide:
 		return s.reviewDecide(ctx, tx, env)
 	case bus.TypeRawDocumentSave:

@@ -218,7 +218,7 @@ func (b *Backend) Candidates() []model.Candidate {
 			case bus.StatusRejected:
 				st = bus.CandidateRejected
 			}
-			out = append(out, model.Candidate{Cohort: toCohort(r), Confidence: r.Confidence, Status: st})
+			out = append(out, model.Candidate{Cohort: toCohort(r), Confidence: r.Confidence, Status: st, DuplicateOf: int(r.DuplicateOf)})
 		}
 		return out, nil
 	})
@@ -305,6 +305,23 @@ func (b *Backend) Say(conv, by, text string) {
 	b.mu.Unlock()
 }
 
+// CompleteDialog completes conversation conv as the person by. The store keeps
+// the whole dialog; nothing is deleted. Messages of conv that web still shows
+// from memory are dropped, since the browser moves on to a new conversation.
+func (b *Backend) CompleteDialog(conv, by string) error {
+	_, err := b.req.Command(context.Background(), bus.TypeConversationDone,
+		bus.ConversationComplete{ConversationID: conv, CompletedBy: by}, commandTimeout)
+	if err != nil {
+		b.log.Warn("complete dialog", "conversation", conv, "err", err)
+		return err
+	}
+	b.mu.Lock()
+	delete(b.sent, conv)
+	delete(b.failed, conv)
+	b.mu.Unlock()
+	return nil
+}
+
 // Review approves or rejects one candidate through the store.
 func (b *Backend) Review(id int, approve bool) {
 	d := bus.DecisionReject
@@ -312,6 +329,23 @@ func (b *Backend) Review(id int, approve bool) {
 		d = bus.DecisionApprove
 	}
 	b.decide(bus.ReviewDecide{Target: bus.TargetCohort, ID: int64(id), Decision: d})
+}
+
+// ResolveDuplicate settles a candidate that repeats a cohort in the database:
+// replace overwrites that cohort with the candidate's content, otherwise the
+// candidate's links and sources are merged into it. The candidate is removed.
+func (b *Backend) ResolveDuplicate(id int, replace bool) error {
+	d := bus.DecisionMerge
+	if replace {
+		d = bus.DecisionReplace
+	}
+	_, err := b.req.Command(context.Background(), bus.TypeReviewDecide, bus.ReviewDecide{Target: bus.TargetCohort, ID: int64(id), Decision: d}, commandTimeout)
+	if err != nil {
+		b.log.Warn("review.decide "+d, "id", id, "err", err)
+		return err
+	}
+	b.invalidateCohorts()
+	return nil
 }
 
 // ApproveAbove approves every pending agent proposal with confidence >= min and

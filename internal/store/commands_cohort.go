@@ -169,6 +169,7 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	}
 
 	id := c.ID
+	var dupOf int64 // the published cohort that a new candidate repeats (v0.7)
 	if id != 0 {
 		found, err := findID(ctx, tx, `SELECT id FROM cohort WHERE id = $1 FOR UPDATE`, id)
 		if err != nil {
@@ -179,8 +180,10 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		}
 	} else {
 		// Near-duplicate: same title ignoring case, start year within 1 (data model, 11).
+		// A candidate that already repeats a cohort (duplicate_of) is not a match.
 		id, err = findID(ctx, tx, `SELECT id FROM cohort
 			WHERE lower(title) = lower($1) AND year_from BETWEEN $2 - 1 AND $2 + 1 AND status <> 'rejected'
+			  AND duplicate_of IS NULL
 			ORDER BY id LIMIT 1 FOR UPDATE`, c.Title, c.YearFrom)
 		if err != nil {
 			return bus.CommandResult{}, err
@@ -189,7 +192,26 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 			return bus.CommandResult{}, conflict("cohort %d already has this title and year; edit it instead of creating a second one", id)
 		}
 		if id != 0 {
-			return s.mergeCohort(ctx, tx, env, id, c)
+			var found string
+			if err := tx.QueryRow(ctx, `SELECT status::text FROM cohort WHERE id = $1`, id).Scan(&found); err != nil {
+				return bus.CommandResult{}, err
+			}
+			if found != bus.StatusPublished {
+				return s.mergeCohort(ctx, tx, env, id, c)
+			}
+			// A cohort on the map is never changed by an agent. The proposal becomes a
+			// candidate of its own, marked as a repeat, and a person decides: replace,
+			// merge, reject or delete. A second proposal of the same fact joins the
+			// candidate that already waits.
+			waiting, err := findID(ctx, tx, `SELECT id FROM cohort WHERE duplicate_of = $1 AND status <> 'rejected'
+				ORDER BY id LIMIT 1 FOR UPDATE`, id)
+			if err != nil {
+				return bus.CommandResult{}, err
+			}
+			if waiting != 0 {
+				return s.mergeCohort(ctx, tx, env, waiting, c)
+			}
+			dupOf, id = id, 0
 		}
 		if len(c.Entities) == 0 || len(c.Locations) == 0 || len(c.Sources) == 0 {
 			return bus.CommandResult{}, invalid("a new cohort needs at least one entity, one location and one source")
@@ -205,16 +227,23 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		if status == "" {
 			status = publishPolicy(c)
 		}
+		var repeats *int64
+		if dupOf != 0 {
+			repeats = &dupOf
+			if status == bus.StatusPublished {
+				status = bus.StatusNeedsReview // a repeat is never published without a person
+			}
+		}
 		err = tx.QueryRow(ctx, `
 			INSERT INTO cohort (title, summary, category_id, tags, year_from, year_to, month_from, day_from, month_to, day_to,
 			                    calendar, calendar_inferred, precision_from, precision_to, display_date,
-			                    significance, confidence, status, generated)
+			                    significance, confidence, status, generated, duplicate_of)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, COALESCE($11, 'gregorian'), $12,
 			        COALESCE($13::text::precision_t, 'year'), COALESCE($14::text::precision_t, 'year'), $15,
-			        COALESCE($16, 0), $17, $18::text::cohort_status, $19)
+			        COALESCE($16, 0), $17, $18::text::cohort_status, $19, $20)
 			RETURNING id`, c.Title, c.Summary, catID, tags, c.YearFrom, c.YearTo, c.MonthFrom, c.DayFrom, c.MonthTo, c.DayTo,
 			nilIfEmpty(c.Calendar), c.CalendarInferred, nilIfEmpty(c.PrecisionFrom), nilIfEmpty(c.PrecisionTo),
-			nilIfEmpty(c.DisplayDate), c.Significance, c.Confidence, status, c.Generated).Scan(&id)
+			nilIfEmpty(c.DisplayDate), c.Significance, c.Confidence, status, c.Generated, repeats).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `
 			UPDATE cohort SET title = $2, summary = $3, category_id = $4,
@@ -250,7 +279,7 @@ func (s *Store) cohortUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if err := s.afterCohortChange(ctx, tx, env, id, map[bool]string{true: "created", false: "updated"}[created], c.EditedBy); err != nil {
 		return bus.CommandResult{}, err
 	}
-	return bus.CommandResult{ID: id, Created: created}, nil
+	return bus.CommandResult{ID: id, Created: created, DuplicateOf: dupOf}, nil
 }
 
 // mergeCohort folds a near-duplicate into an existing cohort: sources are

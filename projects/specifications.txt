@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CHRONOMAP SPECIFICATION (HUB)
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 Entry point of the specification set. Chronomap is a server-rendered Earth map
@@ -10,7 +10,7 @@ Agents collect the data and propose connections between cohorts, Kafka carries
 everything, a store owns the database, companions let the operator look inside
 and one command-center steers.
 
-Status: partial Version 0.6 draft. Built: platform (Kafka, topics, Kafka UI,
+Status: partial Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI,
 Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db,
 db-companion, the bus code, connection storage, manual create, edit and delete
 of all four data entities (D27), and since 0.6 the agents container (concierge,
@@ -67,18 +67,19 @@ CONTENTS
   2  Documents
       2.1  General part
       2.2  Containers
-  3  Changes in 0.6
-  4  Changes in 0.5
-  5  Changes in 0.4
-      5.1  Structure
-      5.2  Architecture decisions added
-      5.3  Containers and platform
-      5.4  Product changes seen in the web container
-      5.5  Open questions added
-      5.6  Later changes D22 to D26
-      5.7  Decided later
-  6  Not built yet
-  7  Version 0.3
+  3  Changes in 0.7
+  4  Changes in 0.6
+  5  Changes in 0.5
+  6  Changes in 0.4
+      6.1  Structure
+      6.2  Architecture decisions added
+      6.3  Containers and platform
+      6.4  Product changes seen in the web container
+      6.5  Open questions added
+      6.6  Later changes D22 to D26
+      6.7  Decided later
+  7  Not built yet
+  8  Version 0.3
 
 
 -------------------------------------------------------------------------------
@@ -213,7 +214,46 @@ else describes what exists in the repository.
 
 
 -------------------------------------------------------------------------------
-3. CHANGES IN 0.6
+3. CHANGES IN 0.7
+-------------------------------------------------------------------------------
+
+Version 0.7 refines the Agents tab and adds a review of stored dialogs to the
+Command Centre. Built and tested.
+
+  - Candidate buttons. Each candidate has Accept, Reject and Delete. Delete
+    removes the cohort, its links and its connections from the database for
+    good (the existing cohort.delete command); Reject still keeps the row (web
+    UI [spec/web-ui.txt, section 7]).
+  - The dialog always shows its last record, without a script (CSS only).
+  - Complete dialog. A button that completes the conversation and starts a new
+    one. The messages were already stored, so the only new data is two columns
+    on conversation (migration 0004_dialog_complete.sql, db [spec/db.txt,
+    section 6]); new command conversation.complete.v1 and query kind dialogs
+    (APIs [spec/apis.txt, section 7]).
+  - Command Centre, Agents tab: a Dialogs table with every completed dialog and
+    its full text (command-center [spec/command-center.txt, section 6]).
+  - Agents answer in the language of the person, with full descriptions. The
+    concierge passes the person's own message on in the research_topic job
+    (message); the researcher writes title, summary and display date in its
+    language. Every summary has at least 120 words (what happened, then
+    background, course of events, significance); a proposal with fewer than 100
+    words is dropped (agents [spec/agents.txt, section 2]).
+  - A proposal that repeats a cohort already in the database is a candidate of
+    its own, marked "already existed". Until now the store merged it silently
+    into the existing cohort, so the person saw no new candidate. Now the
+    existing cohort is left alone and the candidate carries a link to it
+    (duplicate_of, migration 0005_duplicate_candidates.sql, db [spec/db.txt,
+    section 7]). Its choices are Replace (the cohort gets the candidate's text,
+    dates and links), Merge (the cohort keeps its text and gets the candidate's
+    links and sources), Reject and Delete; Accept and "Approve all" skip it.
+    Command review.decide gained the decisions replace and merge, cohort.upsert
+    answers duplicate_of (store [spec/store.txt, section 4], web UI
+    [spec/web-ui.txt, section 7]).
+  - Decision D30 (principles [spec/principles-goals.txt, section 6]).
+
+
+-------------------------------------------------------------------------------
+4. CHANGES IN 0.6
 -------------------------------------------------------------------------------
 
 Version 0.6 builds the agents container and the human to AI dialog, and records
@@ -262,7 +302,7 @@ the connection builder, agents-companion, and job.control (pause and cancel).
 
 
 -------------------------------------------------------------------------------
-4. CHANGES IN 0.5
+5. CHANGES IN 0.5
 -------------------------------------------------------------------------------
 
 Version 0.5 adds human editing of the data (goal G3, decision D7, now also
@@ -309,17 +349,17 @@ history of edits (only the last edit is kept), and any login (Q25, Q14).
 
 
 -------------------------------------------------------------------------------
-5. CHANGES IN 0.4
+6. CHANGES IN 0.4
 -------------------------------------------------------------------------------
 
 Version 0.3 was one file of 19 sections and three appendices. Version 0.4 is
 rebuilt around what was done in the first four days. Five further changes (D22
 to D26) were added afterwards and are described in the section below [section
-5.6]; they are specification only and the technology and architecture of each
+6.6]; they are specification only and the technology and architecture of each
 is decided later.
 
 
-5.1 Structure
+6.1 Structure
 
   - One file became a constellation: six general documents and nine container
     documents. The old sections map as follows: 1-2 to principles; 3 and 6 to
@@ -332,7 +372,7 @@ is decided later.
     generated by projects/build.py.
 
 
-5.2 Architecture decisions added
+6.2 Architecture decisions added
 
   +-----+---------------------------------------------------------------------+
   | Id  | Decision                                                            |
@@ -361,7 +401,7 @@ Also new: goal G13 and principles P1-P11 (principles
 [spec/principles-goals.txt, section 4]).
 
 
-5.3 Containers and platform
+6.3 Containers and platform
 
   - New and built: web (image chronomap-web:0.1, 11 MB), kafka-companion
     (timeline-kafka-companion:0.1), the thin broker image timeline-kafka:0.1,
@@ -375,7 +415,7 @@ Also new: goal G13 and principles P1-P11 (principles
     migrate is specified as store migrate.
 
 
-5.4 Product changes seen in the web container
+6.4 Product changes seen in the web container
 
   - Map tab and Agents tab, both server-rendered with an inline SVG map; zoom,
     pan, live in-place query, hover link between list and map.
@@ -391,7 +431,7 @@ Also new: goal G13 and principles P1-P11 (principles
     uncompressed.
 
 
-5.5 Open questions added
+6.5 Open questions added
 
 Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep
 the mock seed as a demo dataset, which conflicts with D7). Q4 is answered in
@@ -399,7 +439,7 @@ practice by D17. Q19 to Q24 belong to the later changes below. The full list is
 in quality and roadmap [spec/quality-roadmap.txt, section 5].
 
 
-5.6 Later changes D22 to D26
+6.6 Later changes D22 to D26
 
 Status at the time of writing: D22 is built (no limits in the store and the
 schema); D23 is half built (db-companion exists, agents-companion does not);
@@ -452,7 +492,7 @@ agent.control) in event-driven design [spec/event-driven-design.txt, section
 section 3].
 
 
-5.7 Decided later
+6.7 Decided later
 
   +-----------------------------------------------------------+---------------+
   | Topic                                                     | Question      |
@@ -470,7 +510,7 @@ section 3].
 
 
 -------------------------------------------------------------------------------
-6. NOT BUILT YET
+7. NOT BUILT YET
 -------------------------------------------------------------------------------
 
 For orientation, the work that separates the current state from the target.
@@ -494,7 +534,7 @@ and the db and db-companion containers.
 
 
 -------------------------------------------------------------------------------
-7. VERSION 0.3
+8. VERSION 0.3
 -------------------------------------------------------------------------------
 
 The previous single-file specification (137 KB, sections 1-19 and appendices

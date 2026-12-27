@@ -217,9 +217,15 @@ Payload `CohortUpsert`. Creates, merges or updates a cohort.
 Behaviour:
 
 1. **Update by id**: the row is locked; `entities`/`locations` replace the links only when the slice is present.
-2. **Near-duplicate merge** (no `id`): an existing cohort with the same title ignoring case, `year_from` within +-1 and
-   status not `rejected` absorbs the message. The higher confidence wins, sources and links are unioned. Result:
-   `duplicate: true`, `id` of the existing cohort.
+2. **Near-duplicate** (no `id`): an existing cohort with the same title ignoring case, `year_from` within +-1,
+   status not `rejected` and `duplicate_of IS NULL` is the match.
+   * The match is **not published** (a candidate that waits): the higher confidence wins, sources and links are
+     unioned. Result: `duplicate: true`, `id` of the existing cohort.
+   * The match is **published** (v0.7): the published cohort is left as it is. The message becomes a new candidate of
+     its own with `duplicate_of` = the published cohort, status `needs_review` (never `published`). Result: `created: true`,
+     `id` of the new candidate, `duplicate_of` = the published cohort. A second proposal of the same fact joins that
+     candidate (`duplicate: true`) instead of making a third row.
+   * With `edited_by` (a person's own create) a match is always refused with `conflict`.
 3. **New cohort** needs at least one entity, one location and one source (`invalid` otherwise).
 4. **Publish policy** when `status` is empty: confidence `< 0.5` -> `rejected`; `auto_publish` and confidence `>= 0.8`
    and `>= 2` sources -> `published`; otherwise `needs_review`.
@@ -258,7 +264,7 @@ Payload `ReviewDecide`. Approves or rejects.
 |---|---|---|
 | `target` | string | `cohort`, `connection` or `cohorts_above` |
 | `id` | int64 | For `cohort` and `connection` |
-| `decision` | string | `approve` or `reject` |
+| `decision` | string | `approve` or `reject`; for a candidate that repeats a cohort (v0.7) `replace` or `merge` |
 | `min_confidence` | float? | Required 0..1 for `cohorts_above` |
 | `note` | string | Accepted, currently unused |
 
@@ -268,6 +274,15 @@ Behaviour:
   No change when the status already equals the target. Result: `id`, `count` (0 or 1).
 * `cohorts_above`: batch over cohorts with `status = needs_review`, `generated = true` and `confidence >= min_confidence`,
   in id order. Result: `ids`, `count`.
+* A candidate that repeats a published cohort (`duplicate_of` set, v0.7) cannot be approved, alone or in a batch
+  (`conflict`); the batch `cohorts_above` skips it. It can be rejected like any candidate.
+* `replace` and `merge` (v0.7, target `cohort`, `id` = the candidate): the candidate is settled into the cohort it
+  repeats and then removed (its own connections go with it; `cohort.published.v1` with `status = deleted` is sent for it).
+  The existing cohort keeps its id, status and connections and gets `cohort.published.v1` with `change = updated`.
+  `replace` copies title, summary, category, dates, calendar, precision and display date from the candidate, replaces the
+  entity, place and source links with the candidate's, and keeps the higher confidence. `merge` keeps the existing text and
+  dates and only adds the candidate's entity, place and source links and the higher confidence. `conflict` when the cohort
+  does not repeat another one or was already rejected; `not_found` for an unknown id. Result: `id` = the existing cohort, `count` 1.
 * `connection`: approve needs both cohorts `published` (`conflict` otherwise); reject always works.
   Event: `connection.changed.v1` with `change = reviewed`.
 
@@ -286,6 +301,18 @@ Payload `RowDelete` (v0.5). Removes one row on request of a person.
 Behaviour: refuses with `conflict` if an entity or location is used by cohorts or other rows (child places, merged rows,
 entity homes), or if a cohort still has connections without `with_connections`. Emits `change: "deleted"` on
 `dictionary.changed` or `cohort.published`.
+
+### `conversation.complete.v1`
+
+Payload `ConversationComplete` (v0.7). A person completes a dialog on the Agents tab.
+
+| Field | Type | Notes |
+|---|---|---|
+| `conversation_id` | string | Required, at most 100 characters |
+| `completed_by` | string | Required (non-blank) |
+
+Behaviour: sets `conversation.completed_at` and `completed_by` once; creates the row if no message has arrived yet (so a
+message still in flight is not lost); completing again changes nothing. Messages are not moved or deleted. No event.
 
 ### `raw_document.save.v1`
 
@@ -315,7 +342,8 @@ Payload `CommandResult`, published by the store to the topic in `reply_to` (key 
 | `ok` | bool | False when the command was rejected on its merits |
 | `code` | string | `invalid`, `not_found`, `conflict`, `duplicate`, `internal` (constants `ResultCode*`) |
 | `error` | string | Human text when `ok` is false |
-| `duplicate` | bool | The command was already processed, or a cohort was merged into a near-duplicate |
+| `duplicate` | bool | The command was already processed, or a cohort was merged into a near-duplicate candidate |
+| `duplicate_of` | int64 | v0.7: set when a created cohort repeats a published cohort; the id of that cohort |
 | `id` | int64 | Row created or changed |
 | `ids` | int64[] | Batch decisions |
 | `count` | int | Rows affected |
@@ -352,7 +380,7 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `categories` | none | `CategoryView[]` | Active categories ordered by `sort_order, id` |
 | `cohorts` | none | `CohortView[]` | Cohorts with `status = published` |
 | `cohorts_all` | none | `CohortView[]` | Cohorts of every status, with or without a place (v0.5) |
-| `candidates` | none | `CohortView[]` | Cohorts with `generated = true`, any status |
+| `candidates` | none | `CohortView[]` | Cohorts with `generated = true`, any status; `duplicate_of` is set for a candidate that repeats a cohort (v0.7) |
 | `cohort` | `IDParams {id}` | `CohortView[]` (0 or 1) | One cohort of any status, including `entities` and `locations` links with roles |
 | `connections` | `ConnectionsParams {cohort_id, published_only}` | `ConnectionView[]` | Connections touching the cohort (with `from_title`, `to_title`) |
 | `entities` | none | `EntityView[]` | Unmerged entity rows with cohort usage counts (v0.5) |
@@ -360,6 +388,11 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `connection_categories` | none | `ConnectionCategoryView[]` | Active connection categories (v0.5) |
 | `usage` | `UsageParams {target, id}` | `UsageView[]` (1 row) | Counts of cohorts, connections and children still pointing at a row (v0.5) |
 | `conversation` | `ConversationParams {id, limit}` | `ConversationMessageView[]` | The last `limit` messages (default 200, at most 1000) of one conversation, oldest first (v0.6) |
+| `dialogs` | none | `DialogView[]` | Completed conversations that have messages, newest completion first, with message count and the start of the first message (v0.7; read by the Command Centre) |
+| `conversations` | none | `ConversationRow[]` | The newest 200 rows of table `conversation`, newest activity first (v0.7; Command Centre) |
+| `conversation_messages` | none | `MessageRow[]` | The newest 200 rows of table `conversation_message`, newest first; `content` and `data` cut at 500 characters (v0.7; Command Centre) |
+| `agent_logs` | none | `AgentLogRow[]` | The newest 200 rows of table `agent_log`, newest first; `message` and `data` cut at 500 characters (v0.7; Command Centre) |
+| `agent_usage` | none | `AgentUsageRow[]` | Per agent that made a model call: tokens, all time and since 00:00 UTC (v0.7; Command Centre) |
 
 Cohort rows are ordered by id. An unknown kind or missing params gives `ok: false, code: invalid`.
 
@@ -486,7 +519,7 @@ concierge when the person asks for research; consumed by the researcher.
 | Field | Type | Values |
 |---|---|---|
 | `type` | string | `research_topic` |
-| `params` | JSON | `ResearchParams`: `topic`, `conversation_id`, `requested_by`, `max_items` |
+| `params` | JSON | `ResearchParams`: `topic`, `message` (the person's own message, at most 1000 characters; proposals are written in its language), `conversation_id`, `requested_by`, `max_items` |
 | `origin` | string | `manual`, `scheduled`, `follow_up` |
 
 ### `cohort.candidates.v1`
@@ -520,6 +553,7 @@ Topic `agent.heartbeat`, key = instance. Payload `AgentHeartbeat` (`agent_id`, `
 | `location.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
 | `cohort.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
 | `connection.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
+| `conversation.complete.v1` | `store.commands` | to store | `ConversationComplete` | implemented, used by web (v0.7) |
 | `review.decide.v1` | `store.commands` | to store | `ReviewDecide` | implemented, used by web |
 | `raw_document.save.v1` | `store.commands` | to store | `RawDocumentSave` | implemented |
 | `command.result.v1` | reply topic | from store | `CommandResult` | implemented |

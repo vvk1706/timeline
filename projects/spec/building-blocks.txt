@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - BUILDING BLOCKS (CONTAINERS)
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The container catalogue with status, the diagram, networks and ports, images
@@ -327,7 +327,7 @@ is no registry.
   | Image          | Dockerfile     | Base           | Size | Notes           |
   +================+================+================+======+=================+
   | chronomap-web: | cmd/web/Docker | build golang:1 | 11   | Static binary,  |
-  | 0.1            | file           | .23-alpine,    | MB   | user nonroot.   |
+  | 0.7            | file           | .23-alpine,    | MB   | user nonroot.   |
   |                |                | run gcr.io/dis |      | Build context   |
   |                |                | troless/static |      | is the          |
   |                |                | -debian12:nonr |      | repository root |
@@ -349,7 +349,7 @@ is no registry.
   |                |                | N)             |      |                 |
   +----------------+----------------+----------------+------+-----------------+
   | chronomap-stor | cmd/store/Dock | same pattern   |      | Built for       |
-  | e:0.1          | erfile         | as web         |      | Compose; not    |
+  | e:0.7          | erfile         | as web         |      | Compose; not    |
   |                |                |                |      | yet built or    |
   |                |                |                |      | loaded for      |
   |                |                |                |      | Kubernetes. The |
@@ -647,7 +647,7 @@ override with CONTEXT=<name> (this machine uses kind-mk).
   |                       | access). The key comes from the optional Secret   |
   |                       | gemini-secrets mounted at /run/secrets (make      |
   |                       | gemini-secret KEY=...). make image builds         |
-  |                       | chronomap-agents:0.1.                             |
+  |                       | chronomap-agents:0.7.                             |
   +-----------------------+---------------------------------------------------+
   | db/db.yaml            | Headless Service db and StatefulSet db (PostGIS,  |
   |                       | volumeClaimTemplate pgdata 5 Gi, secrets mounted  |

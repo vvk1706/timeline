@@ -1,0 +1,356 @@
+DAY 07 REPORT - 2026-12-27
+Project: timeline
+Release: v0.7 (draft), not yet committed. Candidate buttons Accept / Reject / Delete,
+         dialog anchored to its last record, Complete dialog, and a Dialogs table in the
+         Command Centre. Agents tab of the Command Centre reworked: agent indicators and
+         tables of the conversation, conversation_message and agent_log tables. Images
+         tagged 0.7, rebuilt and redeployed to Docker Compose and Kubernetes (kind-mk).
+         Candidate cohorts are now written in the language of the person's message, with
+         descriptions of at least 100 words.
+
+SUMMARY
+Refined the Agents tab of web and added a review of stored dialogs to the Command
+Centre. Every candidate cohort now has three buttons: Accept (publishes it), Reject
+(keeps the row with status rejected) and Delete (removes the cohort, its links and its
+connections from the database for good). The dialog with the AI agents always shows its
+last record. A new button, Complete dialog, ends the dialog: the store marks the
+conversation as completed (its messages were already stored) and the browser starts a new,
+empty conversation. The Agents tab of the Command Centre got a Dialogs table with every
+completed dialog and, on click, its whole text. Later in the day the Agents tab of the
+Command Centre lost its Stage 1 mock panel: it now shows one indicator per agent (name,
+health, tokens consumed) and, below the Dialogs table, three tables that mirror the
+database tables conversation, conversation_message and agent_log. Specifications (decision
+D30, "Changes in 0.7") and the documents in doc/ were updated and regenerated.
+Last, the agents were changed so that a candidate cohort comes back in the language of the
+message sent to the concierge (English in, English out; Russian in, Russian out) and its
+description has at least 100 words (summary plus elaboration).
+
+ACTIVITIES
+
+1. Candidate buttons: Accept, Reject, Delete (internal/web/web.go, templates/agents.html)
+   - The review list buttons are now Accept (action approve), Reject and Delete. Reject got
+     its own colour (btn warn); the status line of a decided candidate reads "Accepted".
+   - POST /agents/review accepts action=delete: web calls Backend.Delete(editor, "cohort",
+     id, true). This is the existing cohort.delete.v1 command (v0.5) with with_connections,
+     so no new store code was needed: the cohort row, its entity/location/decade/source links
+     (ON DELETE CASCADE) and its connections are removed in one transaction, and
+     cohort.published with change "deleted" is emitted. A notice tells the result. A bad id
+     gives 400, like approve and reject.
+   - The mock backend now also deletes agent candidates (it only looked at published cohorts).
+
+2. Dialog always on its last record (internal/web/static/style.css, templates/agents.html)
+   - The list is wrapped in a .chatscroll box with flex-direction: column-reverse, so the
+     scroll origin is at the bottom: the dialog opens at, and stays on, the newest line. CSS
+     only, no script (rule R1). The fragment #chat-end and the 4 s meta refresh are unchanged.
+   - Checked in headless Chrome: after eight messages the box ends on "Job #8 finished".
+
+3. Complete dialog (web, remote, mock, store, bus, migration)
+   - web: new button in the dialog header, POST /agents/complete. On success the cookie
+     chronomap_conversation gets a new uuid and the dialog starts again with the greeting and
+     a notice (query parameter dnotice, shown in the dialog panel). If the store refuses, the
+     old conversation stays and the notice gives the reason.
+   - Backend interface: CompleteDialog(conv, by) error. remote sends conversation.complete.v1
+     and drops the conversation's not yet stored messages; mock keeps the old dialog in memory
+     and starts again.
+   - bus: command conversation.complete.v1 {conversation_id, completed_by}, query kind dialogs,
+     DialogView.
+   - store: conversationComplete is an upsert (a message of the person may still be on its
+     way through Kafka, and HandleChat never clears the mark); completing twice changes
+     nothing; completed_by is required. Query dialogs lists the completed conversations that
+     have messages, newest completion first, with the message count and the start of the
+     first message.
+   - Database: migrations/0004_dialog_complete.sql adds conversation.completed_at and
+     completed_by and an index. No new table: the messages already are in
+     conversation_message. Idempotent. Wired into the compose init scripts
+     (13-dialog-complete.sql), the Kubernetes kustomization and both "make db-migrate"
+     targets. The grants need no change.
+
+4. Command Centre: Dialogs table on the Agents tab (internal/cc)
+   - backend.go: DialogRecord and DialogMessage; Backend.Dialogs() and Dialog(id). The remote
+     backend reads the dialogs and conversation queries (not cached, so a dialog completed a
+     moment ago is listed; an id that is not a completed dialog returns nothing). The mock
+     has one sample dialog.
+   - server.go, templates/agents.html, static/style.css: table of completed dialogs
+     (completed, started, by, messages, first message, id); /agents?sel=<id> opens the whole
+     dialog under the table (sender, recipient, kind, model, tokens, latency).
+
+5. Tests
+   - web: Accept/Reject/Delete buttons and delete removing the candidate; dialog box anchored
+     to its end and Complete dialog resetting the dialog; the completion sets a new
+     conversation cookie.
+   - remote: CompleteDialog sends the command and drops pending messages; a refused completion
+     is an error.
+   - cc: Dialogs table, a selected dialog and an unknown id.
+   - store (needs TEST_DB_URL): completed dialog listed with its messages, an open one not,
+     completing twice, an empty one not listed, a late message does not reopen it.
+   - Ran "go vet ./..." and "go test ./... -count=1": all packages pass. The store database
+     tests ran against a throwaway database made on the running Postgres container
+     (migrations 0001-0004 and the five connection categories), dropped afterwards. The live
+     database was not touched.
+
+6. Specifications and documents
+   - projects/src: new decision D30 (principles-goals), "Changes in 0.7" (specifications),
+     and updates to web-ui, apis, store, db (migration 0004), data-model, schema.sql include,
+     command-center and web. projects/build.py version 0.7 (draft), date 2026-12-27.
+     "python3 projects/build.py" regenerated projects/spec and projects/specifications.*;
+     links OK.
+   - doc: web.md, database.md, kafka-messages.md and deployment.md updated; doc/build.py
+     regenerated doc/html. Three pages that only changed through the Mermaid rendering
+     (architecture, data-classes, overview) were restored to the committed version.
+
+7. Rebuild, tag 0.7 and redeploy (Docker and Kubernetes)
+   - The images of our four containers are now tagged 0.7 (was 0.1): chronomap-web,
+     chronomap-store, chronomap-agents and chronomap-command-center, in
+     deployments/docker/docker-compose.yml, deployments/k8s/Makefile (WEB_IMAGE, STORE_IMAGE,
+     CC_IMAGE, AGENTS_IMAGE), the four k8s manifests (web, store, agents, command-center),
+     doc/deployment.md, doc/architecture.md and projects/src/building-blocks.md (specs
+     rebuilt). The kafka, kafka-companion and db-companion images are not ours and keep 0.1.
+     A new tag also ends the day-06 problem that a rebuilt image under the same tag was not
+     picked up.
+   - Migration 0004 applied first to both databases ("make db-migrate" in
+     deployments/docker and "make CONTEXT=kind-mk db-migrate" in deployments/k8s).
+   - Docker: "docker compose up -d --build --force-recreate --wait web store agents
+     command-center"; all four containers healthy and running chronomap-*:0.7.
+   - Kubernetes: "make CONTEXT=kind-mk image" (build and kind load of the 0.7 images), then
+     "make CONTEXT=kind-mk up" (applies the manifests with the new tag; the topics job ran
+     again, idempotent). web, store, agents and command-center run chronomap-*:0.7 at 1/1.
+   - Checked on both stacks: the Agents tab of web has Accept / Reject / Delete and Complete
+     dialog; a message to the agents got concierge, researcher and resolver replies; Complete
+     dialog returned 303 and started a new dialog (only the greeting); the Command Centre
+     Agents tab listed the completed dialog ("1 completed dialogs stored") and
+     /agents?sel=<id> showed its 7 messages.
+
+8. Command Centre Agents tab: agent indicators and three database tables (version stays 0.7)
+   - Removed the Stage 1 mock panel (Seeder, Discovery, Connection Builder, Kill Switch with
+     disabled buttons). In its place: one indicator box per agent of the roster (concierge,
+     researcher, resolver) with name, health (Online / Offline), time of the last heartbeat
+     and tokens consumed (all time, and today in brackets).
+   - Health: the remote backend listens to agent.heartbeat and keeps the last beat per
+     container instance in memory; an agent is Online when an instance that runs it beat in
+     the last 90 s (the agents beat every 30 s). After a restart of the Command Centre
+     the agents show Offline until their next beat.
+   - Tokens: the heartbeat carries one total for the whole container, so the tokens per agent
+     come from the store: query agent_usage sums prompt and completion tokens of the
+     llm_call rows of conversation_message per sender, all time and since 00:00 UTC.
+   - Below the Dialogs table, three tables with every column of their database table:
+     Conversations (conversation), Conversations messages (conversation_message) and
+     Agents Logs (agent_log). Each shows the newest 200 rows; long text is cut at 500
+     characters in the store and shown in full in the cell tooltip. Read-only; the Command
+     Centre still has no database access.
+   - bus: query kinds conversations, conversation_messages, agent_logs and agent_usage; row
+     types ConversationRow, MessageRow, AgentLogRow and AgentUsageRow. store: the four
+     queries in conversation.go (newest first, capped at 200 rows) and their dispatch in
+     query.go. cc: Backend.Agents(), Conversations(), Messages(), AgentLogs(); mock data for
+     all four; style.css got .status-badge.bad and .cell-text.
+   - Tests: the /agents test no longer expects the mock panel and checks the indicators and
+     that the three tables are below the Dialogs table; new internal/cc/backend_test.go for
+     the join of heartbeats and tokens (newest heartbeat wins, old beat is Offline, no beat
+     is Offline). "go vet ./..." and "go test ./..." pass. The four SQL statements were run
+     read-only against the live Docker database and returned real rows (concierge 8962 and
+     researcher 21061 tokens); the store database tests were not run (TEST_DB_URL not set).
+   - Docs: projects/src command-center, store and apis, doc/kafka-messages.md (the four new
+     query kinds); "python3 projects/build.py" regenerated the specs, links OK. The version
+     stays 0.7 as asked.
+   - Redeploy: store and command-center only. Docker: "docker compose up -d --build store
+     command-center", both healthy. Kubernetes: the Makefile default context "orbstack" does
+     not exist on this machine, so kind-mk was used; the two images were loaded with "kind
+     load docker-image" and "kubectl rollout restart" ran for deployment/store and
+     deployment/command-center, both rolled out at 1/1. Checked /agents on both stacks: the
+     three indicators and the three tables are served, the mock panel is gone.
+
+9. Candidates in the language of the person, descriptions of 100+ words (internal/agents)
+   - Language: the concierge hands the person's own message to the researcher in the job
+     (new field message of research_topic, at most 1000 characters). The researcher prompt
+     says: write title, summary and display_date in the language of that message; keep
+     entity_name and place_name in their common English name (the resolver matches them
+     against the English dictionary). Without a message the topic is used.
+   - Length: the researcher prompt asks for at least 120 words per summary (what happened,
+     then background, people and places, course of events, significance); the schema
+     description of summary says so too. cleanCandidates drops a proposal with fewer than
+     100 words (counted by whitespace, so Cyrillic counts the same). The output limit of the
+     research call went from 8192 to 16384 tokens: 20 long summaries in Russian do not fit
+     in 8192.
+   - A first version had the concierge name the language ("language": "Russian") in its JSON
+     answer. A test against the real model (12 calls with the same Russian message) showed
+     that the extra field made the concierge fail about half the time ("the answer was cut
+     off at the token limit": the model rambled in the topic field); with the old prompt
+     0 of 12 failed. The field and the prompt text were removed; passing the person's
+     message instead needs no change to the concierge answer. A 12-call run of the final
+     version was not repeated; the 10 end-to-end requests below (5 per stack) had no concierge
+     error.
+   - Tests: the researcher fixtures got realistic summaries (the old one-line ones are now
+     dropped by design); new tests for the 100-word limit (99 dropped, 100 kept, Cyrillic and
+     line breaks counted), for the person's message reaching the model and the topic
+     fallback, and for the job carrying the message. "go vet ./..." and "go test ./..."
+     pass.
+   - Real check on Docker and Kubernetes (Gemini): Russian "Ледовое побоище 1242 года" gave a
+     Russian cohort of 108 words (Docker) and 110 words (Kubernetes); English "Battle of
+     Agincourt" gave an English cohort of 194 words (Kubernetes); earlier on Docker, Battle of
+     Hastings 324 words (English) and Куликовская битва 160 words (Russian), Norman conquest
+     140 to 154 words. The only short summary seen was the Docker Agincourt cohort (20 words,
+     see the open points).
+   - Docs: projects/src agents, apis, specifications ("Changes in 0.7"), doc/kafka-messages.md
+     and doc/data-classes.md; specs rebuilt, links OK. Version stays 0.7.
+   - Redeploy: Docker "docker compose up -d --build --force-recreate --wait agents"; Kubernetes
+     "make CONTEXT=kind-mk image", then "kubectl rollout restart deployment/agents" (same tag
+     0.7 again, imagePullPolicy IfNotPresent, so the restart is by hand). Only agents
+     changed in code; the other containers keep the images from item 8.
+
+10. English candidates did not show up although the researcher answered
+   - Cause: the store matches a proposal against the cohorts already on the map (same title
+     ignoring case, start year within 1, not rejected) and merges it into that cohort. For
+     "war of roses" in English the four battles (St Albans, Towton, Tewkesbury, Bosworth)
+     existed as published cohorts of 21-27 words, so the four new proposals were folded into
+     them and nothing new appeared in the review list. The Russian titles differ, so those
+     became new candidates. The resolver ignored the store's "duplicate" answer and still
+     said "wait for your review".
+   - Change (internal/agents/resolver.go): the resolver reads the duplicate flag, does not
+     count such a proposal as waiting for review, and names it in the chat message:
+     "N are already on the map and were not proposed again (titles)", or, when all are
+     merged, "Nothing new to review for ...: N of M facts are already on the map (titles)".
+     The job is "done", not "failed", in that case. The existing cohorts are not changed
+     (the store still only raises confidence and adds links and sources).
+   - Tests: TestResolverDoesNotCountMergedDuplicatesAsAwaitingReview; go vet and go test pass.
+   - Live check on Docker, "now bring some facts about war of roses": the resolver answered
+     "Nothing new to review for "Wars of the Roses": 4 of 4 facts are already on the map
+     (First Battle of St Albans; Battle of Towton; Battle of Tewkesbury; Battle of Bosworth
+     Field)."
+   - Docs: projects/src/agents.md (resolver row). Agents rebuilt and restarted on Docker and
+     on kind-mk (same tag 0.7).
+   - Superseded by item 11: the store no longer merges such a proposal silently, so the
+     "already on the map" message above is gone.
+
+11. A candidate that repeats a cohort in the database: "already existed", Replace, Merge,
+    Reject, Delete (version stays 0.7)
+   - Request: when a candidate cohort already exists in the database, its options must be
+     Replace, Merge, Reject, Delete, and it must be marked "already existed" with a link to
+     the existing cohort's description.
+   - Database: migration 0005_duplicate_candidates.sql adds cohort.duplicate_of (FK to
+     cohort, ON DELETE SET NULL, partial index). Wired as 14-duplicate-candidates.sql in the
+     Compose init mounts and in the Kubernetes kustomization, and in both "make db-migrate"
+     targets; projects/src/include/schema.sql has the column. Applied by hand to the Docker
+     and the kind-mk databases (idempotent).
+   - Store (internal/store/commands_cohort.go, commands_duplicate.go, commands_connection.go,
+     query.go):
+       * cohort.upsert: a proposal that matches a published cohort (same title ignoring case,
+         start year within 1) no longer changes it. It becomes a new candidate with
+         duplicate_of set, status needs_review, never published. A second proposal of the
+         same fact joins that candidate. A match that is itself a candidate is still merged,
+         and a person's own create is still refused with conflict. The answer carries
+         duplicate_of.
+       * review.decide: new decisions "replace" and "merge" for target cohort. Replace copies
+         title, summary, category, dates, calendar, precision and display date from the
+         candidate and replaces entity, place and source links; merge keeps the text and dates
+         and adds the candidate's links and sources. Both keep the higher confidence, keep
+         the existing cohort's id, status and connections, rebuild its time buckets, remove
+         the candidate (with its own connections) and announce both changes.
+       * Accept is refused (conflict) for a candidate that repeats a cohort, and "Approve
+         all" skips it. Reject and Delete work as before.
+       * The candidates and cohort queries return duplicate_of.
+   - Resolver: the chat message says how many proposals "already exist in the database:
+     replace or merge them"; "N were already waiting for review" is for the second kind.
+   - Web (internal/web, internal/remote, internal/mock, internal/model): the candidate card
+     shows "already existed" with the link "view the existing cohort #N" (the card on the
+     Map tab), a brown dashed border, and the buttons Replace, Merge, Reject, Delete (no
+     Accept). New backend method ResolveDuplicate; the mock flags its new "Sputnik 1
+     launched" proposal (topic "space") as a repeat of cohort 54.
+   - Tests: agents (resolver, two tests), remote (candidate mapping, ResolveDuplicate), web
+     (marker, buttons, accept and batch refused, replace, merge, bad id), and four store
+     tests against a real database: repeat becomes a candidate, accept refused and batch
+     skips it, replace and merge settle it (links, buckets, connections, outbox), deleting
+     the cohort makes the candidate ordinary. The store tests ran in a scratch database
+     (chronomap_test, created and dropped in the Docker Postgres, run with the golang:1.24
+     image on the db network): the whole internal/store package passes, 0 failures.
+     go vet ./... and go test ./... pass.
+   - Live check on Docker, "now bring some facts about war of roses": 4 candidates (ids
+     100-103, 157-163 words) marked as repeats of cohorts 55-58; the page shows "already
+     existed", the links and Replace, Merge, Reject, Delete. Replace on 100: cohort 55 went
+     from 21 to 157 words, stayed published. Merge on 101: cohort 56 kept its 21 words and got
+     the new source. Accept on 102 was refused: it stayed needs_review.
+   - Docs: specifications (changes in 0.7), store, agents, apis, db (migration 0005), web,
+     web-ui; doc/kafka-messages.md, database.md, deployment.md, web.md, data-classes.md;
+     specs rebuilt, links OK.
+   - Rebuild: store, agents and web on Docker (compose up --build --force-recreate) and on
+     kind-mk (make CONTEXT=kind-mk image, rollout restart store, agents, web). Tag stays 0.7.
+   - Kubernetes check: the three images were built and loaded into the kind nodes, the three
+     deployments were restarted by hand and rolled out (pods restarted at 12:14:04Z, all
+     Running 1/1), the k8s database has the duplicate_of column. command-center was
+     re-imaged by "make image" (same tag) but not restarted: item 11 does not change it.
+     Live check on kind-mk through a port-forward: first a chat-only question ("tell me about
+     the battle of Agincourt") started no research, so nothing was tested; then "explore the
+     battle of Agincourt, bring facts about it": the first run made candidate 53 (title
+     "Battle of Agincourt", no "The"), an ordinary candidate because cohort 52 was still
+     unpublished and the titles differ. After cohort 52 was approved (published), the same
+     request made candidate 54 ("The Battle of Agincourt") with duplicate_of = 52, status
+     needs_review; the Agents tab showed "already existed" and the Replace and Merge
+     buttons. Replace and Merge were not clicked on Kubernetes (done on Docker).
+
+CURRENT STATE
+   - Docker (http://127.0.0.1:8086 web, http://127.0.0.1:8087 Command Centre) and Kubernetes
+     (kind-mk, namespace timeline) both run v0.7 (chronomap-*:0.7), all pods and containers
+     healthy.
+   - The check left test data in both databases: one completed dialog each (Docker "Roman
+     Empire", Kubernetes "Vikings") and a few pending candidates from those research
+     requests; delete them with the Delete button.
+   - The old chronomap-*:0.1 images are still in the local Docker image store (and on the kind
+     nodes); not removed.
+   - The Agents tab of the Command Centre shows the indicators and the three tables on both
+     stacks (store and command-center rebuilt as chronomap-*:0.7 again, same tag; the
+     containers were recreated and the kind nodes got the new images, pods restarted).
+   - The agents on both stacks run the language and 100-word change (item 9). The live checks
+     left pending candidates in both databases (Hastings, Куликовская битва, Norman conquest,
+     Ледовое побоище, Agincourt); delete them with the Delete button.
+   - Store, agents and web on both stacks run item 11 (duplicate candidates); both databases
+     have migration 0005. The live check on Docker left cohort 55 replaced (157 words), 56
+     merged, and candidates 102 and 103 (Tewkesbury, Bosworth) still waiting as "already
+     existed": use Replace, Merge, Reject or Delete on them.
+   - The Kubernetes check left cohort 52 (Agincourt) published, candidate 53 (needs_review)
+     and candidate 54 (already existed, repeats 52) in the kind-mk database: use Replace,
+     Merge, Reject or Delete on 54 and 53.
+   - The working tree holds the v0.7 changes, uncommitted, plus the new
+     migrations/0004_dialog_complete.sql and migrations/0005_duplicate_candidates.sql.
+
+OPEN POINTS
+   - Replace and Merge are not undoable: the candidate is removed and the old text of a
+     replaced cohort is gone. The batch (Approve all) never touches such candidates.
+   - A published cohort that a candidate repeats is matched only by title and year (same
+     title ignoring case, start year within 1). A translated title (Russian against English)
+     is a different title, so it stays an ordinary candidate beside the English cohort.
+   - The mock does not link a replaced cohort's connections or places the way the store
+     does; the store is the reference and is tested against a database.
+   - The 0.7 migration 0005 must be applied once to an existing database (make db-migrate);
+     done by hand on the Docker and kind-mk databases here.
+   - Delete asks for no confirmation: one click removes the candidate and its connections.
+   - A completed dialog cannot be reopened; the browser's old conversation id is gone from
+     the cookie, the dialog is only readable in the Command Centre.
+   - The Dialogs table is not paged or searched: it lists all completed dialogs (the query
+     limit is 5000).
+   - The older store database tests need a database without the mock cohorts
+     (31-mock-cohorts.sql) and with the connection categories; they fail on a database that
+     has the mock cohorts loaded, with or without this change.
+   - Same tag 0.7 was reused for the second rebuild of store and command-center; the kind
+     deployments use imagePullPolicy IfNotPresent, so they were restarted by hand. A new
+     tag would avoid that (the day-06 problem again).
+   - The Command Centre tables show only the newest 200 rows and are not paged or filtered.
+   - Agent health depends on the heartbeat held in memory: after a restart of the Command
+     Centre every agent is Offline for up to 30 s. An agent that never made a model call
+     shows 0 tokens (the resolver today).
+   - The Makefile default CONTEXT=orbstack does not exist on this machine; pass
+     CONTEXT=kind-mk.
+   - gofmt was run on internal/cc/backend.go and internal/bus/topics.go, so they are
+     clean now.
+   - The Docker database holds older short cohorts (Agincourt 20 words; the four Wars of the
+     Roses battles, now partly replaced during the live check). A new proposal for the same
+     title and year no longer disappears: it shows up as "already existed" with Replace and
+     Merge (item 11).
+   - The model sometimes answers with the concierge JSON cut off at the token limit (also
+     before this change, when the topic field ran on); the person then sees "the language
+     model did not answer" and asks again. With the final version 5 Russian/English
+     requests per stack (10 in all) gave no concierge error; the errors in the databases
+     come from the first version with the language field. One 429 RESOURCE_EXHAUSTED
+     (Gemini quota) stopped a research job on Docker.
+   - The language is whatever the model recognises in the person's message; a message that
+     mixes languages gets one of them. Names of dictionary rows (entities, places) stay
+     English by design.
+   - Stage 2 items of day 06 stand: agent controls (agent.control), setting.set, DLQ
+     inspection and replay.

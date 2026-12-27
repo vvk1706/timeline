@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - APIS
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 Every interface of the system on one page: the bus API (topics and payloads),
@@ -176,11 +176,24 @@ used. Pages send Cache-Control: no-store.
   |                       |                         | missing or malformed    |
   |                       |                         | cookie gets a new id.   |
   +-----------------------+-------------------------+-------------------------+
-  | POST /agents/review   | Approve or reject. 303  | form: action = approve, |
-  |                       | to /agents#review.      | reject or approve_all;  |
-  |                       |                         | id for the first two;   |
-  |                       |                         | min (0.5 to 0.9) for    |
+  | POST /agents/review   | Accept, reject or       | form: action = approve  |
+  |                       | delete a candidate, or  | (button Accept),        |
+  |                       | accept in bulk. 303 to  | reject, delete (0.7:    |
+  |                       | /agents#review.         | removes the cohort and  |
+  |                       |                         | its connections, D30)   |
+  |                       |                         | or approve_all; id for  |
+  |                       |                         | the first three; min    |
+  |                       |                         | (0.5 to 0.9) for        |
   |                       |                         | approve_all.            |
+  +-----------------------+-------------------------+-------------------------+
+  | POST /agents/complete | Complete the dialog     | no fields.              |
+  |                       | (0.7, D30): the store   |                         |
+  |                       | marks the conversation  |                         |
+  |                       | completed and the       |                         |
+  |                       | browser gets a new      |                         |
+  |                       | conversation id. 303 to |                         |
+  |                       | /agents#chat-end with a |                         |
+  |                       | notice.                 |                         |
   +-----------------------+-------------------------+-------------------------+
   | GET /edit             | Edit tab: the Map       | The query string        |
   |                       | layout (map, query      | [section 3], sel        |
@@ -428,10 +441,16 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | concierge publishes it,  |
   |                         |                      | not web; the params of   |
   |                         |                      | research_topic are       |
-  |                         |                      | {topic, conversation_id, |
+  |                         |                      | {topic, message,         |
+  |                         |                      | conversation_id,         |
   |                         |                      | requested_by, max_items} |
-  |                         |                      | and the job id is the    |
-  |                         |                      | message id. The          |
+  |                         |                      | (message is the person's |
+  |                         |                      | own message, at most     |
+  |                         |                      | 1000 characters; the     |
+  |                         |                      | researcher writes its    |
+  |                         |                      | proposals in its         |
+  |                         |                      | language) and the job id |
+  |                         |                      | is the message id. The   |
   |                         |                      | researcher consumes it.  |
   +-------------------------+----------------------+--------------------------+
   | job.control.v1          | job.control          | action = pause, resume,  |
@@ -522,7 +541,14 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | targets cohort,          |
   |                         |                      | connection or            |
   |                         |                      | cohorts_above with       |
-  |                         |                      | approve or reject;       |
+  |                         |                      | approve or reject (and,  |
+  |                         |                      | since 0.7, replace or    |
+  |                         |                      | merge for a candidate    |
+  |                         |                      | that repeats a published |
+  |                         |                      | cohort, whose            |
+  |                         |                      | duplicate_of the         |
+  |                         |                      | candidates query         |
+  |                         |                      | returns);                |
   |                         |                      | raw_document.save checks |
   |                         |                      | that the id is the       |
   |                         |                      | sha256 of the body.      |
@@ -579,15 +605,50 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | last limit messages of   |
   |                         |                      | one conversation, oldest |
   |                         |                      | first; default 200, at   |
-  |                         |                      | most 1000). cohort (one  |
-  |                         |                      | id) also returns every   |
-  |                         |                      | entity and location link |
-  |                         |                      | with its role;           |
-  |                         |                      | connections includes     |
-  |                         |                      | both titles and every    |
-  |                         |                      | status unless            |
+  |                         |                      | most 1000). Added in     |
+  |                         |                      | 0.7: dialogs (no params: |
+  |                         |                      | the completed            |
+  |                         |                      | conversations that have  |
+  |                         |                      | messages, newest         |
+  |                         |                      | completion first, with   |
+  |                         |                      | id, who started and      |
+  |                         |                      | completed it, times,     |
+  |                         |                      | message count and the    |
+  |                         |                      | start of the first       |
+  |                         |                      | message), and for the    |
+  |                         |                      | Agents tab of the        |
+  |                         |                      | Command Centre           |
+  |                         |                      | conversations,           |
+  |                         |                      | conversation_messages,   |
+  |                         |                      | agent_logs (no params:   |
+  |                         |                      | the newest 200 rows of   |
+  |                         |                      | the table of that name,  |
+  |                         |                      | newest first) and        |
+  |                         |                      | agent_usage (no params:  |
+  |                         |                      | tokens per agent).       |
+  |                         |                      | cohort (one id) also     |
+  |                         |                      | returns every entity and |
+  |                         |                      | location link with its   |
+  |                         |                      | role; connections        |
+  |                         |                      | includes both titles and |
+  |                         |                      | every status unless      |
   |                         |                      | published_only. The AST  |
   |                         |                      | form is planned.         |
+  +-------------------------+----------------------+--------------------------+
+  | conversation.complete.v | store.commands       | {conversation_id,        |
+  | 1 (built, 0.7)          |                      | completed_by}: the       |
+  |                         |                      | person completes a       |
+  |                         |                      | dialog. The store marks  |
+  |                         |                      | the conversation (it     |
+  |                         |                      | creates the row when no  |
+  |                         |                      | message has arrived yet, |
+  |                         |                      | so a message still in    |
+  |                         |                      | flight is not lost) and  |
+  |                         |                      | keeps the first          |
+  |                         |                      | completion; completing   |
+  |                         |                      | twice changes nothing.   |
+  |                         |                      | completed_by is          |
+  |                         |                      | required.                |
   +-------------------------+----------------------+--------------------------+
   | query.reply.v1 (built)  | query.replies        | kind, ok, offset, next   |
   |                         |                      | (0 on the last page),    |

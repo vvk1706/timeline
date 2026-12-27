@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: AGENTS-COMPANION
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The operator's read-only view of the agents, the counterpart of the Kafka

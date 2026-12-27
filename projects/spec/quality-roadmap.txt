@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - QUALITY, ROADMAP AND RISKS
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 Non-functional requirements, the test strategy with what exists today, the
@@ -483,7 +483,7 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   | with access to the page can use, | any non-local use add authentication   |
   | and anyone who can open the page | and take the id from it (Q25, Q14).    |
   | can delete data (the checks      | Backup of the database is still        |
-  | protect links, not intent).      | missing (db [db.txt, section 7]); a    |
+  | protect links, not intent).      | missing (db [db.txt, section 9]); a    |
   |                                  | delete cannot be undone.               |
   +----------------------------------+----------------------------------------+
   | New in 0.5. Only the last manual | One user by design (D11). The events   |

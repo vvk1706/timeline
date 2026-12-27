@@ -34,7 +34,14 @@ type Backend interface {
 	// message by into it. A conversation belongs to one browser (cookie).
 	Chat(conv string) []model.ChatMsg
 	Say(conv, by, text string)
+	// CompleteDialog ends conversation conv as the person by: the store keeps the
+	// whole dialog for review (Command Centre) and the next Chat starts empty
+	// under a new conversation id. A refused or failed completion returns the reason.
+	CompleteDialog(conv, by string) error
 	Review(id int, approve bool)
+	// ResolveDuplicate settles a candidate that repeats an existing cohort (v0.7):
+	// replace overwrites the cohort with the candidate, otherwise they are merged.
+	ResolveDuplicate(id int, replace bool) error
 	ApproveAbove(min float64) int
 
 	// Edit tab (v0.5). Every write carries the id of the person (by); the store
@@ -97,6 +104,7 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	s.mux.HandleFunc("GET /agents", s.agentsPage)
 	s.mux.HandleFunc("POST /agents/chat", s.chat)
 	s.mux.HandleFunc("POST /agents/review", s.review)
+	s.mux.HandleFunc("POST /agents/complete", s.completeDialog)
 	s.mux.HandleFunc("GET /edit", s.editPage)
 	s.mux.HandleFunc("POST /edit/{kind}/save", s.editSave)
 	s.mux.HandleFunc("POST /edit/{kind}/delete", s.editDelete)
@@ -171,10 +179,11 @@ type cohortRow struct {
 
 type candRow struct {
 	model.Candidate
-	CatName string
-	Swatch  template.HTML
-	Href    string
-	Sel     bool
+	CatName  string
+	Swatch   template.HTML
+	Href     string
+	Sel      bool
+	Existing string // link to the cohort in the database that this candidate repeats ("" if none)
 }
 
 type pageData struct {
@@ -203,6 +212,7 @@ type pageData struct {
 	Cands      []candRow
 	Pending    int
 	Notice     string
+	DialogNote string // result of Complete dialog, shown in the dialog panel
 	QueryRaw   string
 	// shared by the Map and Edit tabs
 	Base string // path of the page; the query form and its links use it
@@ -446,7 +456,7 @@ func (s *Server) chips(base string, v url.Values, q model.Query) []chip {
 					skip = true
 				}
 			}
-			if !skip && k != "sel" && k != "do" && k != "id" && k != "notice" {
+			if !skip && k != "sel" && k != "do" && k != "id" && k != "notice" && k != "dnotice" {
 				n[k] = vals
 			}
 		}
@@ -553,11 +563,16 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		if c.Status != "pending" {
 			continue // approved and rejected candidates are decided: they leave the review list
 		}
-		d.Cands = append(d.Cands, candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
-			Href: candHref(c.ID), Sel: c.ID == sel})
+		row := candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
+			Href: candHref(c.ID), Sel: c.ID == sel}
+		if c.DuplicateOf != 0 {
+			row.Existing = "/map?sel=" + strconv.Itoa(c.DuplicateOf)
+		}
+		d.Cands = append(d.Cands, row)
 	}
 	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with published cohorts and %d pending candidates", d.Pending)))
 	d.Notice = r.URL.Query().Get("notice")
+	d.DialogNote = r.URL.Query().Get("dnotice")
 	s.render(w, "agents", d)
 }
 
@@ -586,10 +601,33 @@ func (s *Server) conversation(w http.ResponseWriter, r *http.Request) string {
 	if c, err := r.Cookie(convCookie); err == nil && validConv(c.Value) {
 		return c.Value
 	}
-	id := newConvID()
+	return setConversation(w, newConvID())
+}
+
+// setConversation makes id the conversation of the browser.
+func setConversation(w http.ResponseWriter, id string) string {
 	http.SetCookie(w, &http.Cookie{Name: convCookie, Value: id, Path: "/", MaxAge: 30 * 24 * 3600,
 		HttpOnly: true, SameSite: http.SameSiteLaxMode})
 	return id
+}
+
+// completeDialog is the Complete dialog button: the store keeps the dialog, and
+// the browser gets a new, empty conversation. When the store refuses, the old
+// conversation stays and the person is told why.
+func (s *Server) completeDialog(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	target := "/agents"
+	if err := s.be.CompleteDialog(s.conversation(w, r), s.editor); err != nil {
+		target += "?dnotice=" + url.QueryEscape("The dialog could not be completed: "+err.Error())
+	} else {
+		setConversation(w, newConvID())
+		target += "?dnotice=" + url.QueryEscape("Dialog completed and stored. A new dialog has started.")
+	}
+	http.Redirect(w, r, target+"#chat-end", http.StatusSeeOther)
 }
 
 // validConv reports whether v looks like a conversation id (a uuid); anything else
@@ -642,6 +680,19 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 	}
 	notice := ""
 	switch r.PostFormValue("action") {
+	case "replace", "merge":
+		id, err := strconv.Atoi(r.PostFormValue("id"))
+		if err != nil {
+			http.Error(w, "bad id", http.StatusBadRequest)
+			return
+		}
+		if err := s.be.ResolveDuplicate(id, r.PostFormValue("action") == "replace"); err != nil {
+			notice = "Could not " + r.PostFormValue("action") + " the candidate: " + err.Error()
+		} else if r.PostFormValue("action") == "replace" {
+			notice = "The existing cohort was replaced by the candidate."
+		} else {
+			notice = "The candidate was merged into the existing cohort."
+		}
 	case "approve", "reject":
 		id, err := strconv.Atoi(r.PostFormValue("id"))
 		if err != nil {
@@ -649,6 +700,18 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.be.Review(id, r.PostFormValue("action") == "approve")
+	case "delete":
+		// the candidate is removed from the database with its links and connections
+		id, err := strconv.Atoi(r.PostFormValue("id"))
+		if err != nil {
+			http.Error(w, "bad id", http.StatusBadRequest)
+			return
+		}
+		if err := s.be.Delete(s.editor, "cohort", id, true); err != nil {
+			notice = "Could not delete the candidate: " + err.Error()
+		} else {
+			notice = "Candidate deleted."
+		}
 	case "approve_all":
 		min, err := strconv.ParseFloat(r.PostFormValue("min"), 64)
 		if err != nil || min < 0 || min > 1 {

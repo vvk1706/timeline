@@ -123,6 +123,7 @@ var topics = []topic{
 		p("Yuri Gagarin orbits the Earth", "Yuri Gagarin", "Baikonur", "First human in space.", "exploration", 63.31, 45.92, 1961, 90, "Wikipedia", 0.97),
 		p("Apollo 13 emergency", "NASA", "Cape Canaveral", "Crew returns after an oxygen tank failure.", "exploration", -80.6, 28.57, 1970, 65, "Wikipedia", 0.91),
 		p("Hubble Space Telescope launched", "NASA", "Cape Canaveral", "Orbital observatory.", "science", -80.6, 28.57, 1990, 70, "Wikipedia", 0.84),
+		p("Sputnik 1 launched", "Soviet Union", "Baikonur", "The Soviet Union puts the first artificial satellite into orbit; it repeats a cohort already on the map.", "technology", 63.31, 45.92, 1957, 85, "Wikipedia", 0.95),
 	}},
 }
 

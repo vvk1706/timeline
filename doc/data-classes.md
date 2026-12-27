@@ -35,7 +35,7 @@ flowchart LR
 | Type | File | Fields |
 |---|---|---|
 | `Envelope` | `envelope.go` | `MessageID`, `CorrelationID`, `CausationID`, `Type`, `SchemaVersion`, `CreatedAt`, `Producer`, `JobID`, `ReplyTo`, `Payload` (`json.RawMessage`). Full table in [Kafka messages](kafka-messages.md#envelope) |
-| `CommandResult` | `messages.go` | `OK`, `Code`, `Error`, `Duplicate`, `ID`, `IDs`, `Count`, `Created` |
+| `CommandResult` | `messages.go` | `OK`, `Code`, `Error`, `Duplicate`, `ID`, `IDs`, `Count`, `Created`, `DuplicateOf` |
 | `Producer` | `kafka.go` | Wraps a franz-go client; `Publish` blocks until acknowledged |
 | `Consumer`, `ConsumerConfig` | `kafka.go` | Group consumer with retry/DLQ moves; config has `Brokers`, `Group`, `Topics`, `Retry`, `Handler`, `Mover`, `Logger` |
 | `Listener` | `kafka.go` | Group-less reader that starts at the end of a topic |
@@ -229,7 +229,7 @@ Added in v0.5 for the Edit tab:
 | `ChatMessage` | `ConversationID`, `SenderKind`, `Sender`, `Recipient`, `Kind`, `Content`, `JobID`, `Model`, `PromptTokens`, `CompletionTokens`, `LatencyMS`, `Data` | `chat.message.v1` | `chat.messages` |
 | `AgentLog` | `Level`, `Agent`, `Instance`, `Event`, `Message`, `ConversationID`, `JobID`, `Data` | `agent.log.v1` | `agent.log` |
 | `AgentHeartbeat` | `AgentID`, `Types`, `StartedAt`, `Model`, `TokensToday` | `agent.heartbeat.v1` | `agent.heartbeat` |
-| `ResearchParams` | `Topic`, `ConversationID`, `RequestedBy`, `MaxItems` | in `JobRequested.Params` | `jobs.manual` |
+| `ResearchParams` | `Topic`, `Message`, `ConversationID`, `RequestedBy`, `MaxItems` | in `JobRequested.Params` | `jobs.manual` |
 | `JobEvent` | `Level`, `Step`, `Message`, `Status`, `Data` | `job.progress/warning/finished.v1` | `job.events` |
 | `CohortCandidates` | `JobID`, `ConversationID`, `Topic`, `Model`, `RequestedBy`, `Candidates[]` | `cohort.candidates.v1` | `cohort.candidates` |
 | `CandidateCohort` | `Title`, `Summary`, `Category`, `Entity`, `Place`, years, optional month/day, `Calendar`, `Precision`, `DisplayDate`, `Confidence`, `SourceTitle` | element of `Candidates` | |

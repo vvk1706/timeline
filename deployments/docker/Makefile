@@ -51,9 +51,11 @@ db: secrets    ## start the database and the pgAdmin companion (http://127.0.0.1
 db-psql:       ## psql as the owner inside the db container
 	$(COMPOSE) exec db psql -U chronomap chronomap
 
-db-migrate:    ## apply migrations 0002 (v0.5) and 0003 (v0.6 conversations) to an EXISTING database (idempotent)
+db-migrate:    ## apply migrations 0002 (v0.5), 0003 (v0.6 conversations), 0004 (v0.7 complete dialog) and 0005 (v0.7 duplicate candidates) to an EXISTING database (idempotent)
 	$(COMPOSE) exec -T db psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0002_manual_edit.sql
 	$(COMPOSE) exec -T db psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0003_conversations.sql
+	$(COMPOSE) exec -T db psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0004_dialog_complete.sql
+	$(COMPOSE) exec -T db psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0005_duplicate_candidates.sql
 
 db-reset:      ## stop db + companion and DELETE pgdata/pgadmindata (schema and mock data are re-applied on next `make db`)
 	$(COMPOSE) rm -sf db-companion db

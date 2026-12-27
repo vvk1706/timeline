@@ -54,7 +54,7 @@ services:
 
   web:                                     # presentation layer, http://127.0.0.1:8086 (spec 14)
     build: { context: ../.., dockerfile: cmd/web/Dockerfile }
-    image: chronomap-web:0.1
+    image: chronomap-web:0.7
     container_name: timeline-web
     environment:
       HTTP_ADDR: ":8080"
@@ -79,7 +79,7 @@ services:
 
   command-center:                          # control plane, http://127.0.0.1:8087 (spec command-center)
     build: { context: ../.., dockerfile: cmd/command-center/Dockerfile }
-    image: chronomap-command-center:0.1
+    image: chronomap-command-center:0.7
     container_name: timeline-command-center
     environment:
       HTTP_ADDR: ":8080"
@@ -103,7 +103,7 @@ services:
 
   store:                                   # the ONLY container with a database connection (spec store)
     build: { context: ../.., dockerfile: cmd/store/Dockerfile }
-    image: chronomap-store:0.1
+    image: chronomap-store:0.7
     container_name: timeline-store
     environment:
       KAFKA_BROKERS: kafka:9092
@@ -131,7 +131,7 @@ services:
 
   agents:                                  # the agents (concierge, researcher, resolver); the ONLY container with internet and the LLM key (spec agents)
     build: { context: ../.., dockerfile: cmd/agents/Dockerfile }
-    image: chronomap-agents:0.1
+    image: chronomap-agents:0.7
     container_name: timeline-agents
     environment:
       KAFKA_BROKERS: kafka:9092
@@ -173,6 +173,8 @@ services:
       - ../../migrations/0001_init.sql:/docker-entrypoint-initdb.d/10-schema.sql:ro
       - ../../migrations/0002_manual_edit.sql:/docker-entrypoint-initdb.d/11-manual-edit.sql:ro
       - ../../migrations/0003_conversations.sql:/docker-entrypoint-initdb.d/12-conversations.sql:ro
+      - ../../migrations/0004_dialog_complete.sql:/docker-entrypoint-initdb.d/13-dialog-complete.sql:ro
+      - ../../migrations/0005_duplicate_candidates.sql:/docker-entrypoint-initdb.d/14-duplicate-candidates.sql:ro
       - ./db/20-grants.sql:/docker-entrypoint-initdb.d/20-grants.sql:ro
       - ./db/30-mock-data.sql:/docker-entrypoint-initdb.d/30-mock-data.sql:ro
       - ./db/31-mock-cohorts.sql:/docker-entrypoint-initdb.d/31-mock-cohorts.sql:ro

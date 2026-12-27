@@ -36,10 +36,11 @@ const (
 	TypeConnectionUpsert = "connection.upsert.v1"
 	TypeReviewDecide     = "review.decide.v1"
 	TypeRawDocumentSave  = "raw_document.save.v1"
-	TypeEntityDelete     = "entity.delete.v1"     // v0.5, manual
-	TypeLocationDelete   = "location.delete.v1"   // v0.5, manual
-	TypeCohortDelete     = "cohort.delete.v1"     // v0.5, manual
-	TypeConnectionDelete = "connection.delete.v1" // v0.5, manual
+	TypeEntityDelete     = "entity.delete.v1"         // v0.5, manual
+	TypeLocationDelete   = "location.delete.v1"       // v0.5, manual
+	TypeCohortDelete     = "cohort.delete.v1"         // v0.5, manual
+	TypeConnectionDelete = "connection.delete.v1"     // v0.5, manual
+	TypeConversationDone = "conversation.complete.v1" // v0.7: a person completes the dialog; web starts a new one
 
 	// query.requests / query.replies
 	TypeQueryRun      = "query.run.v1"
@@ -68,16 +69,21 @@ const (
 
 // Query kinds of query.run.v1.
 const (
-	KindPing         = "ping"
-	KindCategories   = "categories"
-	KindCohorts      = "cohorts"    // published cohorts with a place, for the map
-	KindCandidates   = "candidates" // cohorts waiting for review, and the decided ones
-	KindCohort       = "cohort"     // one cohort of any status
-	KindConnections  = "connections"
-	KindCohortsAll   = "cohorts_all"           // v0.5: cohorts of every status, with or without a place
-	KindEntities     = "entities"              // v0.5: dictionary rows for the Edit tab
-	KindLocations    = "locations"             // v0.5
-	KindConnCats     = "connection_categories" // v0.5
-	KindUsage        = "usage"                 // v0.5: what still points at a row
-	KindConversation = "conversation"          // v0.6: the messages of one conversation
+	KindPing          = "ping"
+	KindCategories    = "categories"
+	KindCohorts       = "cohorts"    // published cohorts with a place, for the map
+	KindCandidates    = "candidates" // cohorts waiting for review, and the decided ones
+	KindCohort        = "cohort"     // one cohort of any status
+	KindConnections   = "connections"
+	KindCohortsAll    = "cohorts_all"           // v0.5: cohorts of every status, with or without a place
+	KindEntities      = "entities"              // v0.5: dictionary rows for the Edit tab
+	KindLocations     = "locations"             // v0.5
+	KindConnCats      = "connection_categories" // v0.5
+	KindUsage         = "usage"                 // v0.5: what still points at a row
+	KindConversation  = "conversation"          // v0.6: the messages of one conversation
+	KindDialogs       = "dialogs"               // v0.7: every stored conversation, newest first (Command Centre)
+	KindConversations = "conversations"         // v0.7: the conversation table, newest activity first (Command Centre)
+	KindMessages      = "conversation_messages" // v0.7: the conversation_message table, newest first (Command Centre)
+	KindAgentLogs     = "agent_logs"            // v0.7: the agent_log table, newest first (Command Centre)
+	KindAgentUsage    = "agent_usage"           // v0.7: tokens consumed per agent (Command Centre)
 )

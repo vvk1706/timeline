@@ -148,3 +148,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .status-badge.ok { background: #e6f4ea; color: #137333; }
 .status-badge.warn { background: #fef7e0; color: #b06000; }
 .status-badge.info { background: #e8f0fe; color: #1a73e8; }
+.status-badge.bad { background: #fdecea; color: #a93226; }
+.cc-table td.cell-text { max-width: 420px; }
+
+.dialog { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 420px; overflow-y: auto; }
+.dmsg { display: flex; flex-direction: column; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 6px 10px; white-space: pre-wrap; }
+.dmsg.user { background: #e4eefb; border-color: #c4d9f3; }
+.dmsg.error { background: #fdecea; border-color: #f0b8b2; }
+.muted { color: var(--muted); }

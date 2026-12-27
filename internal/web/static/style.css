@@ -133,6 +133,8 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .btn.primary:hover { background: #2f6fb8; }
 .btn.ok { border-color: var(--ok); color: var(--ok); }
 .btn.ok:hover { background: var(--ok); color: #fff; }
+.btn.warn { border-color: #b06000; color: #b06000; }
+.btn.warn:hover { background: #b06000; color: #fff; }
 .btn.bad { border-color: var(--bad); color: var(--bad); }
 .btn.bad:hover { background: var(--bad); color: #fff; }
 .btn.link { border: none; background: none; color: var(--accent); padding: 0; }
@@ -163,7 +165,10 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .chatbox, .review { display: flex; flex-direction: column; min-height: 0; padding: 12px 14px; }
 .chatbox { flex: 1 1 45%; border-bottom: 1px solid var(--border); }
 .review { flex: 1 1 55%; }
-.chat { list-style: none; margin: 0 0 8px; padding: 0; flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+/* column-reverse puts the scroll origin at the bottom: the dialog opens on, and stays
+   at, its last record without any script. The single child keeps the message order. */
+.chatscroll { flex: 1; min-height: 0; margin-bottom: 8px; overflow-y: auto; display: flex; flex-direction: column-reverse; }
+.chat { list-style: none; margin: 0; padding: 0; flex: none; display: flex; flex-direction: column; gap: 8px; }
 .msg { max-width: 92%; padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border); background: #fff; }
 .msg p { margin: 2px 0 0; }
 .msg.user { align-self: flex-end; background: #e4eefb; border-color: #c4d9f3; }
@@ -182,6 +187,8 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .cand.approved { border-left: 4px solid var(--ok); }
 .cand.rejected { border-left: 4px solid var(--bad); opacity: .65; }
 .cand.pending { border-left: 4px dashed var(--muted); }
+.cand.repeat { border-left-color: #b06000; }
+.existed { color: #b06000; font-size: 13px; }
 .ctitle { display: flex; justify-content: space-between; gap: 8px; font-weight: 600; }
 .conf { color: var(--muted); font-variant-numeric: tabular-nums; }
 .inline { display: flex; gap: 6px; align-items: center; margin-top: 6px; }
@@ -196,7 +203,7 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
   .side { border-left: none; border-top: 1px solid var(--border); }
   .side.agents { overflow: visible; }
   .list { max-height: 50vh; }
-  .chat { max-height: 320px; }
+  .chatscroll { max-height: 320px; }
   .cands { max-height: 480px; }
 }
 

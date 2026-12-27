@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"chronomap/internal/bus"
 	"chronomap/internal/model"
 )
 
@@ -164,8 +165,29 @@ func (s *Server) eventsPage(w http.ResponseWriter, r *http.Request) {
 	s.render(w, "layout.html", d)
 }
 
+type agentsPageData struct {
+	Tab           string
+	Agents        []AgentStatus
+	Dialogs       []DialogRecord
+	SelDialogID   string
+	SelDialog     *DialogRecord
+	Messages      []DialogMessage
+	Conversations []bus.ConversationRow
+	ChatMessages  []bus.MessageRow
+	AgentLogs     []bus.AgentLogRow
+}
+
 func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "layout.html", map[string]any{"Tab": "agents"})
+	d := agentsPageData{Tab: "agents", Agents: s.be.Agents(), Dialogs: s.be.Dialogs(), SelDialogID: r.URL.Query().Get("sel"),
+		Conversations: s.be.Conversations(), ChatMessages: s.be.Messages(), AgentLogs: s.be.AgentLogs()}
+	for i := range d.Dialogs {
+		if d.Dialogs[i].ID == d.SelDialogID {
+			d.SelDialog = &d.Dialogs[i]
+			d.Messages = s.be.Dialog(d.SelDialogID)
+			break
+		}
+	}
+	s.render(w, "layout.html", d)
 }
 
 func (s *Server) controlsPage(w http.ResponseWriter, r *http.Request) {

@@ -9,10 +9,10 @@ KUBECTL = kubectl --context $(CONTEXT)
 RENDER  = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone .
 # kind cluster name = context name without the "kind-" prefix (kind-mk -> mk)
 KIND_CLUSTER ?= $(patsubst kind-%,%,$(CONTEXT))
-WEB_IMAGE    ?= chronomap-web:0.1
-STORE_IMAGE  ?= chronomap-store:0.1
-CC_IMAGE     ?= chronomap-command-center:0.1
-AGENTS_IMAGE ?= chronomap-agents:0.1
+WEB_IMAGE    ?= chronomap-web:0.7
+STORE_IMAGE  ?= chronomap-store:0.7
+CC_IMAGE     ?= chronomap-command-center:0.7
+AGENTS_IMAGE ?= chronomap-agents:0.7
 DB_IMAGE     ?= timeline-db-companion:0.1
 DB_RENDER    = $(KUBECTL) kustomize --load-restrictor LoadRestrictionsNone db
 
@@ -97,9 +97,11 @@ db: db-secrets ## start the database and pgAdmin (run "make db-image" first); ht
 	$(KUBECTL) -n $(NS) rollout status statefulset/db --timeout=300s
 	$(KUBECTL) -n $(NS) rollout status deployment/db-companion --timeout=300s
 
-db-migrate:    ## apply migrations 0002 and 0003 (conversations) to an EXISTING database (idempotent)
+db-migrate:    ## apply migrations 0002, 0003 (conversations), 0004 (complete dialog) and 0005 (duplicate candidates) to an EXISTING database (idempotent)
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0002_manual_edit.sql
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0003_conversations.sql
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0004_dialog_complete.sql
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0005_duplicate_candidates.sql
 
 db-ui:         ## forward pgAdmin to http://127.0.0.1:8082 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/db-companion 8082:8080

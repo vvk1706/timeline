@@ -1,7 +1,7 @@
 title: Chronomap specification (hub)
 group: hub
 order: 0
-status: partial Version 0.6 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.
+status: partial Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.
 summary: Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.
 ---
 ## How to read this set {#how-to-read}
@@ -44,6 +44,18 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | [db-companion](db-companion) | Read-only view of the database. | **built** (pgAdmin 4) |
 | [topics](topics) | One-shot job that creates the topics. | **built** |
 | [migrate](migrate) | One-shot job that creates the schema. | planned (init scripts do it today) |
+
+## Changes in 0.7 {#changes-07}
+
+Version 0.7 refines the Agents tab and adds a review of stored dialogs to the Command Centre. Built and tested.
+
+- **Candidate buttons.** Each candidate has **Accept**, **Reject** and **Delete**. Delete removes the cohort, its links and its connections from the database for good (the existing `cohort.delete` command); Reject still keeps the row ([web UI](web-ui#agent-console)).
+- **The dialog always shows its last record**, without a script (CSS only).
+- **Complete dialog.** A button that completes the conversation and starts a new one. The messages were already stored, so the only new data is two columns on `conversation` (migration `0004_dialog_complete.sql`, [db](db#migration-0004)); new command `conversation.complete.v1` and query kind `dialogs` ([APIs](apis#bus-api)).
+- **Command Centre, Agents tab:** a Dialogs table with every completed dialog and its full text ([command-center](command-center#routes)).
+- **Agents answer in the language of the person, with full descriptions.** The concierge passes the person's own message on in the `research_topic` job (`message`); the researcher writes title, summary and display date in its language. Every summary has at least 120 words (what happened, then background, course of events, significance); a proposal with fewer than 100 words is dropped ([agents](agents#roster)).
+- **A proposal that repeats a cohort already in the database is a candidate of its own, marked "already existed".** Until now the store merged it silently into the existing cohort, so the person saw no new candidate. Now the existing cohort is left alone and the candidate carries a link to it (`duplicate_of`, migration `0005_duplicate_candidates.sql`, [db](db#migration-0005)). Its choices are **Replace** (the cohort gets the candidate's text, dates and links), **Merge** (the cohort keeps its text and gets the candidate's links and sources), **Reject** and **Delete**; **Accept** and "Approve all" skip it. Command `review.decide` gained the decisions `replace` and `merge`, `cohort.upsert` answers `duplicate_of` ([store](store#commands), [web UI](web-ui#agent-console)).
+- **Decision D30** ([principles](principles-goals#decisions)).
 
 ## Changes in 0.6 {#changes-06}
 

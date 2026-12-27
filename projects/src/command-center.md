@@ -19,7 +19,7 @@ It is a **control plane**. It holds no data of its own, reads and writes only th
 > **Implementation status.** Stage 1 implemented with four tabs:
 > - **Data tab**: Presents all data from the database (entities dictionary, locations dictionary, cohorts, connections) in scrollable tables (7 lines tall), with full record cards on click.
 > - **Events tab**: Streams and lists all events in Kafka with timestamps, producer, topic, and message types, with full payload event cards on click.
-> - **Agents tab**: Mocks for agent instance status, coordination, and global kill switch.
+> - **Agents tab**: (0.7, built) from top to bottom: one **indicator per agent** (concierge, researcher, resolver) with its name, its health and the tokens it consumed; the **Dialogs** table: every dialog that a person completed on the Agents tab of web, newest first (completed, started, by, messages, first message, id), where a click on a row opens the whole dialog under the table, message by message with sender, kind, model and tokens; and three tables that show the database tables as they are: **Conversations** (`conversation`), **Conversations messages** (`conversation_message`) and **Agents Logs** (`agent_log`), each the newest 200 rows with every column (long text is cut at 500 characters; the full text is in the cell tooltip). Health is *Online* when the agent's container has sent an `agent.heartbeat` within the last 90 s (the agents beat every 30 s), else *Offline*; the Command Centre keeps the last heartbeat in memory, so after its own restart an agent is Offline until its next beat. Tokens are the sum of prompt and completion tokens of the stored model calls (`llm_call` rows) of the agent, all time and since 00:00 UTC. Read through the store queries `dialogs`, `conversation`, `conversations`, `conversation_messages`, `agent_logs` and `agent_usage`; the Command Centre writes nothing. The mock panel of Stage 1 (pause, restart, kill switch) is gone from this tab.
 > - **Controls tab**: Mocks for settings, dead letter queues, and data administration.
 > - **Communication**: The container interacts with other containers over Kafka only, without any database credentials.
 
@@ -72,7 +72,7 @@ Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers
 | `GET /` | Redirects to `/data`. |
 | `GET /data` | Data tab: Dictionaries (entities, locations), Cohorts, and Connections in scrollable tables (7 visible rows) with record full cards on click. |
 | `GET /events` | Events tab: List of Kafka events with timestamp, producer, and topic, with full event card on click. |
-| `GET /agents` | Agents tab: Mock control and status for agent instances and kill switch. |
+| `GET /agents` | Agents tab (0.7): agent indicators (name, health, tokens), the table of completed dialogs, then the tables Conversations, Conversations messages and Agents Logs. `?sel=<conversation id>` opens one dialog; an id that is not a completed dialog shows no card. |
 | `GET /controls` | Controls tab: Mock system controls (settings, DLQ, rate limits, administration). |
 | `GET /healthz` | Health check (`ok`). |
 

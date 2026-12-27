@@ -1,52 +1,207 @@
 {{define "agents_tab"}}
 <main class="main-content">
-  <div class="mock-panel">
-    <span class="mock-badge">Stage 1 Mock</span>
-    <h2>Agents Status &amp; Overseer</h2>
-    <p>
-      Command Centre monitors and steers background agent instances over Kafka (using <code>agent.control</code> and <code>agent.heartbeat</code>). In Stage 1, agent coordination controls are mocked.
-    </p>
-
-    <div class="controls-grid">
-      <div class="control-box">
-        <h3>Seeder Agent</h3>
-        <p>Pre-populates dictionary records and baseline historical entities.</p>
-        <div>Status: <span class="status-badge ok">Online / Idle</span></div>
-        <div style="margin-top: 8px;">
-          <button class="btn" disabled>Pause</button>
-          <button class="btn" disabled>Restart</button>
-        </div>
-      </div>
-
-      <div class="control-box">
-        <h3>Discovery &amp; Extractor</h3>
-        <p>Extracts cohorts from primary sources and verified reference corpora.</p>
-        <div>Status: <span class="status-badge ok">Online / Active</span></div>
-        <div style="margin-top: 8px;">
-          <button class="btn" disabled>Pause</button>
-          <button class="btn" disabled>Restart</button>
-        </div>
-      </div>
-
-      <div class="control-box">
-        <h3>Connection Builder</h3>
-        <p>Discovers and proposes cause-and-effect links between published cohorts.</p>
-        <div>Status: <span class="status-badge warn">Standby</span></div>
-        <div style="margin-top: 8px;">
-          <button class="btn" disabled>Start</button>
-          <button class="btn" disabled>Configure</button>
-        </div>
-      </div>
-
-      <div class="control-box">
-        <h3>Global Kill Switch</h3>
-        <p>Emergency halt across all active agent workers and topic consumers.</p>
-        <div>Status: <span class="status-badge ok">Disarmed</span></div>
-        <div style="margin-top: 8px;">
-          <button class="btn danger" disabled>Kill All Agents</button>
-        </div>
-      </div>
+  <section class="data-section" id="agents">
+    <div class="data-section-header">
+      <h2>Agents</h2>
+      <span class="count">health from the heartbeat, tokens from the stored model calls</span>
     </div>
-  </div>
+    <div class="controls-grid agent-indicators">
+      {{range .Agents}}
+      <div class="control-box agent-indicator">
+        <h3>{{.Name}}</h3>
+        <div>Health: {{if .Online}}<span class="status-badge ok">Online</span>{{else}}<span class="status-badge bad">Offline</span>{{end}}</div>
+        <div class="muted">{{if .LastSeen.IsZero}}no heartbeat seen{{else}}last heartbeat {{stamp .LastSeen}}{{end}}</div>
+        <div>Tokens consumed: <strong>{{.Tokens}}</strong> <span class="muted">({{.TokensToday}} today)</span></div>
+      </div>
+      {{end}}
+    </div>
+  </section>
+
+  <section class="data-section" id="dialogs">
+    <div class="data-section-header">
+      <h2>Dialogs</h2>
+      <span class="count">{{len .Dialogs}} completed dialogs stored</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>Completed</th>
+            <th>Started</th>
+            <th>By</th>
+            <th>Messages</th>
+            <th>First message</th>
+            <th>Dialog ID</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Dialogs}}
+          <tr onclick="window.location.href='/agents?sel={{.ID}}#dialog-card'" class="{{if eq $.SelDialogID .ID}}selected{{end}}">
+            <td>{{stamp .CompletedAt}}</td>
+            <td>{{stamp .CreatedAt}}</td>
+            <td>{{.StartedBy}}</td>
+            <td>{{.Messages}}</td>
+            <td>{{.First}}</td>
+            <td>{{.ID}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="6" class="muted">No completed dialogs yet. A person completes a dialog with the Complete dialog button on the Agents tab of the web UI.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+
+    {{with .SelDialog}}
+    <article class="card-view" id="dialog-card">
+      <h3>Dialog {{.ID}} <a href="/agents#dialogs" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">Started</span><span class="card-value">{{stamp .CreatedAt}}</span></div>
+        <div class="card-item"><span class="card-label">Completed</span><span class="card-value">{{stamp .CompletedAt}} by {{.CompletedBy}}</span></div>
+        <div class="card-item"><span class="card-label">Messages</span><span class="card-value">{{.Messages}}</span></div>
+      </div>
+      <ol class="dialog">
+        {{range $.Messages}}
+        <li class="dmsg {{.SenderKind}}{{if eq .Kind "error"}} error{{end}}">
+          <span class="card-label">{{stamp .At}} &middot; {{.Sender}}{{if .Recipient}} &rarr; {{.Recipient}}{{end}} &middot; {{.Kind}}{{if .Model}} &middot; {{.Model}}, {{.Tokens}} tokens{{if .LatencyMS}}, {{.LatencyMS}} ms{{end}}{{end}}</span>
+          <span class="card-value">{{.Content}}</span>
+        </li>
+        {{end}}
+      </ol>
+    </article>
+    {{end}}
+  </section>
+
+  <section class="data-section" id="conversations">
+    <div class="data-section-header">
+      <h2>Conversations</h2>
+      <span class="count">table conversation, {{len .Conversations}} newest rows</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>id</th>
+            <th>started_by</th>
+            <th>created_at</th>
+            <th>last_message_at</th>
+            <th>completed_at</th>
+            <th>completed_by</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Conversations}}
+          <tr>
+            <td>{{.ID}}</td>
+            <td>{{.StartedBy}}</td>
+            <td>{{stamp .CreatedAt}}</td>
+            <td>{{stamp .LastMessageAt}}</td>
+            <td>{{with .CompletedAt}}{{stamp .}}{{end}}</td>
+            <td>{{.CompletedBy}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="6" class="muted">No conversations stored yet.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="data-section" id="conversation-messages">
+    <div class="data-section-header">
+      <h2>Conversations messages</h2>
+      <span class="count">table conversation_message, {{len .ChatMessages}} newest rows</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>id</th>
+            <th>message_id</th>
+            <th>conversation_id</th>
+            <th>at</th>
+            <th>sender_kind</th>
+            <th>sender</th>
+            <th>recipient</th>
+            <th>kind</th>
+            <th>content</th>
+            <th>job_id</th>
+            <th>model</th>
+            <th>prompt_tokens</th>
+            <th>completion_tokens</th>
+            <th>latency_ms</th>
+            <th>data</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .ChatMessages}}
+          <tr>
+            <td>{{.ID}}</td>
+            <td>{{.MessageID}}</td>
+            <td>{{.ConversationID}}</td>
+            <td>{{stamp .At}}</td>
+            <td>{{.SenderKind}}</td>
+            <td>{{.Sender}}</td>
+            <td>{{.Recipient}}</td>
+            <td>{{.Kind}}</td>
+            <td class="cell-text" title="{{.Content}}">{{.Content}}</td>
+            <td>{{.JobID}}</td>
+            <td>{{.Model}}</td>
+            <td>{{if .PromptTokens}}{{.PromptTokens}}{{end}}</td>
+            <td>{{if .CompletionTokens}}{{.CompletionTokens}}{{end}}</td>
+            <td>{{if .LatencyMS}}{{.LatencyMS}}{{end}}</td>
+            <td class="cell-text" title="{{.Data}}">{{.Data}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="15" class="muted">No messages stored yet.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="data-section" id="agent-logs">
+    <div class="data-section-header">
+      <h2>Agents Logs</h2>
+      <span class="count">table agent_log, {{len .AgentLogs}} newest rows</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>id</th>
+            <th>message_id</th>
+            <th>at</th>
+            <th>level</th>
+            <th>agent</th>
+            <th>instance</th>
+            <th>event</th>
+            <th>message</th>
+            <th>conversation_id</th>
+            <th>job_id</th>
+            <th>data</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .AgentLogs}}
+          <tr>
+            <td>{{.ID}}</td>
+            <td>{{.MessageID}}</td>
+            <td>{{stamp .At}}</td>
+            <td>{{.Level}}</td>
+            <td>{{.Agent}}</td>
+            <td>{{.Instance}}</td>
+            <td>{{.Event}}</td>
+            <td class="cell-text" title="{{.Message}}">{{.Message}}</td>
+            <td>{{.ConversationID}}</td>
+            <td>{{.JobID}}</td>
+            <td class="cell-text" title="{{.Data}}">{{.Data}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="11" class="muted">No agent log lines stored yet.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+  </section>
 </main>
 {{end}}

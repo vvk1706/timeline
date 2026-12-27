@@ -48,6 +48,7 @@ const (
 	historyLimit   = 20
 	historyItemMax = 2000 // characters of an earlier turn sent to the model; the current message is sent whole
 	defaultMaxItem = 8
+	messageMax     = 1000 // characters of the person's message handed to the researcher
 )
 
 func (c *concierge) handle(ctx context.Context, _ string, env bus.Envelope) error {
@@ -147,7 +148,7 @@ func clipRunes(s string, n int) string {
 // job id derives from the user message, so a repeat after a crash is the same job.
 func (c *concierge) handOff(ctx context.Context, m bus.ChatMessage, msgID, topic string) error {
 	e := c.env
-	params, _ := json.Marshal(bus.ResearchParams{Topic: topic, ConversationID: m.ConversationID, RequestedBy: m.Sender, MaxItems: defaultMaxItem})
+	params, _ := json.Marshal(bus.ResearchParams{Topic: topic, Message: clipRunes(m.Content, messageMax), ConversationID: m.ConversationID, RequestedBy: m.Sender, MaxItems: defaultMaxItem})
 	job, err := bus.NewEnvelope(Concierge, bus.TypeJobRequested, bus.JobRequested{Type: bus.JobResearchTopic, Params: params, Origin: "manual"})
 	if err != nil {
 		return err

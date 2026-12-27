@@ -4,6 +4,7 @@
 package mock
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -22,6 +23,7 @@ type Backend struct {
 	cohorts []model.Cohort
 	cands   []model.Candidate
 	chat    []ChatMsg
+	done    [][]ChatMsg // completed dialogs
 	nextID  int
 	nextJob int
 
@@ -120,14 +122,65 @@ func (b *Backend) Say(_, _, text string) {
 	for _, c := range found {
 		b.nextID++
 		c.ID = b.nextID
-		b.cands = append(b.cands, model.Candidate{Cohort: c.Cohort, Confidence: c.Confidence, Status: "pending", Job: job})
+		b.cands = append(b.cands, model.Candidate{Cohort: c.Cohort, Confidence: c.Confidence, Status: "pending", Job: job, DuplicateOf: b.repeatOf(c.Cohort)})
 	}
 	b.chat = append(b.chat, ChatMsg{From: "agent", At: now, Job: job,
 		Text: fmt.Sprintf("Job #%d finished: %d candidate cohorts for \"%s\". They are drawn dashed on the map and listed in the review window. Approve or reject each one.", job, len(found), text)})
 }
 
+// CompleteDialog ends the dialog: the mock keeps one dialog in memory, so it
+// starts again with the greeting. (The store keeps the real ones.)
+func (b *Backend) CompleteDialog(_, by string) error {
+	if strings.TrimSpace(by) == "" {
+		return errors.New("completing a dialog needs the person who does it")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.done = append(b.done, b.chat)
+	b.chat = b.chat[:1:1]
+	return nil
+}
+
+// repeatOf returns the id of the published cohort that c repeats (same title
+// ignoring case, start year within 1), 0 if there is none. The caller holds the lock.
+func (b *Backend) repeatOf(c model.Cohort) int {
+	for _, o := range b.cohorts {
+		if strings.EqualFold(o.Title, c.Title) && o.Year >= c.Year-1 && o.Year <= c.Year+1 {
+			return o.ID
+		}
+	}
+	return 0
+}
+
+// ResolveDuplicate replaces the cohort that candidate id repeats with the
+// candidate, or merges the two (the cohort keeps its text), and removes the
+// candidate.
+func (b *Backend) ResolveDuplicate(id int, replace bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.cands {
+		if b.cands[i].ID != id || b.cands[i].Status != "pending" {
+			continue
+		}
+		cand := b.cands[i]
+		at := b.cohortIdx(cand.DuplicateOf)
+		if cand.DuplicateOf == 0 || at < 0 {
+			return fmt.Errorf("cohort %d does not repeat another cohort; accept or reject it instead", id)
+		}
+		if replace {
+			c := cand.Cohort
+			c.ID, c.Status = cand.DuplicateOf, b.cohorts[at].Status
+			b.linkByName(&c)
+			b.cohorts[at] = c
+		}
+		b.cands = append(b.cands[:i], b.cands[i+1:]...)
+		return nil
+	}
+	return fmt.Errorf("cohort %d does not exist", id)
+}
+
 // Review approves or rejects one candidate. Approved candidates become
-// published cohorts.
+// published cohorts; a candidate that repeats a cohort cannot be approved.
 func (b *Backend) Review(id int, approve bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -136,6 +189,9 @@ func (b *Backend) Review(id int, approve bool) {
 			continue
 		}
 		if approve {
+			if b.cands[i].DuplicateOf != 0 {
+				return
+			}
 			b.cands[i].Status = "approved"
 			c := b.cands[i].Cohort
 			b.linkByName(&c)
@@ -153,7 +209,7 @@ func (b *Backend) ApproveAbove(min float64) int {
 	defer b.mu.Unlock()
 	n := 0
 	for i := range b.cands {
-		if b.cands[i].Status == "pending" && b.cands[i].Confidence >= min {
+		if b.cands[i].Status == "pending" && b.cands[i].DuplicateOf == 0 && b.cands[i].Confidence >= min {
 			b.cands[i].Status = "approved"
 			c := b.cands[i].Cohort
 			b.linkByName(&c)

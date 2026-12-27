@@ -41,7 +41,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: timeline-command-center
-          image: chronomap-command-center:0.1
+          image: chronomap-command-center:0.7
           imagePullPolicy: IfNotPresent
           ports:
             - { name: http, containerPort: 8080 }

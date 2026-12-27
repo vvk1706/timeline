@@ -91,6 +91,16 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 			return bus.QueryReply{}, invalid("conversation query needs params {\"id\": \"...\"}")
 		}
 		total, rows, err = s.queryConversation(ctx, p, q.Offset, limit)
+	case bus.KindDialogs:
+		total, rows, err = s.queryDialogs(ctx, q.Offset, limit)
+	case bus.KindConversations:
+		total, rows, err = s.queryConversations(ctx, q.Offset, limit)
+	case bus.KindMessages:
+		total, rows, err = s.queryMessages(ctx, q.Offset, limit)
+	case bus.KindAgentLogs:
+		total, rows, err = s.queryAgentLogs(ctx, q.Offset, limit)
+	case bus.KindAgentUsage:
+		total, rows, err = s.queryAgentUsage(ctx)
 	case bus.KindCandidates:
 		total, rows, err = s.queryCohorts(ctx, "c.generated", q.Offset, limit)
 	case bus.KindCohort:
@@ -168,7 +178,7 @@ const cohortSelect = `
 	       c.year_from, c.significance,
 	       COALESCE((SELECT COALESCE(s.title, s.url) FROM cohort_source cs JOIN source s ON s.id = cs.source_id
 	                 WHERE cs.cohort_id = c.id ORDER BY s.id LIMIT 1), ''),
-	       c.status::text, c.confidence, c.generated, c.year_to, COALESCE(c.edited_by, ''), c.edited_at
+	       c.status::text, c.confidence, c.generated, c.year_to, COALESCE(c.duplicate_of, 0), COALESCE(c.edited_by, ''), c.edited_at
 	FROM cohort c
 	JOIN category cat ON cat.id = c.category_id
 	LEFT JOIN LATERAL (
@@ -195,7 +205,7 @@ func (s *Store) queryCohorts(ctx context.Context, where string, offset, limit in
 		var v bus.CohortView
 		if err := rows.Scan(&v.ID, &v.Title, &v.Summary, &v.Category, &v.Entity, &v.Place, &v.Lon, &v.Lat,
 			&v.Year, &v.Significance, &v.Source, &v.Status, &v.Confidence, &v.Generated,
-			&v.YearTo, &v.EditedBy, &v.EditedAt); err != nil {
+			&v.YearTo, &v.DuplicateOf, &v.EditedBy, &v.EditedAt); err != nil {
 			return 0, nil, err
 		}
 		views = append(views, v)

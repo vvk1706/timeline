@@ -16,9 +16,10 @@ import (
 type researcher struct{ env *Env }
 
 const (
-	maxItemsCap  = 20
-	topicMaxLen  = 2000
-	fallbackCats = "politics, war, trade, religion, science, culture, exploration, technology, disaster, other"
+	maxItemsCap     = 20
+	topicMaxLen     = 2000
+	minSummaryWords = 100 // a proposal with a shorter summary is dropped
+	fallbackCats    = "politics, war, trade, religion, science, culture, exploration, technology, disaster, other"
 )
 
 const researcherSystem = `You are the researcher of Chronomap, an interactive map of history.
@@ -29,7 +30,8 @@ Rules:
 - year_from <= year_to. A point in time has the same year in both. Give month and day only when the date is known and the year is 3000 BCE or later.
 - calendar is "julian" or "gregorian" only when the sources make it clear, otherwise leave it out.
 - confidence is a number from 0 to 1: how sure you are that the fact and its date are right. Below 0.5 means you doubt it.
-- Refer to people, peoples, states and places by their common English name. Never write database ids.
+- Write title, summary and display_date in the language of the person's message given in the request. Keep entity_name and place_name in their common English name, and never write database ids.
+- The summary is the description of the fact for a reader. Write at least 120 words: first say in one or two sentences what happened, then elaborate with the background, the people and places involved, the course of events and why it mattered. Plain sentences, no lists, no headings. Include only things you are confident of.
 - category is one slug from the list below; use "other" when none fits.
 - source_title is the title of one encyclopedia article (for example a Wikipedia article) where a reader can check the fact.
 - lat and lon are decimal degrees of the place, only when you know them.
@@ -46,7 +48,7 @@ var researchSchema = map[string]any{
 				"type": "object",
 				"properties": map[string]any{
 					"title":        map[string]any{"type": "string"},
-					"summary":      map[string]any{"type": "string"},
+					"summary":      map[string]any{"type": "string", "description": "At least 120 words: what happened, then the background, the course of events and the significance."},
 					"category":     map[string]any{"type": "string"},
 					"entity_name":  map[string]any{"type": "string"},
 					"entity_kind":  map[string]any{"type": "string", "enum": []string{"person", "country", "empire", "dynasty", "organisation", "people", "religion", "work", "other"}},
@@ -134,9 +136,9 @@ func (r *researcher) handle(ctx context.Context, _ string, env bus.Envelope) err
 
 	resp, err := r.env.LLM.Generate(ctx, llm.Request{
 		System:    fmt.Sprintf(researcherSystem, r.categories(ctx)),
-		Messages:  []llm.Message{{Role: "user", Text: fmt.Sprintf("Topic: %s\nPropose at most %d facts.", p.Topic, max)}},
+		Messages:  []llm.Message{{Role: "user", Text: fmt.Sprintf("Topic: %s\nThe person wrote (answer in this language): %s\nPropose at most %d facts.", p.Topic, messageOf(p), max)}},
 		Schema:    researchSchema,
-		MaxTokens: 8192,
+		MaxTokens: 16384, // 20 facts of 120+ words each, in a language that needs many tokens per word
 	})
 	if err != nil {
 		if ctx.Err() != nil {
@@ -192,6 +194,15 @@ func (r *researcher) fail(ctx context.Context, jobID string, p bus.ResearchParam
 	return r.env.publishEvent(ctx, bus.TypeJobFinished, Researcher, jobID, bus.JobEvent{Level: bus.LogError, Step: "research", Status: "failed", Message: text})
 }
 
+// messageOf is the text whose language the proposals are written in: the person's
+// own message, or the topic when the job carries none.
+func messageOf(p bus.ResearchParams) string {
+	if m := strings.Join(strings.Fields(p.Message), " "); m != "" {
+		return clipRunes(m, 1000)
+	}
+	return p.Topic
+}
+
 // categories lists the category slugs of the store for the prompt. The store
 // is asked each time (it caches nothing here); without an answer the built-in
 // list is used.
@@ -233,7 +244,7 @@ func cleanCandidates(in []rawCandidate, max int) (out []bus.CandidateCohort, dro
 		}
 		c.Title, c.Summary = strings.TrimSpace(c.Title), strings.TrimSpace(c.Summary)
 		c.EntityName, c.PlaceName = strings.TrimSpace(c.EntityName), strings.TrimSpace(c.PlaceName)
-		bad := c.Title == "" || c.Summary == "" || c.EntityName == "" || c.PlaceName == "" ||
+		bad := c.Title == "" || len(strings.Fields(c.Summary)) < minSummaryWords || c.EntityName == "" || c.PlaceName == "" ||
 			c.YearFrom == 0 || c.YearTo == 0 || c.YearFrom > c.YearTo || c.YearFrom < -300000 ||
 			c.Confidence < 0 || c.Confidence > 1
 		if bad {

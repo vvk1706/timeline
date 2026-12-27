@@ -35,7 +35,7 @@ footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px soli
 <main>
 <h1 id="database">Database</h1>
 <p>PostgreSQL 16 with PostGIS 3.4 (<code>postgis/postgis:16-3.4</code>), database <code>chronomap</code>. The schema is
-<code>migrations/0001_init.sql</code>, <code>migrations/0002_manual_edit.sql</code> (v0.5) and <code>migrations/0003_conversations.sql</code> (v0.6). It is owned and written by the <code>store</code> container only (G12); <code>web</code> has no connection.</p>
+<code>migrations/0001_init.sql</code>, <code>migrations/0002_manual_edit.sql</code> (v0.5), <code>migrations/0003_conversations.sql</code> (v0.6) and <code>migrations/0004_dialog_complete.sql</code> (v0.7). It is owned and written by the <code>store</code> container only (G12); <code>web</code> has no connection.</p>
 <p>Extensions: <code>postgis</code> (geometry) and <code>pg_trgm</code> (trigram indexes for name search).</p>
 <h2 id="entity-relationship-diagrams">Entity-relationship diagrams</h2>
 <p>The schema is shown in three parts so each stays readable. Join tables (<code>cohort_entity</code>, <code>cohort_location</code>, <code>cohort_source</code>,
@@ -378,7 +378,7 @@ foreign key, because the <code>job</code> projection is not filled yet.</p>
 <tbody>
 <tr>
 <td><code>conversation</code></td>
-<td><code>id</code> text PK (uuid made by <code>web</code>), <code>started_by</code>, <code>created_at</code>, <code>last_message_at</code></td>
+<td><code>id</code> text PK (uuid made by <code>web</code>), <code>started_by</code>, <code>created_at</code>, <code>last_message_at</code>, <code>completed_at</code>, <code>completed_by</code> (v0.7, migration 0004: NULL while the dialog is open; set by <code>conversation.complete.v1</code>)</td>
 </tr>
 <tr>
 <td><code>conversation_message</code></td>
@@ -488,6 +488,10 @@ inserts one row per bucket <strong>and per cohort location</strong>.</p>
 <tr>
 <td><code>12-conversations.sql</code></td>
 <td><code>migrations/0003_conversations.sql</code> (v0.6; <code>make db-migrate</code> applies it to an existing database)</td>
+</tr>
+<tr>
+<td><code>13-dialog-complete.sql</code></td>
+<td><code>migrations/0004_dialog_complete.sql</code> (v0.7; <code>make db-migrate</code> applies it to an existing database)</td>
 </tr>
 <tr>
 <td><code>20-grants.sql</code></td>

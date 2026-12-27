@@ -147,6 +147,11 @@ type Candidate struct {
 	Confidence float64
 	Status     string // pending | approved | rejected
 	Job        int
+	// DuplicateOf is the id of the cohort in the database that this candidate
+	// repeats (v0.7), 0 for an ordinary candidate. Such a candidate is not
+	// accepted: a person replaces or merges it into that cohort, rejects it or
+	// deletes it.
+	DuplicateOf int
 }
 
 // ChatMsg is one line of the dialog with the AI agents.

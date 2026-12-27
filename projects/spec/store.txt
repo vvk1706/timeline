@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: STORE
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The only container with a database connection. It consumes commands, keeps the
@@ -171,14 +171,35 @@ see event-driven design [event-driven-design.txt, section 3]):
   |                                     | sources; applies the publish policy |
   |                                     | of the sender's status (agents      |
   |                                     | [agents.txt, section 6]). Emits     |
-  |                                     | cohort.published.                   |
+  |                                     | cohort.published. A proposal that   |
+  |                                     | matches a candidate is merged into  |
+  |                                     | it. Since 0.7 a proposal that       |
+  |                                     | matches a published cohort is not   |
+  |                                     | merged into it: the published       |
+  |                                     | cohort stays as it is, and the      |
+  |                                     | proposal becomes a candidate of its |
+  |                                     | own with duplicate_of set           |
+  |                                     | (migration 0005, db [db.txt,        |
+  |                                     | section 7]); the answer carries     |
+  |                                     | duplicate_of.                       |
   +-------------------------------------+-------------------------------------+
   | review.decide (built)               | Approve or reject a cohort or a     |
   |                                     | connection, or approve every        |
   |                                     | pending generated cohort above a    |
   |                                     | confidence (cohorts_above).         |
   |                                     | Approved cohorts become published.  |
-  |                                     | Merge and pick are planned.         |
+  |                                     | Since 0.7 the decisions replace and |
+  |                                     | merge settle a candidate that       |
+  |                                     | repeats a published cohort: replace |
+  |                                     | copies the candidate's text, dates  |
+  |                                     | and links onto that cohort, merge   |
+  |                                     | only adds its links and sources;    |
+  |                                     | either way the cohort keeps its id, |
+  |                                     | status and connections and the      |
+  |                                     | candidate is removed. A candidate   |
+  |                                     | that repeats a cohort cannot be     |
+  |                                     | approved (conflict), and the batch  |
+  |                                     | skips it. Pick is planned.          |
   +-------------------------------------+-------------------------------------+
   | category.edit (built)               | Create, update (rename, recolour,   |
   |                                     | reorder), archive, restore or merge |
@@ -201,6 +222,15 @@ see event-driven design [event-driven-design.txt, section 3]):
   +-------------------------------------+-------------------------------------+
   | entity.merge and relation edits     | Admin merge with redirects; state   |
   |                                     | relations (D8). Not built.          |
+  +-------------------------------------+-------------------------------------+
+  | conversation.complete (built, 0.7)  | Marks a conversation completed by a |
+  |                                     | person (D30): sets completed_at and |
+  |                                     | completed_by once, creates the      |
+  |                                     | conversation row if it does not     |
+  |                                     | exist yet, deletes nothing and      |
+  |                                     | emits no event. Needs               |
+  |                                     | conversation_id (at most 100        |
+  |                                     | characters) and completed_by.       |
   +-------------------------------------+-------------------------------------+
   | entity.delete, location.delete,     | Remove one row by id on the request |
   | cohort.delete, connection.delete    | of a person (G3, D7): payload {id,  |
@@ -272,12 +302,26 @@ only writer; web and the agents never touch these tables.
     redelivered message adds no row. A message that is wrong on its merits is
     logged and dropped, because a retry cannot fix it; only a database failure
     returns an error and sends the message through the retry topics.
+  - conversation.complete (a store command, D30, conversationComplete) marks
+    the conversation completed. HandleChat never clears the mark, so a late
+    message of the agents is still stored under the completed conversation.
   - HandleAgentLog does the same for agent.log.v1 into agent_log (level one of
     debug, info, warn, error; an agent, an event and a message are required).
   - Query conversation (params {id, limit}) returns the last limit messages
     (default 200, at most 1000) of a conversation, oldest first, with the
     model, tokens and latency of model calls. Unknown conversations return an
     empty list.
+  - Query dialogs (0.7) lists the completed conversations that have at least
+    one message, newest completion first, each with the count of its messages
+    and the first 200 characters of the first message of the person. The
+    Command Centre reads it; the messages of one dialog are read with the query
+    conversation.
+  - Queries for the Command Centre tables (0.7): conversations,
+    conversation_messages and agent_logs return the newest 200 rows of the
+    tables conversation, conversation_message and agent_log with every column
+    (text cut at 500 characters); agent_usage returns, per agent, the sum of
+    the prompt and completion tokens of its llm_call messages, all time and
+    since 00:00 UTC.
   - The store does not decide who may read a conversation: any holder of the id
     can (the id is a random uuid in the browser's cookie; D11 has no login).
     The tables hold what people typed, so a backup and the read-only role

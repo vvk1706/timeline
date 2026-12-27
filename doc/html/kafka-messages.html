@@ -814,6 +814,31 @@ Result: <code>id</code>, <code>created</code>. Event: <code>connection.changed.v
 <p>Behaviour: refuses with <code>conflict</code> if an entity or location is used by cohorts or other rows (child places, merged rows,
 entity homes), or if a cohort still has connections without <code>with_connections</code>. Emits <code>change: "deleted"</code> on
 <code>dictionary.changed</code> or <code>cohort.published</code>.</p>
+<h3 id="conversationcompletev1"><code>conversation.complete.v1</code></h3>
+<p>Payload <code>ConversationComplete</code> (v0.7). A person completes a dialog on the Agents tab.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>conversation_id</code></td>
+<td>string</td>
+<td>Required, at most 100 characters</td>
+</tr>
+<tr>
+<td><code>completed_by</code></td>
+<td>string</td>
+<td>Required (non-blank)</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour: sets <code>conversation.completed_at</code> and <code>completed_by</code> once; creates the row if no message has arrived yet (so a
+message still in flight is not lost); completing again changes nothing. Messages are not moved or deleted. No event.</p>
 <h3 id="raw_documentsavev1"><code>raw_document.save.v1</code></h3>
 <p>Payload <code>RawDocumentSave</code>. Stores a cleaned document under its SHA-256.</p>
 <table>
@@ -1031,6 +1056,12 @@ flag, not the code.</p>
 <td><code>ConversationParams {id, limit}</code></td>
 <td><code>ConversationMessageView[]</code></td>
 <td>The last <code>limit</code> messages (default 200, at most 1000) of one conversation, oldest first (v0.6)</td>
+</tr>
+<tr>
+<td><code>dialogs</code></td>
+<td>none</td>
+<td><code>DialogView[]</code></td>
+<td>Completed conversations that have messages, newest completion first, with message count and the start of the first message (v0.7; read by the Command Centre)</td>
 </tr>
 </tbody>
 </table>
@@ -1430,6 +1461,13 @@ Produced by the researcher and resolver; no consumer yet.</p>
 <td>to store</td>
 <td><code>RowDelete</code></td>
 <td>implemented, used by web (v0.5)</td>
+</tr>
+<tr>
+<td><code>conversation.complete.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>ConversationComplete</code></td>
+<td>implemented, used by web (v0.7)</td>
 </tr>
 <tr>
 <td><code>review.decide.v1</code></td>

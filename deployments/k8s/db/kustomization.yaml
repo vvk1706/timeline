@@ -17,6 +17,8 @@ configMapGenerator:
       - 10-schema.sql=../../../migrations/0001_init.sql
       - 11-manual-edit.sql=../../../migrations/0002_manual_edit.sql
       - 12-conversations.sql=../../../migrations/0003_conversations.sql
+      - 13-dialog-complete.sql=../../../migrations/0004_dialog_complete.sql
+      - 14-duplicate-candidates.sql=../../../migrations/0005_duplicate_candidates.sql
       - 20-grants.sql=../../docker/db/20-grants.sql
       - 30-mock-data.sql=../../docker/db/30-mock-data.sql
       - 31-mock-cohorts.sql=../../docker/db/31-mock-cohorts.sql

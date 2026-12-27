@@ -278,11 +278,11 @@ Job statuses: queued, running, paused, cancel_requested, done, failed, dead, can
 
 ## Conversations and agent log {#conversations}
 
-D28, version 0.6, migration `0003_conversations.sql`. The store writes these three tables from the topics `chat.messages` and `agent.log`; they are the queryable copy of the Kafka log. The SQL is in [the schema](data-model#sql).
+D28, version 0.6, migration `0003_conversations.sql` (completion columns: D30, 0.7, `0004_dialog_complete.sql`). The store writes these three tables from the topics `chat.messages` and `agent.log`; they are the queryable copy of the Kafka log. The SQL is in [the schema](data-model#sql).
 
 | Table | Content |
 |---|---|
-| `conversation` | One row per dialog: `id` (text; the uuid that web keeps in the browser cookie), `started_by` (the first user, D11), `created_at`, `last_message_at`. |
+| `conversation` | One row per dialog: `id` (text; the uuid that web keeps in the browser cookie), `started_by` (the first user, D11), `created_at`, `last_message_at`. Since 0.7 (D30, migration `0004_dialog_complete.sql`): `completed_at` and `completed_by`, both NULL while the dialog is open. Completing a dialog sets them; the messages stay in `conversation_message`, and web continues with a new `id`. |
 | `conversation_message` | One row per message, in the order `at`, `id`. `message_id` (uuid, unique) is the envelope id and the idempotency key. `sender_kind` is `user` or `agent`; `sender` is the person id or the agent name; `recipient` names the addressed party (NULL means the other side); `kind` is `message`, `handoff`, `llm_call` or `error`; `content` is text with no length limit (D22). For `llm_call` the columns `model`, `prompt_tokens`, `completion_tokens` and `latency_ms` say what the call cost. `job_id` ties the message to a job (no foreign key: the job projection is filled later), `data` holds free JSON. Deleting a conversation deletes its messages. |
 | `agent_log` | One row per log line: `message_id` (unique), `at`, `level` (debug, info, warn, error), `agent`, `instance`, `event` (a short machine name), `message`, `conversation_id` and `job_id` (both without a foreign key, a line may exist without a dialog), `data`. |
 

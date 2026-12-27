@@ -33,7 +33,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: timeline-store
-          image: chronomap-store:0.1
+          image: chronomap-store:0.7
           imagePullPolicy: IfNotPresent
           ports:
             - { name: health, containerPort: 8081 }

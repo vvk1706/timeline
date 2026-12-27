@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - PRINCIPLES, GOALS AND DECISIONS
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 Why Chronomap exists, what it must do, the rules every container obeys, and the
@@ -454,6 +454,28 @@ details.
   |       | review (needs_review) unless    |                                 |
   |       | the job asked for automatic     |                                 |
   |       | publishing.                     |                                 |
+  +-------+---------------------------------+---------------------------------+
+  | D30   | (0.7) A person can complete a   | web UI [web-ui.txt, section 7], |
+  |       | dialog; completed dialogs are   | store [store.txt, section 5],   |
+  |       | kept and reviewable, and a      | command-center                  |
+  |       | candidate can be deleted for    | [command-center.txt]            |
+  |       | good. "Complete dialog" on the  |                                 |
+  |       | Agents tab marks the            |                                 |
+  |       | conversation as completed in    |                                 |
+  |       | the database (nothing is copied |                                 |
+  |       | or removed: the messages        |                                 |
+  |       | already are in                  |                                 |
+  |       | conversation_message) and the   |                                 |
+  |       | browser starts a new, empty     |                                 |
+  |       | conversation. The Command       |                                 |
+  |       | Centre lists the completed      |                                 |
+  |       | dialogs. "Delete" on a          |                                 |
+  |       | candidate is the existing       |                                 |
+  |       | cohort.delete of D27, with its  |                                 |
+  |       | connections: the row is removed |                                 |
+  |       | from the database, unlike       |                                 |
+  |       | Reject, which keeps it with     |                                 |
+  |       | status rejected.                |                                 |
   +-------+---------------------------------+---------------------------------+
 
 

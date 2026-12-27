@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - WEB UI (PAGES, MAP, QUERY PANEL, GAUGE, SCRIPTS)
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 What the user sees and how it behaves: layout, the Map tab, the query panel,
@@ -377,14 +377,33 @@ KAFKA_BROKERS the mock agent answers. It already has the final structure:
     the browser through the cookie chronomap_conversation (a random id;
     HttpOnly, SameSite=Lax); it is stored by the store and survives a restart
     of web, so the dialog is still there afterwards. A message that could not
-    be sent is shown as an error and not as sent. On the mock backend (no
-    KAFKA_BROKERS) one canned agent answers and the conversation id is ignored.
+    be sent is shown as an error and not as sent. The list always ends on the
+    last record: the box opens scrolled to the bottom and stays there as lines
+    arrive. This is done in CSS (.chatscroll is a column-reverse flex box whose
+    single child is the list), so it works without a script (R1). The button
+    Complete dialog (D30) in the head of the panel posts to /agents/complete:
+    the store marks the conversation completed (the messages stay in the
+    database), web gives the browser a new conversation id in the cookie, and
+    the dialog starts again with the greeting and a notice. If the store
+    refuses, the old dialog stays and the notice says why. On the mock backend
+    (no KAFKA_BROKERS) one canned agent answers and the conversation id is
+    ignored.
   - Review results (N pending): each candidate shows category, year, place,
-    entity, job, summary, source and a confidence percentage, with Approve and
-    Reject; decided ones show their state. "Approve all" with a confidence
-    threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice.
-    Approved candidates appear on the Map tab.
-  - Posts redirect (303) back to the anchor of the chat or review.
+    entity, job, summary, source and a confidence percentage, with three
+    buttons, Accept (publishes it on the map), Reject (keeps the row with
+    status rejected) and Delete (D30: removes the cohort, its links and its
+    connections from the database for good; a notice says so); decided ones
+    show their state. A candidate that repeats a cohort already in the database
+    (0.7) is marked already existed with a link "view the existing cohort #N"
+    (the card on the Map tab); instead of Accept it has Replace (the existing
+    cohort takes the candidate's text, dates and links) and Merge (the existing
+    cohort keeps its text and gets the candidate's links and sources), besides
+    Reject and Delete; the candidate is removed by Replace and Merge, and a
+    notice says what happened. "Approve all" with a confidence threshold (90,
+    80, 70 or 50 percent) approves in bulk and shows a notice; it leaves such
+    candidates alone. Approved candidates appear on the Map tab.
+  - Posts redirect (303) back to the anchor of the chat or review; "Complete
+    dialog" returns to #chat-end.
 
 Target (planned): the full console of the original design (agent switches,
 budgets and the kill switch are not here but in the command-center

@@ -129,6 +129,82 @@ func TestDBChatIsStoredOnceAndQueriedInOrder(t *testing.T) {
 	}
 }
 
+func TestDBCompletedDialogIsListedWithItsMessages(t *testing.T) {
+	s, ctx := convStore(t)
+	conv := "test-" + bus.NewUUID()
+	empty := "test-" + bus.NewUUID()
+	t.Cleanup(func() { s.DB.Exec(ctx, `DELETE FROM conversation WHERE id IN ($1, $2)`, conv, empty) }) //nolint:errcheck
+	t0 := time.Now().UTC().Truncate(time.Millisecond)
+	for i, m := range []bus.ChatMessage{
+		{ConversationID: conv, SenderKind: bus.SenderUser, Sender: "alice", Kind: bus.ChatMessageKind, Content: "research Rome"},
+		{ConversationID: conv, SenderKind: bus.SenderAgent, Sender: "concierge", Kind: bus.ChatMessageKind, Content: "On it"},
+	} {
+		if err := s.HandleChat(ctx, bus.TopicChatMessages, chatEnv(t, m, t0.Add(time.Duration(i)*time.Second))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	listed := func(id string) *bus.DialogView {
+		_, items, err := s.queryDialogs(ctx, 0, 5000)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range items {
+			var v bus.DialogView
+			_ = json.Unmarshal(it, &v)
+			if v.ID == id {
+				return &v
+			}
+		}
+		return nil
+	}
+	if listed(conv) != nil {
+		t.Fatal("an open dialog must not be listed")
+	}
+	complete := func(id, by string) error {
+		env, _ := bus.NewEnvelope("web", bus.TypeConversationDone, bus.ConversationComplete{ConversationID: id, CompletedBy: by})
+		tx, err := s.DB.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(ctx) //nolint:errcheck
+		if _, err = s.conversationComplete(ctx, tx, env); err != nil {
+			return err
+		}
+		return tx.Commit(ctx)
+	}
+	if err := complete(conv, " "); err == nil {
+		t.Fatal("completing needs a person")
+	}
+	if err := complete(conv, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if err := complete(conv, "bob"); err != nil { // completing twice changes nothing
+		t.Fatal(err)
+	}
+	v := listed(conv)
+	if v == nil || v.Messages != 2 || v.CompletedBy != "alice" || v.StartedBy != "alice" || v.First != "research Rome" {
+		t.Fatalf("%+v", v)
+	}
+	if total, _, _ := s.queryConversation(ctx, bus.ConversationParams{ID: conv}, 0, 100); total != 2 {
+		t.Fatalf("the messages must stay stored: %d", total)
+	}
+	// A dialog completed before its first message arrived is marked, but not listed while empty.
+	if err := complete(empty, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if listed(empty) != nil {
+		t.Fatal("an empty dialog must not be listed")
+	}
+	// A late message does not reopen a completed conversation.
+	late := chatEnv(t, bus.ChatMessage{ConversationID: conv, SenderKind: bus.SenderAgent, Sender: "resolver", Kind: bus.ChatMessageKind, Content: "late"}, t0.Add(time.Minute))
+	if err := s.HandleChat(ctx, bus.TopicChatMessages, late); err != nil {
+		t.Fatal(err)
+	}
+	if v := listed(conv); v == nil || v.Messages != 3 {
+		t.Fatalf("%+v", v)
+	}
+}
+
 func TestDBAgentLogIsStoredOnce(t *testing.T) {
 	s, ctx := convStore(t)
 	conv := "test-" + bus.NewUUID()

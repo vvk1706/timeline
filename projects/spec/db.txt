@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: DB
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 PostgreSQL with PostGIS, the single source of truth for history data. Reachable
@@ -59,9 +59,11 @@ CONTENTS
   3  Access
   4  Migration 0002: manual edit tags
   5  Migration 0003: conversations and agent log
-  6  Health
-  7  Backup
-  8  Sizing
+  6  Migration 0004: complete dialog
+  7  Migration 0005: duplicate candidates
+  8  Health
+  9  Backup
+  10  Sizing
 
 
 -------------------------------------------------------------------------------
@@ -175,7 +177,38 @@ is lost). The tables are in data model [data-model.txt, section 11].
 
 
 -------------------------------------------------------------------------------
-6. HEALTH
+6. MIGRATION 0004: COMPLETE DIALOG
+-------------------------------------------------------------------------------
+
+Version 0.7 adds two columns to conversation, completed_at and completed_by,
+and an index on completed_at (migrations/0004_dialog_complete.sql, ADD COLUMN
+IF NOT EXISTS, so it can be run twice). The init scripts run it as
+13-dialog-complete.sql (Compose mount and Kubernetes kustomization.yaml), after
+0003 and before 20-grants.sql; no new table, so the grants need no change. An
+existing database needs it once with make db-migrate. Without it
+conversation.complete and the query dialogs fail with a database error, and the
+Command Centre shows an empty list.
+
+
+-------------------------------------------------------------------------------
+7. MIGRATION 0005: DUPLICATE CANDIDATES
+-------------------------------------------------------------------------------
+
+Version 0.7 adds one column to cohort, duplicate_of (bigint, foreign key to
+cohort(id), ON DELETE SET NULL), and a partial index on it
+(migrations/0005_duplicate_candidates.sql, ADD COLUMN IF NOT EXISTS, so it can
+be run twice). The store sets it when an agent proposes a cohort that matches a
+published one (same title ignoring case, start year within 1): the proposal is
+stored as a candidate that repeats that cohort, and the published cohort is not
+touched. The init scripts run it as 14-duplicate-candidates.sql (Compose mount
+and Kubernetes kustomization.yaml), after 0004 and before 20-grants.sql; no new
+table, so the grants need no change. An existing database needs it once with
+make db-migrate. Without it cohort.upsert, the cohort queries and review.decide
+fail with a database error.
+
+
+-------------------------------------------------------------------------------
+8. HEALTH
 -------------------------------------------------------------------------------
 
 pg_isready -U chronomap -d chronomap every 5 s, 10 retries. The store starts
@@ -184,7 +217,7 @@ only after the database is healthy (start order [building-blocks.txt, section
 
 
 -------------------------------------------------------------------------------
-7. BACKUP
+9. BACKUP
 -------------------------------------------------------------------------------
 
 Planned: a nightly pg_dump to a mounted volume with a documented restore. The
@@ -194,7 +227,7 @@ dictionaries or cohorts that were edited by hand.
 
 
 -------------------------------------------------------------------------------
-8. SIZING
+10. SIZING
 -------------------------------------------------------------------------------
 
 Design target: up to 1 million cohorts with the indexes in data model

@@ -49,6 +49,15 @@ cd deployments/docker && make db-migrate
 
 Without it the store logs a database error for every chat message and every log line, and the messages move to the retry topics until the tables exist (nothing is lost). The tables are in [data model](data-model#conversations).
 
+## Migration 0004: complete dialog {#migration-0004}
+
+Version 0.7 adds two columns to `conversation`, `completed_at` and `completed_by`, and an index on `completed_at` (`migrations/0004_dialog_complete.sql`, `ADD COLUMN IF NOT EXISTS`, so it can be run twice). The init scripts run it as `13-dialog-complete.sql` (Compose mount and Kubernetes `kustomization.yaml`), after 0003 and before `20-grants.sql`; no new table, so the grants need no change. An existing database needs it once with `make db-migrate`. Without it `conversation.complete` and the query `dialogs` fail with a database error, and the Command Centre shows an empty list.
+
+
+## Migration 0005: duplicate candidates {#migration-0005}
+
+Version 0.7 adds one column to `cohort`, `duplicate_of` (bigint, foreign key to `cohort(id)`, `ON DELETE SET NULL`), and a partial index on it (`migrations/0005_duplicate_candidates.sql`, `ADD COLUMN IF NOT EXISTS`, so it can be run twice). The store sets it when an agent proposes a cohort that matches a **published** one (same title ignoring case, start year within 1): the proposal is stored as a candidate that repeats that cohort, and the published cohort is not touched. The init scripts run it as `14-duplicate-candidates.sql` (Compose mount and Kubernetes `kustomization.yaml`), after 0004 and before `20-grants.sql`; no new table, so the grants need no change. An existing database needs it once with `make db-migrate`. Without it `cohort.upsert`, the cohort queries and `review.decide` fail with a database error.
+
 ## Health {#health}
 
 `pg_isready -U chronomap -d chronomap` every 5 s, 10 retries. The store starts only after the database is healthy ([start order](building-blocks#compose)).

@@ -164,8 +164,14 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if err := decode(env, &r); err != nil {
 		return bus.CommandResult{}, err
 	}
+	if r.Decision == bus.DecisionReplace || r.Decision == bus.DecisionMerge {
+		if r.Target != bus.TargetCohort {
+			return bus.CommandResult{}, invalid("%s applies to a cohort only", r.Decision)
+		}
+		return s.resolveDuplicate(ctx, tx, env, r.ID, r.Decision == bus.DecisionReplace)
+	}
 	if r.Decision != bus.DecisionApprove && r.Decision != bus.DecisionReject {
-		return bus.CommandResult{}, invalid("decision %q must be approve or reject", r.Decision)
+		return bus.CommandResult{}, invalid("decision %q must be approve, reject, replace or merge", r.Decision)
 	}
 	approve := r.Decision == bus.DecisionApprove
 
@@ -181,7 +187,7 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		if r.MinConfidence == nil || *r.MinConfidence < 0 || *r.MinConfidence > 1 {
 			return bus.CommandResult{}, invalid("min_confidence must be 0..1")
 		}
-		rows, err := tx.Query(ctx, `SELECT id FROM cohort WHERE status = 'needs_review' AND generated AND confidence >= $1
+		rows, err := tx.Query(ctx, `SELECT id FROM cohort WHERE status = 'needs_review' AND generated AND duplicate_of IS NULL AND confidence >= $1
 			ORDER BY id FOR UPDATE`, *r.MinConfidence)
 		if err != nil {
 			return bus.CommandResult{}, err
@@ -242,7 +248,8 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 // points at a rejected cohort (data model, 5.2 rule 6).
 func (s *Store) decideCohort(ctx context.Context, tx pgx.Tx, env bus.Envelope, id int64, approve bool) (int, error) {
 	var status string
-	err := tx.QueryRow(ctx, `SELECT status::text FROM cohort WHERE id = $1 FOR UPDATE`, id).Scan(&status)
+	var repeats int64
+	err := tx.QueryRow(ctx, `SELECT status::text, COALESCE(duplicate_of, 0) FROM cohort WHERE id = $1 FOR UPDATE`, id).Scan(&status, &repeats)
 	if err == pgx.ErrNoRows {
 		return 0, notFound("cohort %d does not exist", id)
 	}
@@ -251,6 +258,9 @@ func (s *Store) decideCohort(ctx context.Context, tx pgx.Tx, env bus.Envelope, i
 	}
 	next := bus.StatusRejected
 	if approve {
+		if repeats != 0 {
+			return 0, conflict("cohort %d repeats cohort %d; replace or merge it, or reject or delete it", id, repeats)
+		}
 		next = bus.StatusPublished
 	}
 	if status == next {

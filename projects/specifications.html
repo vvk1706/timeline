@@ -70,26 +70,27 @@
 </div>
 </div>
 <h1>Chronomap specification (hub)</h1>
-<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-27</p>
 <p>Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.</p>
-<p><span class="st partial">partial</span>Version 0.6 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.</p>
+<p><span class="st partial">partial</span>Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#how-to-read">1 How to read this set</a></li>
 <li><a href="#documents">2 Documents</a></li>
 <li class="l2"><a href="#general">2.1 General part</a></li>
 <li class="l2"><a href="#containers">2.2 Containers</a></li>
-<li><a href="#changes-06">3 Changes in 0.6</a></li>
-<li><a href="#changes-05">4 Changes in 0.5</a></li>
-<li><a href="#changes">5 Changes in 0.4</a></li>
-<li class="l2"><a href="#changes-structure">5.1 Structure</a></li>
-<li class="l2"><a href="#changes-decisions">5.2 Architecture decisions added</a></li>
-<li class="l2"><a href="#changes-containers">5.3 Containers and platform</a></li>
-<li class="l2"><a href="#changes-web">5.4 Product changes seen in the web container</a></li>
-<li class="l2"><a href="#changes-questions">5.5 Open questions added</a></li>
-<li class="l2"><a href="#changes-late">5.6 Later changes D22 to D26</a></li>
-<li class="l2"><a href="#decide-later">5.7 Decided later</a></li>
-<li><a href="#gaps">6 Not built yet</a></li>
-<li><a href="#v03">7 Version 0.3</a></li>
+<li><a href="#changes-07">3 Changes in 0.7</a></li>
+<li><a href="#changes-06">4 Changes in 0.6</a></li>
+<li><a href="#changes-05">5 Changes in 0.5</a></li>
+<li><a href="#changes">6 Changes in 0.4</a></li>
+<li class="l2"><a href="#changes-structure">6.1 Structure</a></li>
+<li class="l2"><a href="#changes-decisions">6.2 Architecture decisions added</a></li>
+<li class="l2"><a href="#changes-containers">6.3 Containers and platform</a></li>
+<li class="l2"><a href="#changes-web">6.4 Product changes seen in the web container</a></li>
+<li class="l2"><a href="#changes-questions">6.5 Open questions added</a></li>
+<li class="l2"><a href="#changes-late">6.6 Later changes D22 to D26</a></li>
+<li class="l2"><a href="#decide-later">6.7 Decided later</a></li>
+<li><a href="#gaps">7 Not built yet</a></li>
+<li><a href="#v03">8 Version 0.3</a></li>
 </ol></nav>
 <h2 id="how-to-read"><span class="n">1</span>How to read this set</h2>
 <p>The specification is split into a <strong>general part</strong> and one document per <strong>container</strong>. Every document exists in two forms from one source: <code>.txt</code> (79 columns, for terminals and diffs) and <code>.html</code> (linked). Cross references are written once and become file links in both forms; the build fails if a link or an anchor is broken (D21).</p>
@@ -128,7 +129,24 @@
 <tr><td><a href="spec/topics.html">topics</a></td><td>One-shot job that creates the topics.</td><td><strong>built</strong></td></tr>
 <tr><td><a href="spec/migrate.html">migrate</a></td><td>One-shot job that creates the schema.</td><td>planned (init scripts do it today)</td></tr>
 </tbody></table>
-<h2 id="changes-06"><span class="n">3</span>Changes in 0.6</h2>
+<h2 id="changes-07"><span class="n">3</span>Changes in 0.7</h2>
+<p>Version 0.7 refines the Agents tab and adds a review of stored dialogs to the Command Centre. Built and tested.</p>
+<ul>
+<li><strong>Candidate buttons.</strong> Each candidate has <strong>Accept</strong>, <strong>Reject</strong> and <strong>Delete</strong>. Delete removes the cohort, its links and its connections from the database for good (the existing <code>cohort.delete</code> command); Reject still keeps the row (<a href="spec/web-ui.html#agent-console">web UI</a>).
+</li>
+<li><strong>The dialog always shows its last record</strong>, without a script (CSS only).
+</li>
+<li><strong>Complete dialog.</strong> A button that completes the conversation and starts a new one. The messages were already stored, so the only new data is two columns on <code>conversation</code> (migration <code>0004_dialog_complete.sql</code>, <a href="spec/db.html#migration-0004">db</a>); new command <code>conversation.complete.v1</code> and query kind <code>dialogs</code> (<a href="spec/apis.html#bus-api">APIs</a>).
+</li>
+<li><strong>Command Centre, Agents tab:</strong> a Dialogs table with every completed dialog and its full text (<a href="spec/command-center.html#routes">command-center</a>).
+</li>
+<li><strong>Agents answer in the language of the person, with full descriptions.</strong> The concierge passes the person's own message on in the <code>research_topic</code> job (<code>message</code>); the researcher writes title, summary and display date in its language. Every summary has at least 120 words (what happened, then background, course of events, significance); a proposal with fewer than 100 words is dropped (<a href="spec/agents.html#roster">agents</a>).
+</li>
+<li><strong>A proposal that repeats a cohort already in the database is a candidate of its own, marked "already existed".</strong> Until now the store merged it silently into the existing cohort, so the person saw no new candidate. Now the existing cohort is left alone and the candidate carries a link to it (<code>duplicate_of</code>, migration <code>0005_duplicate_candidates.sql</code>, <a href="spec/db.html#migration-0005">db</a>). Its choices are <strong>Replace</strong> (the cohort gets the candidate's text, dates and links), <strong>Merge</strong> (the cohort keeps its text and gets the candidate's links and sources), <strong>Reject</strong> and <strong>Delete</strong>; <strong>Accept</strong> and "Approve all" skip it. Command <code>review.decide</code> gained the decisions <code>replace</code> and <code>merge</code>, <code>cohort.upsert</code> answers <code>duplicate_of</code> (<a href="spec/store.html#commands">store</a>, <a href="spec/web-ui.html#agent-console">web UI</a>).
+</li>
+<li><strong>Decision D30</strong> (<a href="spec/principles-goals.html#decisions">principles</a>).
+</li></ul>
+<h2 id="changes-06"><span class="n">4</span>Changes in 0.6</h2>
 <p>Version 0.6 builds the <strong>agents container</strong> and the <strong>human to AI dialog</strong>, and records every conversation. Everything below is built and tested; the notes say where it is specified.</p>
 <ul>
 <li><strong>A new container, <code>agents</code></strong> (<code>chronomap-agents:0.1</code>, <code>cmd/agents</code>): three agents, <strong>concierge</strong> (talks to the person, answers questions, hands research on), <strong>researcher</strong> (asks the model for dated, placed facts) and <strong>resolver</strong> (turns names into dictionary rows and proposes cohorts) (<a href="spec/agents.html#roster">agents</a>). They call the <strong>Gemini API</strong> over HTTPS (<a href="spec/agents.html#llm">LLM configuration</a>). The key is a mounted secret file; the container has no database and no inbound port, and joins a new network <code>internet</code> (outbound only).
@@ -146,7 +164,7 @@
 <li><strong>Decisions D28 and D29</strong> (<a href="spec/principles-goals.html#decisions">principles</a>).
 </li></ul>
 <p>Not part of 0.6: fetching and extracting from web pages (the researcher uses what the model knows, and says so on every source it attaches), the scheduler, the connection builder, agents-companion, and <code>job.control</code> (pause and cancel).</p>
-<h2 id="changes-05"><span class="n">4</span>Changes in 0.5</h2>
+<h2 id="changes-05"><span class="n">5</span>Changes in 0.5</h2>
 <p>Version 0.5 adds <strong>human editing of the data</strong> (goal G3, decision D7, now also D27). Everything below is built and tested; the notes say where it is specified.</p>
 <ul>
 <li><strong>A fourth tab, Edit</strong>, with the same layout as Map: the map, the query panel and the results list, plus an editor under the map (<a href="spec/web-ui.html#edit-tab">Edit tab</a>). One page edits all four data entities: <strong>cohort</strong>, <strong>entity</strong>, <strong>location</strong> and <strong>connection</strong>. Each can be created, changed and deleted.
@@ -166,15 +184,15 @@
 <li><strong>Scripts:</strong> unchanged in number (three) and within budget; <code>map.js</code> grew by one line (9.2 KB of 10 KB) so that the Edit tab opens a row with a normal page load.
 </li></ul>
 <p>Not part of 0.5: categories and connection categories are still edited by command only (the Edit tab has no category form), merging rows, undo and a history of edits (only the last edit is kept), and any login (Q25, Q14).</p>
-<h2 id="changes"><span class="n">5</span>Changes in 0.4</h2>
+<h2 id="changes"><span class="n">6</span>Changes in 0.4</h2>
 <p>Version 0.3 was one file of 19 sections and three appendices. Version 0.4 is rebuilt around what was done in the first four days. Five further changes (D22 to D26) were added afterwards and are described in <a href="specifications.html#changes-late">the section below</a>; they are <strong>specification only</strong> and the technology and architecture of each is decided later.</p>
-<h3 id="changes-structure"><span class="n">5.1</span>Structure</h3>
+<h3 id="changes-structure"><span class="n">6.1</span>Structure</h3>
 <ul>
 <li>One file became a constellation: six general documents and nine container documents. The old sections map as follows: 1-2 to principles; 3 and 6 to data model; 4 to event-driven design and building blocks; 5 and 14 to building blocks and the container documents; 7-8 to agents; 9-13 to web, web UI and APIs; 15-19 to quality and roadmap; Appendix A to the SQL schema in data model; Appendix B to building blocks; Appendix C to the repository layout.
 </li>
 <li>Documents are written once as Markdown-like sources in <code>projects/src</code> and generated by <code>projects/build.py</code>.
 </li></ul>
-<h3 id="changes-decisions"><span class="n">5.2</span>Architecture decisions added</h3>
+<h3 id="changes-decisions"><span class="n">6.2</span>Architecture decisions added</h3>
 <table><thead><tr><th>Id</th><th>Decision</th></tr></thead><tbody>
 <tr><td>D13</td><td>One Dockerfile per binary, next to its code.</td></tr>
 <tr><td>D14</td><td>Thin images of our own for Kafka and Kafka UI; shared settings baked in, per-deployment values in the descriptors.</td></tr>
@@ -187,7 +205,7 @@
 <tr><td>D21</td><td>The specification is a linked set built from one source.</td></tr>
 </tbody></table>
 <p>Also new: goal G13 and principles P1-P11 (<a href="spec/principles-goals.html#principles">principles</a>).</p>
-<h3 id="changes-containers"><span class="n">5.3</span>Containers and platform</h3>
+<h3 id="changes-containers"><span class="n">6.3</span>Containers and platform</h3>
 <ul>
 <li>New and built: <code>web</code> (image <code>chronomap-web:0.1</code>, 11 MB), <code>kafka-companion</code> (<code>timeline-kafka-companion:0.1</code>), the thin broker image <code>timeline-kafka:0.1</code>, the <code>topics</code> one-shot job, and the Kubernetes manifests with a NetworkPolicy. Built since: <code>db</code>, <code>db-companion</code> (<code>timeline-db-companion:0.1</code>) and <code>store</code> (<code>chronomap-store:0.1</code>). Networks <code>busnet</code>, <code>dbnet</code> and <code>uinet</code> exist; <code>internet</code> is planned.
 </li>
@@ -195,7 +213,7 @@
 </li>
 <li><code>topics</code> is a container in its own right; later it becomes <code>store topics</code>. <code>migrate</code> is specified as <code>store migrate</code>.
 </li></ul>
-<h3 id="changes-web"><span class="n">5.4</span>Product changes seen in the web container</h3>
+<h3 id="changes-web"><span class="n">6.4</span>Product changes seen in the web container</h3>
 <ul>
 <li>Map tab and Agents tab, both server-rendered with an inline SVG map; zoom, pan, live in-place query, hover link between list and map.
 </li>
@@ -205,9 +223,9 @@
 </li>
 <li>A third query list, <strong>Locations</strong>, next to Categories and Entities: search, multi-select, counts, bulk links, URL parameters <code>loc</code> and <code>ls</code>, a chip, and Cyrillic search (<a href="spec/web-ui.html#query-panel">query panel</a>, <a href="spec/apis.html#query-params">query string</a>). The Map page grew from 215 KB to 234 KB uncompressed.
 </li></ul>
-<h3 id="changes-questions"><span class="n">5.5</span>Open questions added</h3>
+<h3 id="changes-questions"><span class="n">6.5</span>Open questions added</h3>
 <p>Q17 (keep the free-range gauge or build the bucket ruler first) and Q18 (keep the mock seed as a demo dataset, which conflicts with D7). Q4 is answered in practice by D17. Q19 to Q24 belong to the later changes below. The full list is in <a href="spec/quality-roadmap.html#questions">quality and roadmap</a>.</p>
-<h3 id="changes-late"><span class="n">5.6</span>Later changes D22 to D26</h3>
+<h3 id="changes-late"><span class="n">6.6</span>Later changes D22 to D26</h3>
 <p>Status at the time of writing: D22 is built (no limits in the store and the schema); D23 is half built (db-companion exists, agents-companion does not); D25 is partly built (tables, <code>connection.upsert</code>, review); D24 and D26 are specification only. The choice of technology, packaging and vocabulary of the unbuilt parts is deferred on purpose.</p>
 <table><thead><tr><th>Id</th><th>Change</th><th>Where</th></tr></thead><tbody>
 <tr><td>D22</td><td>No limits on description fields. The 200-character limit on "what happened" is gone from the model, the extractor schema and the validator; the 500-character chat limit and 8 KB body limit stay as mock transport safeguards.</td><td><a href="spec/data-model.html#descriptions">data model</a>, <a href="spec/agents.html#extractor">agents</a></td></tr>
@@ -217,14 +235,14 @@
 <tr><td>D26</td><td>A connection builder agent that proposes candidate connections for review; it never publishes on its own.</td><td><a href="spec/agents.html#connections">agents</a></td></tr>
 </tbody></table>
 <p>Interfaces touched: new bus message types and planned topics (<code>settings.changed</code>, <code>agent.control</code>) in <a href="spec/event-driven-design.html#topics-planned">event-driven design</a> and <a href="spec/apis.html#bus-api">APIs</a>; proposed host ports 8087, 8082 and 8083; new milestones M7 to M9 in <a href="spec/quality-roadmap.html#roadmap">quality and roadmap</a>.</p>
-<h3 id="decide-later"><span class="n">5.7</span>Decided later</h3>
+<h3 id="decide-later"><span class="n">6.7</span>Decided later</h3>
 <table><thead><tr><th>Topic</th><th>Question</th></tr></thead><tbody>
 <tr><td>Connection vocabularies, effect form, time order, drawing and querying</td><td>Q19, Q20, Q21</td></tr>
 <tr><td>Database companion: tool, roles, replica</td><td>Q22</td></tr>
 <tr><td>Agents companion: observation channel and history</td><td>Q23</td></tr>
 <tr><td>Command-center: packaging, technology, authentication, command and topic names</td><td>Q24</td></tr>
 </tbody></table>
-<h2 id="gaps"><span class="n">6</span>Not built yet</h2>
+<h2 id="gaps"><span class="n">7</span>Not built yet</h2>
 <p>For orientation, the work that separates the current state from the target. Built since the first draft: <code>internal/bus</code>, the round trip web, Kafka, store, and the db and db-companion containers.</p>
 <ol>
 <li>The <code>migrate</code> job (<code>store migrate</code>) in place of the db init scripts (<a href="spec/migrate.html">migrate</a>), and the store on Kubernetes (<a href="spec/store.html#image">store</a>).
@@ -239,7 +257,7 @@
 </li>
 <li>A script and CSS budget decision for the map size (<a href="spec/quality-roadmap.html#performance">quality</a>).
 </li></ol>
-<h2 id="v03"><span class="n">7</span>Version 0.3</h2>
+<h2 id="v03"><span class="n">8</span>Version 0.3</h2>
 <p>The previous single-file specification (137 KB, sections 1-19 and appendices A-C) was replaced by this set. It remains in the git history before this change.</p>
 <div class="pn"><span>
 </span><span>

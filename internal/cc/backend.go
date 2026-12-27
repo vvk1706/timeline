@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"chronomap/internal/agents"
 	"chronomap/internal/bus"
 	"chronomap/internal/model"
 )
@@ -22,6 +23,42 @@ type EventRecord struct {
 	Payload   string    `json:"payload"`
 }
 
+// DialogRecord is one completed dialog between a person and the agents (v0.7).
+type DialogRecord struct {
+	ID          string
+	StartedBy   string
+	CreatedAt   time.Time
+	CompletedAt time.Time
+	CompletedBy string
+	Messages    int
+	First       string // start of the first message of the person
+}
+
+// DialogMessage is one stored message of a dialog.
+type DialogMessage struct {
+	At         time.Time
+	SenderKind string // user | agent
+	Sender     string
+	Recipient  string
+	Kind       string // message | handoff | llm_call | error
+	Content    string
+	Model      string
+	Tokens     int
+	LatencyMS  int
+}
+
+// AgentStatus is one agent on the Agents tab: its health from the heartbeat and the
+// tokens it has consumed, from the stored language-model calls.
+type AgentStatus struct {
+	Name        string
+	Online      bool
+	LastSeen    time.Time // zero = no heartbeat seen since the Command Centre started
+	Instance    string
+	Model       string
+	Tokens      int // all time
+	TokensToday int // since 00:00 UTC
+}
+
 // Backend provides data and events for the Command Centre.
 type Backend interface {
 	Entities() []model.Entity
@@ -29,27 +66,50 @@ type Backend interface {
 	Cohorts() []model.Cohort
 	Connections() []model.Connection
 	Events() []EventRecord
+	// Dialogs lists the completed dialogs, newest first; Dialog returns the
+	// messages of one of them, oldest first (nil when id is not a completed dialog).
+	Dialogs() []DialogRecord
+	Dialog(id string) []DialogMessage
+	// Agents returns one status per agent of the roster (v0.7).
+	Agents() []AgentStatus
+	// Conversations, Messages and AgentLogs return the newest rows (at most 200)
+	// of the tables conversation, conversation_message and agent_log (v0.7).
+	Conversations() []bus.ConversationRow
+	Messages() []bus.MessageRow
+	AgentLogs() []bus.AgentLogRow
 }
 
 // Timeouts and TTLs.
 const (
 	queryTimeout = 5 * time.Second
 	cacheTTL     = 30 * time.Second
+	// heartbeatTTL is how long after its last heartbeat an agent counts as online:
+	// the agents beat every 30 s, so three beats may be lost.
+	heartbeatTTL = 90 * time.Second
 )
+
+// beat is the last heartbeat of one agent container instance.
+type beat struct {
+	at       time.Time
+	instance string
+	model    string
+	types    []string
+}
 
 // RemoteBackend connects to Kafka to fetch data via query requests to store and captures live events.
 type RemoteBackend struct {
 	req *bus.Requester
 	log *slog.Logger
 
-	mu       sync.RWMutex
-	events   []EventRecord
+	mu        sync.RWMutex
+	events    []EventRecord
 	maxEvents int
+	beats     map[string]beat // by instance
 
-	entsCache  cache[[]model.Entity]
-	locsCache  cache[[]model.Location]
-	cohCache   cache[[]model.Cohort]
-	connCache  cache[[]model.Connection]
+	entsCache cache[[]model.Entity]
+	locsCache cache[[]model.Location]
+	cohCache  cache[[]model.Cohort]
+	connCache cache[[]model.Connection]
 }
 
 // NewRemoteBackend creates a new RemoteBackend.
@@ -61,7 +121,98 @@ func NewRemoteBackend(req *bus.Requester, log *slog.Logger) *RemoteBackend {
 		req:       req,
 		log:       log,
 		maxEvents: 500,
+		beats:     map[string]beat{},
 	}
+}
+
+// recordHeartbeat remembers the heartbeat of an agent container instance.
+func (b *RemoteBackend) recordHeartbeat(env bus.Envelope) {
+	var hb bus.AgentHeartbeat
+	if err := env.Decode(&hb); err != nil || hb.AgentID == "" {
+		return
+	}
+	b.mu.Lock()
+	b.beats[hb.AgentID] = beat{at: time.Now().UTC(), instance: hb.AgentID, model: hb.Model, types: hb.Types}
+	b.mu.Unlock()
+}
+
+// Agents returns one status per agent of the roster. An agent is online when an
+// instance that runs it has beaten within heartbeatTTL.
+func (b *RemoteBackend) Agents() []AgentStatus {
+	var usage []bus.AgentUsageRow
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindAgentUsage}, &usage, queryTimeout); err != nil {
+		b.log.Error("query agent usage", "err", err)
+	}
+	b.mu.RLock()
+	beats := make([]beat, 0, len(b.beats))
+	for _, h := range b.beats {
+		beats = append(beats, h)
+	}
+	b.mu.RUnlock()
+	return agentStatuses(beats, usage, time.Now().UTC())
+}
+
+// agentStatuses joins the heartbeats and the token usage per agent, roster first.
+func agentStatuses(beats []beat, usage []bus.AgentUsageRow, now time.Time) []AgentStatus {
+	names := agents.Names()
+	byName := map[string]*AgentStatus{}
+	var out []*AgentStatus
+	get := func(name string) *AgentStatus {
+		if s, ok := byName[name]; ok {
+			return s
+		}
+		s := &AgentStatus{Name: name}
+		byName[name] = s
+		out = append(out, s)
+		return s
+	}
+	for _, n := range names {
+		get(n)
+	}
+	for _, h := range beats {
+		for _, n := range h.types {
+			if s := get(n); h.at.After(s.LastSeen) {
+				s.LastSeen, s.Instance, s.Model = h.at, h.instance, h.model
+			}
+		}
+	}
+	for _, u := range usage {
+		s := get(u.Agent)
+		s.Tokens, s.TokensToday = u.Tokens, u.TokensToday
+	}
+	res := make([]AgentStatus, len(out))
+	for i, s := range out {
+		s.Online = !s.LastSeen.IsZero() && now.Sub(s.LastSeen) <= heartbeatTTL
+		res[i] = *s
+	}
+	return res
+}
+
+// Conversations fetches the newest rows of the conversation table. Not cached.
+func (b *RemoteBackend) Conversations() []bus.ConversationRow {
+	var rows []bus.ConversationRow
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConversations}, &rows, queryTimeout); err != nil {
+		b.log.Error("query conversations", "err", err)
+	}
+	return rows
+}
+
+// Messages fetches the newest rows of the conversation_message table. Not cached.
+func (b *RemoteBackend) Messages() []bus.MessageRow {
+	var rows []bus.MessageRow
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindMessages}, &rows, queryTimeout); err != nil {
+		b.log.Error("query conversation messages", "err", err)
+	}
+	return rows
+}
+
+// AgentLogs fetches the newest rows of the agent_log table. Not cached.
+func (b *RemoteBackend) AgentLogs() []bus.AgentLogRow {
+	var rows []bus.AgentLogRow
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindAgentLogs}, &rows, queryTimeout); err != nil {
+		b.log.Error("query agent logs", "err", err)
+	}
+	return rows
 }
 
 // RecordEvent records an incoming event from any subscribed topic.
@@ -216,6 +367,50 @@ func (b *RemoteBackend) Connections() []model.Connection {
 	})
 }
 
+// Dialogs fetches the completed dialogs from the store. Not cached: a dialog
+// completed a moment ago must be in the list.
+func (b *RemoteBackend) Dialogs() []DialogRecord {
+	var rows []bus.DialogView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindDialogs}, &rows, queryTimeout); err != nil {
+		b.log.Error("query dialogs", "err", err)
+		return nil
+	}
+	out := make([]DialogRecord, len(rows))
+	for i, r := range rows {
+		out[i] = DialogRecord{ID: r.ID, StartedBy: r.StartedBy, CreatedAt: r.CreatedAt, CompletedAt: r.CompletedAt,
+			CompletedBy: r.CompletedBy, Messages: r.Messages, First: r.First}
+	}
+	return out
+}
+
+// Dialog fetches the messages of one completed dialog.
+func (b *RemoteBackend) Dialog(id string) []DialogMessage {
+	if !hasDialog(b.Dialogs(), id) {
+		return nil
+	}
+	params, _ := json.Marshal(bus.ConversationParams{ID: id, Limit: 1000})
+	var rows []bus.ConversationMessageView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConversation, Params: params}, &rows, queryTimeout); err != nil {
+		b.log.Error("query dialog", "id", id, "err", err)
+		return nil
+	}
+	out := make([]DialogMessage, len(rows))
+	for i, r := range rows {
+		out[i] = DialogMessage{At: r.At, SenderKind: r.SenderKind, Sender: r.Sender, Recipient: r.Recipient, Kind: r.Kind,
+			Content: r.Content, Model: r.Model, Tokens: r.PromptTokens + r.CompletionTokens, LatencyMS: r.LatencyMS}
+	}
+	return out
+}
+
+func hasDialog(list []DialogRecord, id string) bool {
+	for _, d := range list {
+		if d.ID == id {
+			return true
+		}
+	}
+	return false
+}
+
 // Start connects to Kafka, runs reply requester and event listeners.
 func Start(ctx context.Context, brokers string, log *slog.Logger) (*RemoteBackend, func(), error) {
 	prod, err := bus.NewProducer(brokers)
@@ -254,6 +449,9 @@ func Start(ctx context.Context, brokers string, log *slog.Logger) (*RemoteBacken
 		listeners = append(listeners, l)
 		go l.Run(ctx, func(env bus.Envelope) {
 			b.RecordEvent(top, env)
+			if top == bus.TopicAgentHeartbeat {
+				b.recordHeartbeat(env)
+			}
 			if top == bus.TopicCohortPublished {
 				b.cohCache.clear()
 				b.connCache.clear()

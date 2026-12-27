@@ -62,13 +62,19 @@ func (r *resolver) handle(ctx context.Context, _ string, env bus.Envelope) error
 		return err
 	}
 
-	var review, setAside, skipped int
-	var titles []string
+	var review, setAside, skipped, repeats int
+	var titles, existing []string
 	for _, cand := range c.Candidates {
-		_, err := r.propose(ctx, cand, ents, locs)
+		res, err := r.propose(ctx, cand, ents, locs)
 		switch {
+		case err == nil && res.Duplicate:
+			// the store folded it into a candidate that already waits: nothing new to review
+			existing = append(existing, cand.Title)
 		case err == nil:
 			titles = append(titles, cand.Title)
+			if res.DuplicateOf != 0 {
+				repeats++ // it repeats a cohort in the database; the person chooses replace, merge, reject or delete
+			}
 			if cand.Confidence < 0.5 {
 				setAside++
 			} else {
@@ -86,21 +92,34 @@ func (r *resolver) handle(ctx context.Context, _ string, env bus.Envelope) error
 	if setAside > 0 {
 		summary += fmt.Sprintf(", %d were set aside as too uncertain", setAside)
 	}
+	if repeats > 0 {
+		summary += fmt.Sprintf(" (%d of them already exist in the database: replace or merge them)", repeats)
+	}
+	if len(existing) > 0 {
+		summary += fmt.Sprintf(", %d were already waiting for review and were not proposed again (%s)", len(existing), clip(strings.Join(existing, "; "), 300))
+	}
 	if skipped > 0 {
 		summary += fmt.Sprintf(", %d were refused by the store", skipped)
 	}
 	summary += "."
 	if review+setAside == 0 {
 		summary = fmt.Sprintf("None of the %d facts about \"%s\" could be stored.", len(c.Candidates), clip(c.Topic, 120))
+		if len(existing) > 0 {
+			summary = fmt.Sprintf("Nothing new to review for \"%s\": %d of %d facts were already waiting for review (%s)", clip(c.Topic, 120), len(existing), len(c.Candidates), clip(strings.Join(existing, "; "), 300))
+			if skipped > 0 {
+				summary += fmt.Sprintf(", %d were refused by the store", skipped)
+			}
+			summary += "."
+		}
 	}
 	r.env.Log.Info(Resolver, "resolve.done", summary, f)
 	if err := r.env.say(ctx, "result:"+env.MessageID, bus.ChatMessage{
-		ConversationID: c.ConversationID, Sender: Resolver, JobID: jobID, Content: summary, Data: raw(map[string]any{"titles": titles}),
+		ConversationID: c.ConversationID, Sender: Resolver, JobID: jobID, Content: summary, Data: raw(map[string]any{"titles": titles, "existing": existing}),
 	}, env.MessageID); err != nil {
 		return err
 	}
 	status := "done"
-	if review+setAside == 0 {
+	if review+setAside+len(existing) == 0 {
 		status = "failed"
 	}
 	return r.env.publishEvent(ctx, bus.TypeJobFinished, Resolver, jobID, bus.JobEvent{Level: bus.LogInfo, Step: "resolve", Status: status, Message: summary})
@@ -152,14 +171,16 @@ func (r *resolver) nameIndex(ctx context.Context, kind string, decode func(json.
 	return x, nil
 }
 
-// propose resolves one candidate and sends its cohort.upsert.
-func (r *resolver) propose(ctx context.Context, c bus.CandidateCohort, ents, locs index) (int64, error) {
+// propose resolves one candidate and sends its cohort.upsert. The result says
+// whether the store merged it into a candidate that already waits (Duplicate)
+// or kept it as a candidate that repeats a cohort in the database (DuplicateOf).
+func (r *resolver) propose(ctx context.Context, c bus.CandidateCohort, ents, locs index) (bus.CommandResult, error) {
 	t := r.env.storeTimeout()
 	entityID, ok := ents.find(c.Entity.Name)
 	if !ok {
 		res, err := r.env.Req.Command(ctx, bus.TypeEntityUpsert, bus.EntityUpsert{Kind: orOther(c.Entity.Kind), Name: strings.TrimSpace(c.Entity.Name), Status: "auto"}, t)
 		if err != nil {
-			return 0, wrap(err, res)
+			return res, wrap(err, res)
 		}
 		entityID = res.ID
 		ents.add(c.Entity.Name, entityID)
@@ -172,7 +193,7 @@ func (r *resolver) propose(ctx context.Context, c bus.CandidateCohort, ents, loc
 		}
 		res, err := r.env.Req.Command(ctx, bus.TypeLocationUpsert, up, t)
 		if err != nil {
-			return 0, wrap(err, res)
+			return res, wrap(err, res)
 		}
 		placeID = res.ID
 		locs.add(c.Place.Name, placeID)
@@ -186,9 +207,9 @@ func (r *resolver) propose(ctx context.Context, c bus.CandidateCohort, ents, loc
 		Sources: []bus.SourceRef{suggestedSource(c)},
 	}, t)
 	if err != nil {
-		return 0, wrap(err, res)
+		return res, wrap(err, res)
 	}
-	return res.ID, nil
+	return res, nil
 }
 
 func orOther(k string) string {

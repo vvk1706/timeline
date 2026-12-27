@@ -94,6 +94,7 @@ func newBackend() (*Backend, *fakeBus) {
 			{ID: 7, Title: "Old", Category: "art", Status: "published", Confidence: 0.9, Generated: true},
 			{ID: 8, Title: "New", Category: "art", Status: "needs_review", Confidence: 0.6, Generated: true},
 			{ID: 9, Title: "No", Category: "art", Status: "rejected", Confidence: 0.2, Generated: true},
+			{ID: 10, Title: "Again", Category: "art", Status: "needs_review", Confidence: 0.9, Generated: true, DuplicateOf: 1},
 		},
 	}
 	f.req = bus.NewRequester(f, "web-test", bus.TopicQueryReplies)
@@ -121,14 +122,40 @@ func TestReadsAreMappedFromQueryReplies(t *testing.T) {
 func TestCandidatesStatusMappingAndOrder(t *testing.T) {
 	b, _ := newBackend()
 	got := b.Candidates()
-	if len(got) != 3 || got[0].ID != 9 || got[2].ID != 7 { // newest first, like the mock
+	if len(got) != 4 || got[0].ID != 10 || got[3].ID != 7 { // newest first, like the mock
 		t.Fatalf("%+v", got)
 	}
-	want := map[int]string{7: "approved", 8: "pending", 9: "rejected"}
+	want := map[int]string{7: "approved", 8: "pending", 9: "rejected", 10: "pending"}
 	for _, c := range got {
 		if c.Status != want[c.ID] {
 			t.Errorf("%d: %s", c.ID, c.Status)
 		}
+		if wantDup := map[int]int{10: 1}[c.ID]; c.DuplicateOf != wantDup {
+			t.Errorf("%d repeats %d, want %d", c.ID, c.DuplicateOf, wantDup)
+		}
+	}
+}
+
+func TestResolveDuplicateSendsReplaceOrMerge(t *testing.T) {
+	b, f := newBackend()
+	if err := b.ResolveDuplicate(10, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ResolveDuplicate(10, false); err != nil {
+		t.Fatal(err)
+	}
+	var r bus.ReviewDecide
+	_ = f.commands[0].Decode(&r)
+	if f.commands[0].Type != bus.TypeReviewDecide || r.Target != bus.TargetCohort || r.ID != 10 || r.Decision != bus.DecisionReplace {
+		t.Fatalf("%+v", r)
+	}
+	_ = f.commands[1].Decode(&r)
+	if r.Decision != bus.DecisionMerge {
+		t.Fatalf("%+v", r)
+	}
+	f.failNext = true
+	if err := b.ResolveDuplicate(10, true); err == nil {
+		t.Fatal("a refusal must come back as an error")
 	}
 }
 
@@ -319,6 +346,26 @@ func TestManualEditsCarryTheEditorAndInvalidate(t *testing.T) {
 	b.Cohorts() // a save clears the caches, so the next read asks again
 	if f.queries != before+1 {
 		t.Fatal("cache not cleared by a manual edit")
+	}
+}
+
+func TestCompleteDialogSendsTheCommandAndDropsPendingMessages(t *testing.T) {
+	b, f := newBackend()
+	b.Say(testConv, "alice", "hello")
+	if err := b.CompleteDialog(testConv, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	var c bus.ConversationComplete
+	_ = f.commands[0].Decode(&c)
+	if f.commands[0].Type != bus.TypeConversationDone || c.ConversationID != testConv || c.CompletedBy != "alice" {
+		t.Fatalf("%+v %+v", f.commands[0], c)
+	}
+	if len(b.Chat(testConv)) != 1 {
+		t.Fatal("pending messages of the completed dialog must not stay")
+	}
+	f.failNext = true
+	if err := b.CompleteDialog(testConv, "alice"); err == nil {
+		t.Fatal("a refused completion must be an error")
 	}
 }
 

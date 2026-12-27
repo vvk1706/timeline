@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - JOB: MIGRATE
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The one-shot job that creates and upgrades the database schema and inserts the
@@ -119,7 +119,7 @@ removed only after a release in which nothing reads it.
     store cannot change the schema.
   - A failed migration leaves the transaction rolled back and the store does
     not start.
-  - Before a destructive migration take a pg_dump (backup [db.txt, section 7]).
+  - Before a destructive migration take a pg_dump (backup [db.txt, section 9]).
 
 
 -------------------------------------------------------------------------------

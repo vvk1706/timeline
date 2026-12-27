@@ -442,7 +442,7 @@ func TestDBQueries(t *testing.T) {
 	var lon float64
 	var status string
 	if err := tx.QueryRow(ctx, cohortSelect+` WHERE c.id = $1`, pid).Scan(new(int64), &title, new(string), new(string), new(string), &place, &lon, new(float64),
-		new(int), new(int), new(string), &status, new(float64), new(bool), new(int), new(string), new(*time.Time)); err != nil {
+		new(int), new(int), new(string), &status, new(float64), new(bool), new(int), new(int64), new(string), new(*time.Time)); err != nil {
 		t.Fatal(err)
 	}
 	if place != "Milan" || lon < 9.18 || lon > 9.2 || status != bus.StatusPublished {

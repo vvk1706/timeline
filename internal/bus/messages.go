@@ -180,6 +180,8 @@ const (
 	TargetCohortsAbove  = "cohorts_above" // batch: every pending generated cohort with confidence >= MinConfidence
 	DecisionApprove     = "approve"
 	DecisionReject      = "reject"
+	DecisionReplace     = "replace" // a candidate that repeats a cohort: its content replaces the existing cohort's (v0.7)
+	DecisionMerge       = "merge"   // ... or its links and sources are added to the existing cohort, which keeps its text (v0.7)
 	ActionCreate        = "create"
 	ActionUpdate        = "update"
 	ActionArchive       = "archive"
@@ -202,7 +204,10 @@ const (
 )
 
 // ReviewDecide approves or rejects a cohort or a connection, or approves a
-// batch. Approved cohorts become published.
+// batch. Approved cohorts become published. Replace and merge apply to one
+// candidate cohort that repeats an existing cohort (CohortView.DuplicateOf):
+// either way the candidate is removed and the existing cohort keeps its id,
+// status and connections.
 type ReviewDecide struct {
 	Target        string   `json:"target"`
 	ID            int64    `json:"id,omitempty"`
@@ -222,6 +227,15 @@ type RowDelete struct {
 	ID              int64  `json:"id"`
 	EditedBy        string `json:"edited_by"`
 	WithConnections bool   `json:"with_connections,omitempty"`
+}
+
+// ConversationComplete is the payload of conversation.complete.v1 (v0.7): the
+// person finishes the dialog. The messages stay in conversation_message; the
+// conversation is marked completed and web continues with a new conversation id.
+// Completing twice changes nothing.
+type ConversationComplete struct {
+	ConversationID string `json:"conversation_id"`
+	CompletedBy    string `json:"completed_by"`
 }
 
 // RawDocumentSave stores a cleaned document under its sha256 id; no effect if
@@ -244,6 +258,9 @@ type CommandResult struct {
 	IDs       []int64 `json:"ids,omitempty"`   // batch decisions
 	Count     int     `json:"count,omitempty"` // rows affected by a batch
 	Created   bool    `json:"created,omitempty"`
+	// DuplicateOf is set when a created cohort repeats a cohort that is already
+	// published: it waits for review beside it (v0.7).
+	DuplicateOf int64 `json:"duplicate_of,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -264,6 +281,8 @@ type CommandResult struct {
 //	connection_categories  active connection categories (v0.5)
 //	usage        params {"target": "entity|location|cohort|connection", "id": n}:
 //	             what still points at a row, to check before a delete (v0.5)
+//	conversation params {"id": "...", "limit": n}: the messages of one conversation (v0.6)
+//	dialogs      no params; the completed dialogs, newest first (v0.7)
 type QueryRun struct {
 	Kind   string          `json:"kind"`
 	Params json.RawMessage `json:"params,omitempty"`
@@ -332,6 +351,7 @@ type CohortView struct {
 	Confidence   float64       `json:"confidence"`
 	Generated    bool          `json:"generated"`
 	YearTo       int           `json:"year_to"`
+	DuplicateOf  int64         `json:"duplicate_of,omitempty"` // v0.7: the cohort this candidate repeats
 	EditedBy     string        `json:"edited_by,omitempty"`
 	EditedAt     *time.Time    `json:"edited_at,omitempty"`
 	Entities     []EntityRef   `json:"entities,omitempty"`
@@ -527,6 +547,73 @@ type ConversationMessageView struct {
 	LatencyMS        int       `json:"latency_ms,omitempty"`
 }
 
+// DialogView is one completed dialog in the list of the dialogs query (v0.7),
+// newest completion first. Its messages are read with the conversation query.
+type DialogView struct {
+	ID          string    `json:"id"`
+	StartedBy   string    `json:"started_by,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	CompletedAt time.Time `json:"completed_at"`
+	CompletedBy string    `json:"completed_by,omitempty"`
+	Messages    int       `json:"messages"`
+	First       string    `json:"first,omitempty"` // start of the first message of the person
+}
+
+// ConversationRow is one row of the conversation table (query conversations, v0.7);
+// CompletedAt is nil while the conversation is open.
+type ConversationRow struct {
+	ID            string     `json:"id"`
+	StartedBy     string     `json:"started_by,omitempty"`
+	CreatedAt     time.Time  `json:"created_at"`
+	LastMessageAt time.Time  `json:"last_message_at"`
+	CompletedAt   *time.Time `json:"completed_at,omitempty"`
+	CompletedBy   string     `json:"completed_by,omitempty"`
+}
+
+// MessageRow is one row of the conversation_message table (query
+// conversation_messages, v0.7). Content and Data are cut at 500 characters.
+type MessageRow struct {
+	ID               int64     `json:"id"`
+	MessageID        string    `json:"message_id"`
+	ConversationID   string    `json:"conversation_id"`
+	At               time.Time `json:"at"`
+	SenderKind       string    `json:"sender_kind"`
+	Sender           string    `json:"sender"`
+	Recipient        string    `json:"recipient,omitempty"`
+	Kind             string    `json:"kind"`
+	Content          string    `json:"content"`
+	JobID            string    `json:"job_id,omitempty"`
+	Model            string    `json:"model,omitempty"`
+	PromptTokens     int       `json:"prompt_tokens,omitempty"`
+	CompletionTokens int       `json:"completion_tokens,omitempty"`
+	LatencyMS        int       `json:"latency_ms,omitempty"`
+	Data             string    `json:"data,omitempty"`
+}
+
+// AgentLogRow is one row of the agent_log table (query agent_logs, v0.7). Message
+// and Data are cut at 500 characters.
+type AgentLogRow struct {
+	ID             int64     `json:"id"`
+	MessageID      string    `json:"message_id"`
+	At             time.Time `json:"at"`
+	Level          string    `json:"level"`
+	Agent          string    `json:"agent"`
+	Instance       string    `json:"instance,omitempty"`
+	Event          string    `json:"event"`
+	Message        string    `json:"message"`
+	ConversationID string    `json:"conversation_id,omitempty"`
+	JobID          string    `json:"job_id,omitempty"`
+	Data           string    `json:"data,omitempty"`
+}
+
+// AgentUsageRow is the tokens one agent has consumed (query agent_usage, v0.7):
+// all time, and since 00:00 UTC today.
+type AgentUsageRow struct {
+	Agent       string `json:"agent"`
+	Tokens      int    `json:"tokens"`
+	TokensToday int    `json:"tokens_today"`
+}
+
 // ---------------------------------------------------------------------------
 // Research pipeline messages of the agents container (v0.6).
 // ---------------------------------------------------------------------------
@@ -537,6 +624,7 @@ const JobResearchTopic = "research_topic"
 // ResearchParams are the Params of a job.requested.v1 of type research_topic.
 type ResearchParams struct {
 	Topic          string `json:"topic"`
+	Message        string `json:"message,omitempty"`         // the person's own message; the proposals are written in its language
 	ConversationID string `json:"conversation_id,omitempty"` // where the agents report back
 	RequestedBy    string `json:"requested_by,omitempty"`
 	MaxItems       int    `json:"max_items,omitempty"` // 0 = the researcher's default

@@ -6,6 +6,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jackc/pgx/v5"
+
 	"chronomap/internal/bus"
 )
 
@@ -157,6 +159,188 @@ func (s *Store) queryConversation(ctx context.Context, p bus.ConversationParams,
 			return 0, nil, err
 		}
 		v.At = at
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// conversationComplete marks a conversation as completed by a person (v0.7). The
+// messages stay where they are; web continues with a new conversation id.
+// Completing a completed conversation changes nothing; a conversation that has no
+// row yet gets one.
+func (s *Store) conversationComplete(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.CommandResult, error) {
+	var c bus.ConversationComplete
+	if err := decode(env, &c); err != nil {
+		return bus.CommandResult{}, err
+	}
+	c.CompletedBy = strings.TrimSpace(c.CompletedBy)
+	if c.ConversationID == "" || len(c.ConversationID) > maxIDLen {
+		return bus.CommandResult{}, invalid("conversation_id is required and at most %d characters", maxIDLen)
+	}
+	if c.CompletedBy == "" {
+		return bus.CommandResult{}, invalid("completing a dialog needs completed_by: it is made by a person")
+	}
+	// An upsert: a message of the person may still be on its way through Kafka, and the
+	// row must then already be marked when HandleChat finds it (HandleChat never clears it).
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO conversation (id, created_at, last_message_at, completed_at, completed_by)
+		VALUES ($1, now(), now(), now(), $2)
+		ON CONFLICT (id) DO UPDATE SET completed_at = COALESCE(conversation.completed_at, EXCLUDED.completed_at),
+		       completed_by = COALESCE(conversation.completed_by, EXCLUDED.completed_by)`,
+		c.ConversationID, c.CompletedBy); err != nil {
+		return bus.CommandResult{}, err
+	}
+	return bus.CommandResult{}, nil
+}
+
+// tableCap is the most rows of one table query of the Command Centre (v0.7); the
+// newest rows come first.
+const tableCap = 200
+
+// tableWindow returns the total of a capped table and the LIMIT for this page.
+func tableWindow(count, offset, limit int) (total, lim int) {
+	total = min(count, tableCap)
+	return total, max(min(limit, tableCap-offset), 0)
+}
+
+// queryConversations returns the rows of the conversation table, newest activity first.
+func (s *Store) queryConversations(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var count int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM conversation`).Scan(&count); err != nil {
+		return 0, nil, err
+	}
+	total, lim := tableWindow(count, offset, limit)
+	rows, err := s.DB.Query(ctx, `
+		SELECT id, COALESCE(started_by, ''), created_at, last_message_at, completed_at, COALESCE(completed_by, '')
+		FROM conversation ORDER BY last_message_at DESC, id OFFSET $1 LIMIT $2`, offset, lim)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.ConversationRow
+		if err := rows.Scan(&v.ID, &v.StartedBy, &v.CreatedAt, &v.LastMessageAt, &v.CompletedAt, &v.CompletedBy); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryMessages returns the rows of the conversation_message table, newest first.
+// Content and data are cut at 500 characters.
+func (s *Store) queryMessages(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var count int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM conversation_message`).Scan(&count); err != nil {
+		return 0, nil, err
+	}
+	total, lim := tableWindow(count, offset, limit)
+	rows, err := s.DB.Query(ctx, `
+		SELECT id, message_id::text, conversation_id, at, sender_kind, sender, COALESCE(recipient, ''), kind,
+		       left(content, 500), COALESCE(job_id, ''), COALESCE(model, ''), COALESCE(prompt_tokens, 0),
+		       COALESCE(completion_tokens, 0), COALESCE(latency_ms, 0), COALESCE(left(data::text, 500), '')
+		FROM conversation_message ORDER BY id DESC OFFSET $1 LIMIT $2`, offset, lim)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.MessageRow
+		if err := rows.Scan(&v.ID, &v.MessageID, &v.ConversationID, &v.At, &v.SenderKind, &v.Sender, &v.Recipient, &v.Kind,
+			&v.Content, &v.JobID, &v.Model, &v.PromptTokens, &v.CompletionTokens, &v.LatencyMS, &v.Data); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryAgentLogs returns the rows of the agent_log table, newest first. Message and
+// data are cut at 500 characters.
+func (s *Store) queryAgentLogs(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var count int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM agent_log`).Scan(&count); err != nil {
+		return 0, nil, err
+	}
+	total, lim := tableWindow(count, offset, limit)
+	rows, err := s.DB.Query(ctx, `
+		SELECT id, message_id::text, at, level, agent, COALESCE(instance, ''), event, left(message, 500),
+		       COALESCE(conversation_id, ''), COALESCE(job_id, ''), COALESCE(left(data::text, 500), '')
+		FROM agent_log ORDER BY id DESC OFFSET $1 LIMIT $2`, offset, lim)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.AgentLogRow
+		if err := rows.Scan(&v.ID, &v.MessageID, &v.At, &v.Level, &v.Agent, &v.Instance, &v.Event, &v.Message,
+			&v.ConversationID, &v.JobID, &v.Data); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return total, out, rows.Err()
+}
+
+// queryAgentUsage sums the tokens of the language-model calls of every agent that
+// has made one: all time, and since 00:00 UTC today.
+func (s *Store) queryAgentUsage(ctx context.Context) (int, []json.RawMessage, error) {
+	rows, err := s.DB.Query(ctx, `
+		SELECT sender,
+		       COALESCE(sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0)), 0),
+		       COALESCE(sum(COALESCE(prompt_tokens, 0) + COALESCE(completion_tokens, 0))
+		                FILTER (WHERE at >= date_trunc('day', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'), 0)
+		FROM conversation_message WHERE sender_kind = 'agent' AND kind = 'llm_call'
+		GROUP BY sender ORDER BY sender`)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.AgentUsageRow
+		if err := rows.Scan(&v.Agent, &v.Tokens, &v.TokensToday); err != nil {
+			return 0, nil, err
+		}
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return len(out), out, rows.Err()
+}
+
+// queryDialogs lists the completed conversations that have messages, newest
+// completion first.
+func (s *Store) queryDialogs(ctx context.Context, offset, limit int) (int, []json.RawMessage, error) {
+	var total int
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM conversation c WHERE c.completed_at IS NOT NULL
+		AND EXISTS (SELECT 1 FROM conversation_message m WHERE m.conversation_id = c.id)`).Scan(&total); err != nil {
+		return 0, nil, err
+	}
+	rows, err := s.DB.Query(ctx, `
+		SELECT c.id, COALESCE(c.started_by, ''), c.created_at, c.completed_at, COALESCE(c.completed_by, ''),
+		       (SELECT count(*) FROM conversation_message m WHERE m.conversation_id = c.id),
+		       COALESCE((SELECT left(m.content, 200) FROM conversation_message m
+		                 WHERE m.conversation_id = c.id AND m.sender_kind = 'user' ORDER BY m.at, m.id LIMIT 1), '')
+		FROM conversation c WHERE c.completed_at IS NOT NULL
+		  AND EXISTS (SELECT 1 FROM conversation_message m WHERE m.conversation_id = c.id)
+		ORDER BY c.completed_at DESC, c.id OFFSET $1 LIMIT $2`, offset, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.DialogView
+		if err := rows.Scan(&v.ID, &v.StartedBy, &v.CreatedAt, &v.CompletedAt, &v.CompletedBy, &v.Messages, &v.First); err != nil {
+			return 0, nil, err
+		}
 		b, _ := json.Marshal(v)
 		out = append(out, b)
 	}

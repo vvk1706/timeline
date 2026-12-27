@@ -14,9 +14,9 @@ Project name `timeline`. Files: `docker-compose.yml`, `docker-compose.debug.yml`
 | `kafka` | | `timeline-kafka:0.1` (built from `kafka/`) | none (`127.0.0.1:9094` with the debug override) | busnet | |
 | `topics` | | same image, entrypoint `create-topics.sh` | | busnet | kafka healthy; `restart: "no"` |
 | `kafka-companion` | `timeline-kafka-companion` | `timeline-kafka-companion:0.1` (Kafka UI v0.7.2) | `127.0.0.1:8081` | busnet, uinet | kafka healthy |
-| `web` | `timeline-web` | `chronomap-web:0.1` | `127.0.0.1:${WEB_PORT:-8086}` -> 8080 | busnet, uinet | store started |
-| `store` | `timeline-store` | `chronomap-store:0.1` | none (health `:8081` inside) | busnet, dbnet | kafka healthy, db healthy |
-| `agents` | `timeline-agents` | `chronomap-agents:0.1` | none (health `:8082` inside) | busnet, internet | kafka healthy |
+| `web` | `timeline-web` | `chronomap-web:0.7` | `127.0.0.1:${WEB_PORT:-8086}` -> 8080 | busnet, uinet | store started |
+| `store` | `timeline-store` | `chronomap-store:0.7` | none (health `:8081` inside) | busnet, dbnet | kafka healthy, db healthy |
+| `agents` | `timeline-agents` | `chronomap-agents:0.7` | none (health `:8082` inside) | busnet, internet | kafka healthy |
 | `db` | `timeline-db` | `postgis/postgis:16-3.4` | none | dbnet | |
 | `db-companion` | `timeline-db-companion` | `timeline-db-companion:0.1` (pgAdmin 9.15) | `127.0.0.1:${DB_COMPANION_PORT:-8082}` -> 8080 | dbnet, uinet | db healthy |
 
@@ -38,7 +38,7 @@ Networks: `busnet` (Kafka), `dbnet` (internal, database), `uinet` (published por
 | `make secrets` | Generate random passwords once, plus the pgpass file for pgAdmin |
 | `make db` | Generate secrets, build and start `db` and `db-companion` (http://127.0.0.1:8082; login `admin@example.org` and `secrets/pgadmin_password`) |
 | `make db-psql` | psql as the owner inside the db container |
-| `make db-migrate` | Apply `migrations/0002_manual_edit.sql` and `migrations/0003_conversations.sql` to an existing database (idempotent) |
+| `make db-migrate` | Apply `migrations/0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql` and `0005_duplicate_candidates.sql` to an existing database (idempotent; also in `deployments/k8s`) |
 | `make gemini-key KEY=...` | Store the Gemini API key in `secrets/gemini_api_key` (a file, never an environment value) |
 | `make agents` | Build and (re)start the `agents` container (run after `gemini-key`) |
 | `make db-reset` | Remove `db`, `db-companion` and their volumes; schema and mock data are re-applied on the next `make db` |
@@ -119,9 +119,9 @@ replication factors 1. Compose adds `KAFKA_ADVERTISED_LISTENERS` and `KAFKA_CONT
 
 | Image | Build | Notes |
 |---|---|---|
-| `chronomap-web:0.1` | `docker build -f cmd/web/Dockerfile .` | `golang:1.23-alpine` build, `CGO_ENABLED=0`, `distroless/static-debian12:nonroot`, `HTTP_ADDR=:8080`, `EXPOSE 8080` |
-| `chronomap-store:0.1` | `docker build -f cmd/store/Dockerfile .` | Same pattern, `GOTOOLCHAIN=auto`, `HEALTH_ADDR=:8081` |
-| `chronomap-agents:0.1` | `docker build -f cmd/agents/Dockerfile .` | Same pattern, `HEALTH_ADDR=:8082` |
+| `chronomap-web:0.7` | `docker build -f cmd/web/Dockerfile .` | `golang:1.23-alpine` build, `CGO_ENABLED=0`, `distroless/static-debian12:nonroot`, `HTTP_ADDR=:8080`, `EXPOSE 8080` |
+| `chronomap-store:0.7` | `docker build -f cmd/store/Dockerfile .` | Same pattern, `GOTOOLCHAIN=auto`, `HEALTH_ADDR=:8081` |
+| `chronomap-agents:0.7` | `docker build -f cmd/agents/Dockerfile .` | Same pattern, `HEALTH_ADDR=:8082` |
 | `timeline-kafka:0.1` | `make -C kafka broker` | `apache/kafka:3.8.0` |
 | `timeline-kafka-companion:0.1` | `make -C kafka companion` | `provectuslabs/kafka-ui:v0.7.2`, cluster name `timeline`, dynamic config off |
 | `timeline-db-companion:0.1` | `docker build db/companion` | `dpage/pgadmin4:9.15`, server mode, database pre-registered |
@@ -144,7 +144,7 @@ and renders with `--load-restrictor LoadRestrictionsNone` because the topic scri
 | `db/db.yaml` | Headless Service `db`, StatefulSet `db` (PostGIS, 5 Gi PVC, secrets mounted at `/run/secrets`, init scripts from ConfigMap `db-initdb`) |
 | `db/db-companion.yaml` | pgAdmin, NodePort 31082 |
 | `db/networkpolicy.yaml` | `db-clients-only`: only pods labelled `timeline/db-client=true` may reach `db:5432` |
-| `db/kustomization.yaml` | Generates `db-initdb` from the same files as the compose init mounts (including `0002_manual_edit.sql` and `0003_conversations.sql`) |
+| `db/kustomization.yaml` | Generates `db-initdb` from the same files as the compose init mounts (including `0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql` and `0005_duplicate_candidates.sql`) |
 
 Make targets (`deployments/k8s/Makefile`): `image` (builds `web`, `store`, `agents` and Kafka images), `gemini-secret KEY=...` (stores the key as Secret `gemini-secrets`; restart the pod afterwards), `up` (requires `make db` and `make image` first), `topics`, `debug`, `ui`, `web`, `down`, `logs`, `ps`, `reset`, `render`, and for the
 database `db-image`, `db-secrets`, `db`, `db-ui`, `db-psql`, `db-down`, `db-reset`. `make web` port-forwards to `http://127.0.0.1:8086`.

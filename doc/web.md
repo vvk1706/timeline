@@ -24,9 +24,10 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 |---|---|---|
 | `GET /` | redirect | 303 to `/map` |
 | `GET /map` | `mapPage` | Map tab: query panel, map, result list, selected cohort |
+| `POST /agents/complete` | `completeDialog` | Complete dialog (v0.7): `Backend.CompleteDialog(conversation, editor)`; on success the cookie gets a new conversation id. Redirects to `/agents?dnotice=...#chat-end` |
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
-| `POST /agents/review` | `review` | `action` = `approve`, `reject` (with `id`) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
+| `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete` (all three with `id`; delete calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database, v0.7) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
 | `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
 | `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
 | `POST /edit/{kind}/delete` | `editDelete` | Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, `Origin` check) |
@@ -76,7 +77,7 @@ Page content (`pageData`):
   every 4 seconds and returns to `#chat-end`. The text box is a `textarea`.
 * If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
   a failed publish shows an error note in the chat.
-* **Review list**: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
+* **Review list**: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
   candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
 * A badge on the tab shows the pending count.
 
@@ -100,7 +101,8 @@ Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections a
 | `Candidates` | pending/approved/rejected, newest first | kind `candidates`, cached 30 s, reversed, status mapped |
 | `Chat(conv)` / `Say(conv, by, text)` | `Say` runs a pretend agent: matches a topic pool and queues candidates with confidence; the history is in memory | `Say` publishes `chat.message.v1`; `Chat` queries `conversation` and adds the person's not yet stored messages for up to 10 minutes |
 | `Review` | changes the candidate's status; approved ones become published cohorts | `review.decide.v1` target `cohort`; clears caches |
-| `ApproveAbove` | approves pending candidates `>= min` | `review.decide.v1` target `cohorts_above`; returns `count` |
+| `ResolveDuplicate(id, replace)` | settles a candidate that repeats a cohort: `replace` overwrites that cohort, otherwise it is merged; the candidate is removed (0.7) | `review.decide.v1` target `cohort`, decision `replace` or `merge`; clears caches; returns the store's refusal as an error |
+| `ApproveAbove` | approves pending candidates `>= min` (never one that repeats a cohort) | `review.decide.v1` target `cohorts_above`; returns `count` |
 
 ### Caching in `remote.Backend`
 

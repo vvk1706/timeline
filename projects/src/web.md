@@ -15,7 +15,7 @@ Related documents: the pages, forms and scripts are specified in [web UI](web-ui
 | Capability | State |
 |---|---|
 | Map tab: map, query panel, results, selected card | built |
-| Agents tab: map, dialog with the agents, review (approve, reject, approve all) | built (0.6: real agents over Kafka; the mock agent without `KAFKA_BROKERS`) |
+| Agents tab: map, dialog with the agents, review (accept, reject, delete, accept all), complete dialog | built (0.6: real agents over Kafka; the mock agent without `KAFKA_BROKERS`) |
 | Zoom and pan, live in-place query, hover link, time gauge | built |
 | Static assets embedded in the binary, `/healthz`, health command | built |
 | Security headers, request body limit, HTML escaping | built |
@@ -39,6 +39,9 @@ D16. Handlers depend only on the interface `web.Backend`. Two types implement it
 | `Cohort(id)` | One cohort, for the selected card. | `query.requests` kind `cohort`, or the cached list |
 | `Candidates()` | Candidates with status pending, approved or rejected. | `query.requests` kind `candidates` (job projection planned) |
 | `Chat(conv)`, `Say(conv, by, text)` | The dialog of one conversation. `Say` publishes the person's message (0.6). | `chat.messages` publish (built); `Chat` is the `conversation` query plus the person's own messages that the store has not stored yet (shown for at most 10 minutes). web never creates a job: the concierge does. |
+| `CompleteDialog(conv, by)` | Completes the dialog (0.7, D30). | `store.commands` `conversation.complete.v1`, with `reply_to`; the pending messages of the conversation are dropped. The mock keeps the dialog in memory and starts again with the greeting. |
+| `Delete(by, "cohort", id, true)` (Delete button on a candidate, 0.7) | Removes a candidate. | `cohort.delete.v1` with `with_connections`; the mock also removes agent candidates. |
+| `ResolveDuplicate(id, replace)` (0.7) | Replace or merge a candidate that repeats a cohort in the database; the candidate is removed. | `review.decide` with decision `replace` or `merge`; the cache is cleared after the answer; the mock does the same in memory |
 | `Review(id, approve)`, `ApproveAbove(min)` | Decisions. | `store.commands` `review.decide.v1`, with `reply_to`; the cache is cleared after the answer |
 | `Categories()` | The editable categories. | `query.requests` kind `categories`; cached 60 s |
 

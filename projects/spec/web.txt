@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: WEB
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The presentation container. Server-rendered HTML pages with an inline SVG Earth
@@ -94,8 +94,8 @@ event-driven design [event-driven-design.txt, section 7].
   | selected card                         |                                   |
   +---------------------------------------+-----------------------------------+
   | Agents tab: map, dialog with the      | built (0.6: real agents over      |
-  | agents, review (approve, reject,      | Kafka; the mock agent without     |
-  | approve all)                          | KAFKA_BROKERS)                    |
+  | agents, review (accept, reject,       | Kafka; the mock agent without     |
+  | delete, accept all), complete dialog  | KAFKA_BROKERS)                    |
   +---------------------------------------+-----------------------------------+
   | Zoom and pan, live in-place query,    | built                             |
   | hover link, time gauge                |                                   |
@@ -153,42 +153,62 @@ mock.Backend (internal/mock) and remote.Backend (internal/remote), chosen in
 cmd/web/main.go by KAFKA_BROKERS. No handler changed when the second one
 arrived.
 
-  +-------------------------+----------------------+--------------------------+
-  | Method                  | Meaning              | Future bus counterpart   |
-  +=========================+======================+==========================+
-  | Cohorts()               | All published        | query.requests kind      |
-  |                         | cohorts.             | cohorts; cached 30 s,    |
-  |                         |                      | cleared by               |
-  |                         |                      | cohort.published         |
-  +-------------------------+----------------------+--------------------------+
-  | Cohort(id)              | One cohort, for the  | query.requests kind      |
-  |                         | selected card.       | cohort, or the cached    |
-  |                         |                      | list                     |
-  +-------------------------+----------------------+--------------------------+
-  | Candidates()            | Candidates with      | query.requests kind      |
-  |                         | status pending,      | candidates (job          |
-  |                         | approved or          | projection planned)      |
-  |                         | rejected.            |                          |
-  +-------------------------+----------------------+--------------------------+
-  | Chat(conv), Say(conv,   | The dialog of one    | chat.messages publish    |
-  | by, text)               | conversation. Say    | (built); Chat is the     |
-  |                         | publishes the        | conversation query plus  |
-  |                         | person's message     | the person's own         |
-  |                         | (0.6).               | messages that the store  |
-  |                         |                      | has not stored yet       |
-  |                         |                      | (shown for at most 10    |
-  |                         |                      | minutes). web never      |
-  |                         |                      | creates a job: the       |
-  |                         |                      | concierge does.          |
-  +-------------------------+----------------------+--------------------------+
-  | Review(id, approve),    | Decisions.           | store.commands           |
-  | ApproveAbove(min)       |                      | review.decide.v1, with   |
-  |                         |                      | reply_to; the cache is   |
-  |                         |                      | cleared after the answer |
-  +-------------------------+----------------------+--------------------------+
-  | Categories()            | The editable         | query.requests kind      |
-  |                         | categories.          | categories; cached 60 s  |
-  +-------------------------+----------------------+--------------------------+
+  +--------------------------+--------------------+---------------------------+
+  | Method                   | Meaning            | Future bus counterpart    |
+  +==========================+====================+===========================+
+  | Cohorts()                | All published      | query.requests kind       |
+  |                          | cohorts.           | cohorts; cached 30 s,     |
+  |                          |                    | cleared by                |
+  |                          |                    | cohort.published          |
+  +--------------------------+--------------------+---------------------------+
+  | Cohort(id)               | One cohort, for    | query.requests kind       |
+  |                          | the selected card. | cohort, or the cached     |
+  |                          |                    | list                      |
+  +--------------------------+--------------------+---------------------------+
+  | Candidates()             | Candidates with    | query.requests kind       |
+  |                          | status pending,    | candidates (job           |
+  |                          | approved or        | projection planned)       |
+  |                          | rejected.          |                           |
+  +--------------------------+--------------------+---------------------------+
+  | Chat(conv), Say(conv,    | The dialog of one  | chat.messages publish     |
+  | by, text)                | conversation. Say  | (built); Chat is the      |
+  |                          | publishes the      | conversation query plus   |
+  |                          | person's message   | the person's own messages |
+  |                          | (0.6).             | that the store has not    |
+  |                          |                    | stored yet (shown for at  |
+  |                          |                    | most 10 minutes). web     |
+  |                          |                    | never creates a job: the  |
+  |                          |                    | concierge does.           |
+  +--------------------------+--------------------+---------------------------+
+  | CompleteDialog(conv, by) | Completes the      | store.commands            |
+  |                          | dialog (0.7, D30). | conversation.complete.v1, |
+  |                          |                    | with reply_to; the        |
+  |                          |                    | pending messages of the   |
+  |                          |                    | conversation are dropped. |
+  |                          |                    | The mock keeps the dialog |
+  |                          |                    | in memory and starts      |
+  |                          |                    | again with the greeting.  |
+  +--------------------------+--------------------+---------------------------+
+  | Delete(by, "cohort", id, | Removes a          | cohort.delete.v1 with     |
+  | true) (Delete button on  | candidate.         | with_connections; the     |
+  | a candidate, 0.7)        |                    | mock also removes agent   |
+  |                          |                    | candidates.               |
+  +--------------------------+--------------------+---------------------------+
+  | ResolveDuplicate(id,     | Replace or merge a | review.decide with        |
+  | replace) (0.7)           | candidate that     | decision replace or       |
+  |                          | repeats a cohort   | merge; the cache is       |
+  |                          | in the database;   | cleared after the answer; |
+  |                          | the candidate is   | the mock does the same in |
+  |                          | removed.           | memory                    |
+  +--------------------------+--------------------+---------------------------+
+  | Review(id, approve),     | Decisions.         | store.commands            |
+  | ApproveAbove(min)        |                    | review.decide.v1, with    |
+  |                          |                    | reply_to; the cache is    |
+  |                          |                    | cleared after the answer  |
+  +--------------------------+--------------------+---------------------------+
+  | Categories()             | The editable       | query.requests kind       |
+  |                          | categories.        | categories; cached 60 s   |
+  +--------------------------+--------------------+---------------------------+
 
 remote.Backend keeps the last good value of each cache, so a stopped store does
 not blank the pages. The remote backend shows only what the database holds

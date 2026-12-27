@@ -31,7 +31,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: timeline-agents
-          image: chronomap-agents:0.1
+          image: chronomap-agents:0.7
           imagePullPolicy: IfNotPresent
           ports:
             - { name: health, containerPort: 8082 }

@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: store</h1>
-<p class="muted">Chronomap project specification, version 0.6 (draft), 2026-12-26</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-27</p>
 <p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
 <p><span class="st partial">partial</span>Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -115,12 +115,13 @@
 <table><thead><tr><th>Command</th><th>Effect</th></tr></thead><tbody>
 <tr><td><code>raw_document.save</code> (built)</td><td>Insert a cleaned document keyed by its sha256 id; no effect if it exists.</td></tr>
 <tr><td><code>entity.upsert</code>, <code>location.upsert</code> (built)</td><td>Create or update a dictionary row with names, life span, external ids, status and <code>created_by_job</code>. Emits <code>dictionary.changed</code>. With <code>edited_by</code> it is a manual edit (<a href="store.html#manual-edit">below</a>).</td></tr>
-<tr><td><code>cohort.upsert</code> (built)</td><td>Create or merge a cohort with its sources; applies the publish policy of the sender's status (<a href="agents.html#publishing">agents</a>). Emits <code>cohort.published</code>.</td></tr>
-<tr><td><code>review.decide</code> (built)</td><td>Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (<code>cohorts_above</code>). Approved cohorts become <code>published</code>. Merge and pick are planned.</td></tr>
+<tr><td><code>cohort.upsert</code> (built)</td><td>Create or merge a cohort with its sources; applies the publish policy of the sender's status (<a href="agents.html#publishing">agents</a>). Emits <code>cohort.published</code>. A proposal that matches a candidate is merged into it. Since 0.7 a proposal that matches a <strong>published</strong> cohort is not merged into it: the published cohort stays as it is, and the proposal becomes a candidate of its own with <code>duplicate_of</code> set (migration <code>0005</code>, <a href="db.html#migration-0005">db</a>); the answer carries <code>duplicate_of</code>.</td></tr>
+<tr><td><code>review.decide</code> (built)</td><td>Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (<code>cohorts_above</code>). Approved cohorts become <code>published</code>. Since 0.7 the decisions <code>replace</code> and <code>merge</code> settle a candidate that repeats a published cohort: <code>replace</code> copies the candidate's text, dates and links onto that cohort, <code>merge</code> only adds its links and sources; either way the cohort keeps its id, status and connections and the candidate is removed. A candidate that repeats a cohort cannot be approved (<code>conflict</code>), and the batch skips it. Pick is planned.</td></tr>
 <tr><td><code>category.edit</code> (built)</td><td>Create, update (rename, recolour, reorder), archive, restore or merge a category. <code>other</code> cannot be archived or merged away.</td></tr>
 <tr><td><code>connection.upsert</code> (built), <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
 <tr><td><code>setting.set</code> (planned)</td><td>Validate and write a runtime setting and an audit row from the <a href="command-center.html#settings">command-center</a>; emits <code>settings.changed</code>.</td></tr>
 <tr><td><code>entity.merge</code> and relation edits</td><td>Admin merge with redirects; state relations (D8). Not built.</td></tr>
+<tr><td><code>conversation.complete</code> (built, 0.7)</td><td>Marks a conversation completed by a person (D30): sets <code>completed_at</code> and <code>completed_by</code> once, creates the <code>conversation</code> row if it does not exist yet, deletes nothing and emits no event. Needs <code>conversation_id</code> (at most 100 characters) and <code>completed_by</code>.</td></tr>
 <tr><td><code>entity.delete</code>, <code>location.delete</code>, <code>cohort.delete</code>, <code>connection.delete</code> (built, 0.5)</td><td>Remove one row by id on the request of a person (G3, D7): payload <code>{id, edited_by, with_connections?}</code>; <code>edited_by</code> is required. Refused with <code>conflict</code> while something points at the row (<a href="data-model.html#manual-edit">rules</a>); <code>cohort.delete</code> with <code>with_connections</code> removes the cohort's connections in the same transaction. Emits <code>dictionary.changed</code> or <code>cohort.published</code> (and <code>connection.changed</code> for each removed connection) with change <code>deleted</code>.</td></tr>
 </tbody></table>
 <h3 id="manual-edit"><span class="n">4.1</span>Manual edits</h3>
@@ -144,9 +145,15 @@
 <ul>
 <li><strong><code>HandleChat</code></strong> (<code>internal/store/conversation.go</code>) consumes <code>chat.message.v1</code>. It checks the message (<code>conversation_id</code> at most 100 characters, <code>sender_kind</code> user or agent, a sender, a <code>kind</code> of message, handoff, llm_call or error, non-empty content; there is <strong>no length limit</strong> on the content, D22), creates the <code>conversation</code> row on the first message (<code>started_by</code> is the first user), and inserts the message with <code>ON CONFLICT (message_id) DO NOTHING</code>, so a redelivered message adds no row. A message that is wrong on its merits is logged and dropped, because a retry cannot fix it; only a database failure returns an error and sends the message through the retry topics.
 </li>
+<li><strong><code>conversation.complete</code></strong> (a store command, D30, <code>conversationComplete</code>) marks the conversation completed. <code>HandleChat</code> never clears the mark, so a late message of the agents is still stored under the completed conversation.
+</li>
 <li><strong><code>HandleAgentLog</code></strong> does the same for <code>agent.log.v1</code> into <code>agent_log</code> (level one of debug, info, warn, error; an agent, an event and a message are required).
 </li>
 <li><strong>Query <code>conversation</code></strong> (params <code>{id, limit}</code>) returns the last <code>limit</code> messages (default 200, at most 1000) of a conversation, oldest first, with the model, tokens and latency of model calls. Unknown conversations return an empty list.
+</li>
+<li><strong>Query <code>dialogs</code></strong> (0.7) lists the completed conversations that have at least one message, newest completion first, each with the count of its messages and the first 200 characters of the first message of the person. The Command Centre reads it; the messages of one dialog are read with the query <code>conversation</code>.
+</li>
+<li><strong>Queries for the Command Centre tables</strong> (0.7): <code>conversations</code>, <code>conversation_messages</code> and <code>agent_logs</code> return the newest 200 rows of the tables <code>conversation</code>, <code>conversation_message</code> and <code>agent_log</code> with every column (text cut at 500 characters); <code>agent_usage</code> returns, per agent, the sum of the prompt and completion tokens of its <code>llm_call</code> messages, all time and since 00:00 UTC.
 </li>
 <li>The store does not decide who may read a conversation: any holder of the id can (the id is a random uuid in the browser's cookie; D11 has no login). The tables hold what people typed, so a backup and the read-only role <code>companion_ro</code> see it too.
 </li></ul>

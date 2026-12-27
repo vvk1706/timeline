@@ -304,6 +304,166 @@ func TestAgentsTabChatAndReview(t *testing.T) {
 	}
 }
 
+func TestCandidateThatRepeatsACohortIsMarkedAndOffersReplaceMergeRejectDelete(t *testing.T) {
+	be, h := newTestServer(t)
+	do(h, "POST", "/agents/chat", url.Values{"text": {"space"}})
+	_, body := do(h, "GET", "/agents", nil)
+	for _, want := range []string{"already existed", `href="/map?sel=54"`, `value="replace"`, `value="merge"`, `value="reject"`, `value="delete"`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	// a candidate that does not repeat anything keeps Accept and has no marker or Replace
+	if strings.Count(body, "already existed") != 1 || strings.Count(body, `value="replace"`) != 1 || strings.Count(body, `value="approve"`) != 3 {
+		t.Errorf("only the repeating candidate is marked: %d markers, %d replace, %d accept",
+			strings.Count(body, "already existed"), strings.Count(body, `value="replace"`), strings.Count(body, `value="approve"`))
+	}
+	var rep model.Candidate
+	for _, c := range be.Candidates() {
+		if c.DuplicateOf != 0 {
+			rep = c
+		}
+	}
+	if rep.ID == 0 || rep.DuplicateOf != 54 {
+		t.Fatalf("%+v", rep)
+	}
+	id := strconv.Itoa(rep.ID)
+
+	before := len(be.Cohorts())
+	do(h, "POST", "/agents/review", url.Values{"id": {id}, "action": {"approve"}})
+	do(h, "POST", "/agents/review", url.Values{"action": {"approve_all"}, "min": {"0"}})
+	for _, c := range be.Candidates() {
+		if c.ID == rep.ID && c.Status != "pending" {
+			t.Fatal("a repeating candidate must not be accepted, alone or in a batch")
+		}
+	}
+	if len(be.Cohorts()) != before+3 { // the other three candidates of the batch
+		t.Fatalf("cohorts %d, was %d", len(be.Cohorts()), before)
+	}
+
+	rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {id}, "action": {"replace"}})
+	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "replaced") {
+		t.Fatalf("replace: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	c, _ := be.Cohort(54)
+	if !strings.Contains(c.Summary, "repeats a cohort already on the map") || len(be.Cohorts()) != before+3 {
+		t.Fatalf("replace did not overwrite the cohort: %+v", c)
+	}
+	for _, c := range be.Candidates() {
+		if c.ID == rep.ID {
+			t.Fatal("the candidate must be gone after replace")
+		}
+	}
+	if rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {id}, "action": {"merge"}}); !strings.Contains(rec.Header().Get("Location"), "Could+not") {
+		t.Fatalf("settling twice must say so: %s", rec.Header().Get("Location"))
+	}
+	if rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {"x"}, "action": {"merge"}}); rec.Code != 400 {
+		t.Errorf("bad id -> %d", rec.Code)
+	}
+}
+
+func TestMergingARepeatingCandidateKeepsTheExistingText(t *testing.T) {
+	be, h := newTestServer(t)
+	do(h, "POST", "/agents/chat", url.Values{"text": {"space"}})
+	var id int
+	for _, c := range be.Candidates() {
+		if c.DuplicateOf != 0 {
+			id = c.ID
+		}
+	}
+	old, _ := be.Cohort(54)
+	rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {strconv.Itoa(id)}, "action": {"merge"}})
+	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "merged") {
+		t.Fatalf("%d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if now, _ := be.Cohort(54); now.Summary != old.Summary {
+		t.Fatalf("merge changed the text: %q", now.Summary)
+	}
+	for _, c := range be.Candidates() {
+		if c.ID == id {
+			t.Fatal("the candidate must be gone after merge")
+		}
+	}
+}
+
+func TestCandidateHasAcceptRejectDeleteAndDeleteRemovesIt(t *testing.T) {
+	be, h := newTestServer(t)
+	do(h, "POST", "/agents/chat", url.Values{"text": {"Silk Road trade"}})
+	_, body := do(h, "GET", "/agents", nil)
+	for _, want := range []string{`value="approve" class="btn ok">Accept<`, `value="reject" class="btn warn">Reject<`, `value="delete" class="btn bad">Delete<`} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing %q", want)
+		}
+	}
+	n := len(be.Candidates())
+	id := be.Candidates()[0].ID
+	rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {strconv.Itoa(id)}, "action": {"delete"}})
+	if rec.Code != 303 || len(be.Candidates()) != n-1 {
+		t.Fatalf("delete: %d, %d candidates (was %d)", rec.Code, len(be.Candidates()), n)
+	}
+	for _, c := range be.Candidates() {
+		if c.ID == id {
+			t.Fatal("deleted candidate is still there")
+		}
+	}
+	if _, ok := be.Cohort(id); ok {
+		t.Fatal("deleted candidate can still be looked up")
+	}
+	if rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {"x"}, "action": {"delete"}}); rec.Code != 400 {
+		t.Errorf("bad id -> %d", rec.Code)
+	}
+}
+
+func TestDialogEndsAtItsLastRecordAndCanBeCompleted(t *testing.T) {
+	be, h := newTestServer(t)
+	_, body := do(h, "GET", "/agents", nil)
+	if !strings.Contains(body, `class="chatscroll"`) || !strings.Contains(body, `action="/agents/complete"`) || !strings.Contains(body, "Complete dialog") {
+		t.Fatal("scroll box or Complete dialog button missing")
+	}
+	_, css := do(h, "GET", "/static/style.css", nil)
+	i := strings.Index(css, "\n.chatscroll {")
+	if i < 0 || !strings.Contains(css[i:i+200], "column-reverse") {
+		t.Error("the dialog must be anchored to its end")
+	}
+	do(h, "POST", "/agents/chat", url.Values{"text": {"Silk Road trade"}})
+	if len(be.Chat("")) < 3 {
+		t.Fatal("setup")
+	}
+	rec, _ := do(h, "POST", "/agents/complete", nil)
+	loc := rec.Header().Get("Location")
+	if rec.Code != 303 || !strings.Contains(loc, "dnotice=") || !strings.HasSuffix(loc, "#chat-end") {
+		t.Fatalf("complete: %d %s", rec.Code, loc)
+	}
+	if len(be.Chat("")) != 1 {
+		t.Fatalf("the dialog must start again, has %d lines", len(be.Chat("")))
+	}
+	_, body = do(h, "GET", "/agents?dnotice=Dialog+completed", nil)
+	if !strings.Contains(body, "Dialog completed") {
+		t.Error("dialog notice not shown")
+	}
+	if rec, _ := do(h, "GET", "/agents/complete", nil); rec.Code != 405 {
+		t.Errorf("GET complete -> %d", rec.Code)
+	}
+}
+
+func TestCompleteDialogStartsANewConversationCookie(t *testing.T) {
+	_, h := newTestServer(t)
+	old := "11111111-2222-4333-8444-555555555555"
+	req := httptest.NewRequest("POST", "/agents/complete", nil)
+	req.AddCookie(&http.Cookie{Name: convCookie, Value: old})
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	var got string
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == convCookie {
+			got = c.Value
+		}
+	}
+	if got == "" || got == old || !validConv(got) {
+		t.Fatalf("cookie %q, want a new conversation id", got)
+	}
+}
+
 func TestShowMeButtonAndScrollableResults(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map", nil)

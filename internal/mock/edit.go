@@ -408,6 +408,12 @@ func (b *Backend) Delete(by, target string, id int, withConnections bool) error 
 	case "cohort":
 		i := b.cohortIdx(id)
 		if i < 0 {
+			for j, c := range b.cands { // an agent's candidate
+				if c.ID == id {
+					b.cands = append(b.cands[:j], b.cands[j+1:]...)
+					return nil
+				}
+			}
 			return fmt.Errorf("cohort %d does not exist", id)
 		}
 		if n := b.connCount(id); n > 0 {

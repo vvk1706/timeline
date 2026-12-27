@@ -70,6 +70,11 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <td>Map tab: query panel, map, result list, selected cohort</td>
 </tr>
 <tr>
+<td><code>POST /agents/complete</code></td>
+<td><code>completeDialog</code></td>
+<td>Complete dialog (v0.7): <code>Backend.CompleteDialog(conversation, editor)</code>; on success the cookie gets a new conversation id. Redirects to <code>/agents?dnotice=...#chat-end</code></td>
+</tr>
+<tr>
 <td><code>GET /agents</code></td>
 <td><code>agentsPage</code></td>
 <td>Agents tab: map with published cohorts and pending candidates, chat, review list</td>
@@ -82,7 +87,7 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <tr>
 <td><code>POST /agents/review</code></td>
 <td><code>review</code></td>
-<td><code>action</code> = <code>approve</code>, <code>reject</code> (with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). Redirects to <code>/agents#review</code>. Body limit 8 KB</td>
+<td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code> (all three with <code>id</code>; delete calls <code>Backend.Delete(editor, "cohort", id, true)</code> and removes the candidate, its links and its connections from the database, v0.7) or <code>approve_all</code> (with <code>min</code>). Redirects to <code>/agents#review</code>. Body limit 8 KB</td>
 </tr>
 <tr>
 <td><code>GET /edit</code></td>
@@ -179,7 +184,7 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
   every 4 seconds and returns to <code>#chat-end</code>. The text box is a <code>textarea</code>.</li>
 <li>If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
   a failed publish shows an error note in the chat.</li>
-<li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Approve and Reject buttons; a bulk form approves all pending
+<li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
   candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.</li>
 <li>A badge on the tab shows the pending count.</li>
 </ul>

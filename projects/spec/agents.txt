@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: AGENTS
- Project specification, version 0.6 (draft), 2026-12-26
+ Project specification, version 0.7 (draft), 2026-12-27
 ===============================================================================
 
 The only container that calls the internet and the LLM. A Go worker process
@@ -166,6 +166,23 @@ the messages.
   |            |                   | 8, cap 20) dated    |                    |
   |            |                   | and placed facts    |                    |
   |            |                   | about the topic. It |                    |
+  |            |                   | writes title,       |                    |
+  |            |                   | summary and display |                    |
+  |            |                   | date in the         |                    |
+  |            |                   | language of the     |                    |
+  |            |                   | person's own        |                    |
+  |            |                   | message, which the  |                    |
+  |            |                   | concierge passes on |                    |
+  |            |                   | in the job          |                    |
+  |            |                   | (message; without   |                    |
+  |            |                   | one, the language   |                    |
+  |            |                   | of the topic), and  |                    |
+  |            |                   | each summary has at |                    |
+  |            |                   | least 120 words:    |                    |
+  |            |                   | what happened, then |                    |
+  |            |                   | background, course  |                    |
+  |            |                   | of events and       |                    |
+  |            |                   | significance. It    |                    |
   |            |                   | lists the active    |                    |
   |            |                   | categories from the |                    |
   |            |                   | store in the        |                    |
@@ -174,7 +191,9 @@ the messages.
   |            |                   | place, years        |                    |
   |            |                   | backwards,          |                    |
   |            |                   | confidence outside  |                    |
-  |            |                   | 0 to 1), removes    |                    |
+  |            |                   | 0 to 1, a summary   |                    |
+  |            |                   | of fewer than 100   |                    |
+  |            |                   | words), removes     |                    |
   |            |                   | month and day       |                    |
   |            |                   | before 3000 BCE,    |                    |
   |            |                   | and publishes the   |                    |
@@ -215,9 +234,35 @@ the messages.
   |            |                   | confidence below    |                    |
   |            |                   | 0.5 is rejected,    |                    |
   |            |                   | otherwise           |                    |
-  |            |                   | needs_review. It    |                    |
-  |            |                   | reports the result  |                    |
-  |            |                   | to the              |                    |
+  |            |                   | needs_review. When  |                    |
+  |            |                   | the proposal        |                    |
+  |            |                   | repeats a cohort    |                    |
+  |            |                   | that is already     |                    |
+  |            |                   | published (same     |                    |
+  |            |                   | title ignoring      |                    |
+  |            |                   | case, start year    |                    |
+  |            |                   | within 1), the      |                    |
+  |            |                   | store keeps it as a |                    |
+  |            |                   | candidate marked    |                    |
+  |            |                   | duplicate_of and    |                    |
+  |            |                   | the chat message    |                    |
+  |            |                   | says how many       |                    |
+  |            |                   | "already exist in   |                    |
+  |            |                   | the database:       |                    |
+  |            |                   | replace or merge    |                    |
+  |            |                   | them". When it      |                    |
+  |            |                   | joins a candidate   |                    |
+  |            |                   | that already waits  |                    |
+  |            |                   | (duplicate), the    |                    |
+  |            |                   | resolver does not   |                    |
+  |            |                   | count it as waiting |                    |
+  |            |                   | and names it ("N    |                    |
+  |            |                   | were already        |                    |
+  |            |                   | waiting for review  |                    |
+  |            |                   | and were not        |                    |
+  |            |                   | proposed again").   |                    |
+  |            |                   | It reports the      |                    |
+  |            |                   | result to the       |                    |
   |            |                   | conversation.       |                    |
   +------------+-------------------+---------------------+--------------------+
 

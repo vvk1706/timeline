@@ -157,7 +157,7 @@ pgAdmin, <code>store</code>, <code>web</code> and (v0.6) <code>agents</code>.</p
 </tr>
 <tr>
 <td><code>make db-migrate</code></td>
-<td>Apply <code>migrations/0002_manual_edit.sql</code> and <code>migrations/0003_conversations.sql</code> to an existing database (idempotent)</td>
+<td>Apply <code>migrations/0002_manual_edit.sql</code>, <code>0003_conversations.sql</code> and <code>0004_dialog_complete.sql</code> to an existing database (idempotent; also in <code>deployments/k8s</code>)</td>
 </tr>
 <tr>
 <td><code>make gemini-key KEY=...</code></td>
@@ -436,7 +436,7 @@ and renders with <code>--load-restrictor LoadRestrictionsNone</code> because the
 </tr>
 <tr>
 <td><code>db/kustomization.yaml</code></td>
-<td>Generates <code>db-initdb</code> from the same files as the compose init mounts (including <code>0002_manual_edit.sql</code> and <code>0003_conversations.sql</code>)</td>
+<td>Generates <code>db-initdb</code> from the same files as the compose init mounts (including <code>0002_manual_edit.sql</code>, <code>0003_conversations.sql</code> and <code>0004_dialog_complete.sql</code>)</td>
 </tr>
 </tbody>
 </table>
