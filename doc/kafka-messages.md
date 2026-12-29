@@ -24,7 +24,7 @@ The Kafka contract lives in `internal/bus` (`envelope.go`, `topics.go`, `message
 | `Type` | `type` | string | Message type, for example `cohort.upsert.v1`. Required |
 | `SchemaVersion` | `schema_version` | int | Always `1` today |
 | `CreatedAt` | `created_at` | RFC 3339 time (UTC) | Creation time |
-| `Producer` | `producer` | string | `web` or `store` today |
+| `Producer` | `producer` | string | `web`, `store`, `agents` or `command-center` (the last sends queries only) |
 | `JobID` | `job_id` | string | Job a message belongs to, copied into replies |
 | `ReplyTo` | `reply_to` | string | Topic for the answer. Empty means fire and forget |
 | `Payload` | `payload` | JSON | The type-specific body |
@@ -60,16 +60,16 @@ automatic topic creation disabled.
 
 | Topic | Kind | Config | Producer | Consumer | Carries |
 |---|---|---|---|---|---|
-| `store.commands` | command | default | web, agents (resolver) | store (group `store`) | The eleven store commands |
-| `query.requests` | request | retention 1 day | web | store (group `store-query`) | `query.run.v1` |
-| `query.replies` | reply | retention 1 day | store | web (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
-| `cohort.published` | event | default | store (outbox) | web (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
-| `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | web (`Listener`) | `dictionary.changed.v1` |
-| `jobs.manual` | command | default | agents (concierge) | agents (researcher) | `job.requested.v1` |
-| `jobs.scheduled` | command | default | planned | planned | job requests from a scheduler |
-| `job.control` | command | default | planned | planned | job control (cancel, ...) |
-| `job.events` | event | default | agents (researcher, resolver) | planned (store projection) | `job.progress/warning/finished.v1` |
-| `agent.heartbeat` | event | default | agents | planned | `agent.heartbeat.v1` |
+| `store.commands` | command | default | web, agents (resolver) | store (group `store`); command-center (`Listener`) | The twelve store commands |
+| `query.requests` | request | retention 1 day | web, agents, command-center | store (group `store-query`); command-center (`Listener`) | `query.run.v1` |
+| `query.replies` | reply | retention 1 day | store | web, agents, command-center (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
+| `cohort.published` | event | default | store (outbox) | web, command-center (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
+| `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | web, command-center (`Listener`) | `dictionary.changed.v1` |
+| `jobs.manual` | command | default | agents (concierge) | agents (researcher); command-center (`Listener`) | `job.requested.v1` |
+| `jobs.scheduled` | command | default | planned | planned; command-center (`Listener`) | job requests from a scheduler |
+| `job.control` | command | default | planned | planned; command-center (`Listener`) | job control (cancel, ...) |
+| `job.events` | event | default | agents (researcher, resolver) | command-center (`Listener`, display only); store projection planned | `job.progress/warning/finished.v1` |
+| `agent.heartbeat` | event | default | agents | command-center (`Listener`, agent health); store projection planned | `agent.heartbeat.v1` |
 | `doc.fetched` | command | default | planned | planned | fetched documents |
 | `cohort.candidates` | command | default | agents (researcher) | agents (resolver) | `cohort.candidates.v1` |
 | `chat.messages` | event | default, key = conversation id | web, agents | agents (concierge), store (group `store-chat`) | `chat.message.v1` (v0.6) |
@@ -533,12 +533,13 @@ store and sends ordinary store commands (`needs_review` unless auto-publish).
 ### `job.progress.v1`, `job.warning.v1`, `job.finished.v1`
 
 Topic `job.events`, key = job id. Payload `JobEvent` (`level`, `step`, `message`, `status` on finished, `data`).
-Produced by the researcher and resolver; no consumer yet.
+Produced by the researcher and resolver. The Command Centre shows them on its Events tab; nothing stores them yet.
 
 ### `agent.heartbeat.v1`
 
 Topic `agent.heartbeat`, key = instance. Payload `AgentHeartbeat` (`agent_id`, `types`, `started_at`, `model`,
-`tokens_today`). Produced by the runtime; no consumer yet.
+`tokens_today`). Produced by the runtime every 30 s. The Command Centre records the last beat per instance in memory
+to show an agent as Online (a beat younger than 90 s); nothing stores it.
 
 ## Message index
 
@@ -563,8 +564,8 @@ Topic `agent.heartbeat`, key = instance. Payload `AgentHeartbeat` (`agent_id`, `
 | `connection.changed.v1` | `cohort.published` | from store | `ConnectionChanged` | implemented |
 | `dictionary.changed.v1` | `dictionary.changed` | from store | `DictionaryChanged` | implemented, consumed by web |
 | `job.requested.v1` | `jobs.manual` | concierge -> researcher | `JobRequested` | implemented (v0.6) |
-| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | researcher, resolver | `JobEvent` | produced, no consumer yet |
-| `agent.heartbeat.v1` | `agent.heartbeat` | agents | `AgentHeartbeat` | produced, no consumer yet |
+| `job.progress.v1`, `job.warning.v1`, `job.finished.v1` | `job.events` | researcher, resolver | `JobEvent` | produced, shown by the Command Centre (v0.7) |
+| `agent.heartbeat.v1` | `agent.heartbeat` | agents | `AgentHeartbeat` | produced, used by the Command Centre for agent health (v0.7) |
 | `chat.message.v1` | `chat.messages` | web, agents | `ChatMessage` | implemented (v0.6), stored by the store |
 | `agent.log.v1` | `agent.log` | agents | `AgentLog` | implemented (v0.6), stored by the store |
 | `cohort.candidates.v1` | `cohort.candidates` | researcher -> resolver | `CohortCandidates` | implemented (v0.6) |
@@ -586,6 +587,7 @@ Topic `agent.heartbeat`, key = instance. Payload `AgentHeartbeat` (`agent_id`, `
 | (none, from end) | `query.replies` | no | `web`: `Requester.Deliver` |
 | (none, from end) | `cohort.published` | no | `web`: cohort cache invalidation |
 | (none, from end) | `dictionary.changed` | no | `web`: dictionary and cohort cache invalidation |
+| (none, from end) | ten topics (`cohort.published`, `dictionary.changed`, `job.events`, `agent.heartbeat`, `store.commands`, `jobs.manual`, `jobs.scheduled`, `job.control`, `query.requests`, `query.replies`) | no | `command-center`: Events tab, cache invalidation, agent health. See [Command Centre](command-center.md) |
 
 Producers use idempotent, `acks=all` defaults of franz-go, a sticky key partitioner, a 1 MB batch limit and 5 retries,
 and `Publish` waits for the broker acknowledgement.

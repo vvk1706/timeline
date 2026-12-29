@@ -10,11 +10,12 @@ flowchart TB
   subgraph uinet["uinet: ports published on 127.0.0.1"]
     direction LR
     web["<b>web</b><br/>:8086"]
+    cc["<b>command-center</b><br/>:8087"]
     kui["<b>kafka-companion</b><br/>Kafka UI :8081"]
     pga["<b>db-companion</b><br/>pgAdmin :8082"]
   end
 
-  subgraph busnet["busnet (internal): web and kafka-companion are members too"]
+  subgraph busnet["busnet (internal): web, command-center and kafka-companion are members too"]
     direction LR
     topics["<b>topics</b><br/>one-shot"]
     kafka[("<b>kafka</b><br/>:9092")]
@@ -27,9 +28,11 @@ flowchart TB
   end
 
   user -->|HTTP| web
+  user -->|HTTP| cc
   user -->|HTTP| kui
   user -->|HTTP| pga
   web <-->|"commands, queries,<br/>replies, events"| kafka
+  cc <-->|"listens to 10 topics,<br/>queries"| kafka
   kui -->|admin| kafka
   topics -->|create topics| kafka
   agents <-->|"chat, jobs, candidates,<br/>log, commands"| kafka
@@ -44,8 +47,8 @@ flowchart TB
   style llm fill:#ffffff,stroke:#9aa4b2
 ```
 
-`web`, `kafka-companion` and `db-companion` are drawn in the host-facing network, but each also belongs to the internal network named in the
-subgraph titles (`web` and `kafka-companion` to `busnet`, `db-companion` to `dbnet`); Mermaid cannot place a node in two boxes.
+`web`, `command-center`, `kafka-companion` and `db-companion` are drawn in the host-facing network, but each also belongs to the internal network named in the
+subgraph titles (`web`, `command-center` and `kafka-companion` to `busnet`, `db-companion` to `dbnet`); Mermaid cannot place a node in two boxes.
 The topics behind the arrows:
 
 | Arrow | Topics |
@@ -56,17 +59,19 @@ The topics behind the arrows:
 | kafka to agents | `chat.messages` (concierge), `jobs.manual` (researcher), `cohort.candidates` (resolver), `query.replies`, and their retry tiers |
 | kafka to store | `store.commands`, `chat.messages` and `agent.log` with their retry tiers, `query.requests` |
 | store to kafka | replies on `query.replies`, outbox events on `cohort.published` and `dictionary.changed`, moves to `retry.*` and `dlq` topics |
+| kafka to command-center | A group-less `Listener` on `cohort.published`, `dictionary.changed`, `job.events`, `agent.heartbeat`, `store.commands`, `jobs.manual`, `jobs.scheduled`, `job.control`, `query.requests`, `query.replies` (the Events tab and agent health) |
+| command-center to kafka | `query.requests` only (entities, locations, cohorts, connections, dialogs, conversations, messages, agent logs, agent usage) |
 
 Four Docker networks implement the access rules:
 
 | Network | Members | Purpose |
 |---|---|---|
-| `busnet` (internal) | kafka, topics, store, web, agents, kafka-companion | Only containers on it can reach `kafka:9092`. No published ports |
+| `busnet` (internal) | kafka, topics, store, web, agents, command-center, kafka-companion | Only containers on it can reach `kafka:9092`. No published ports |
 | `dbnet` (internal) | db, store, db-companion | Only `store` (and the read-only pgAdmin) can reach `db:5432` |
-| `uinet` | web, kafka-companion, db-companion | Carries the ports published on `127.0.0.1` |
+| `uinet` | web, command-center, kafka-companion, db-companion | Carries the ports published on `127.0.0.1` |
 | `internet` | agents | Outbound access to the Gemini API. The only container with it. Nothing is published |
 
-`web` is on `busnet` and `uinet` but not on `dbnet`, so it **cannot** reach the database even if compromised. `agents` is on `busnet` and `internet` only: it has no database and no inbound port.
+`web` and `command-center` are on `busnet` and `uinet` but not on `dbnet`, so they **cannot** reach the database even if compromised. `agents` is on `busnet` and `internet` only: it has no database and no inbound port.
 The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](deployment.md)).
 
 ## Containers
@@ -74,6 +79,7 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 | Container | Image / source | Role | Talks to |
 |---|---|---|---|
 | `web` | `cmd/web/Dockerfile` (`chronomap-web:0.7`) | Presentation layer: renders the Map, Agents and Edit tabs, turns user actions into Kafka messages | Kafka only |
+| `command-center` | `cmd/command-center/Dockerfile` (`chronomap-command-center:0.7`) | Read-only operator console: Data, Events, Agents and Controls tabs (see [Command Centre](command-center.md)) | Kafka only |
 | `store` | `cmd/store/Dockerfile` (`chronomap-store:0.7`) | Owns the database. Applies commands, answers queries, relays outbox events, prunes bookkeeping | Kafka, PostgreSQL |
 | `kafka` | `kafka/Dockerfile` (`timeline-kafka:0.1`, Apache Kafka 3.8.0) | Message bus, KRaft single node, topic auto-creation off | - |
 | `topics` | same image as `kafka` + `kafka/create-topics.sh` | One-shot, idempotent topic creation | Kafka |
@@ -90,6 +96,8 @@ flowchart LR
   cmdweb["cmd/web"]
   cmdstore["cmd/store"]
   cmdagents["cmd/agents"]
+  cmdcc["cmd/command-center"]
+  cc["internal/cc"]
   agents["internal/agents"]
   llm["internal/llm"]
   web["internal/web"]
@@ -107,6 +115,8 @@ flowchart LR
   cmdweb --> ne
   cmdstore --> store
   cmdagents --> agents
+  cmdcc --> cc
+  cc --> bus
   agents --> llm
   agents --> bus
   web --> model
@@ -125,6 +135,7 @@ flowchart LR
 | `internal/remote` | `Backend` implementation that talks to the store over Kafka, with caches | `bus`, `model` |
 | `internal/mock` | `Backend` implementation on in-memory seed data (75 cohorts) | `model` |
 | `internal/agents` | The three agents (`concierge.go`, `researcher.go`, `resolver.go`), the `Roster`, the `Runtime` (consumer groups, retry tiers, heartbeat) and the Kafka-backed agent log (`log.go`) | `bus`, `llm` |
+| `internal/cc` | The Command Centre: `Backend` interface, `RemoteBackend` (Kafka listener and queries), `MockBackend`, HTTP `Server`, templates and static files | `bus` |
 | `internal/llm` | `Client` interface, the Gemini implementation (`gemini.go`) and the daily token `Budget` | stdlib |
 | `internal/web` | HTTP handlers, templates, static assets, view models | `model`, `mapsvg` |
 | `internal/mapsvg` | Equal Earth projection, base map path from GeoJSON, marker glyph shapes, SVG rendering | stdlib |
@@ -140,6 +151,8 @@ type Backend interface {
     Chat(conv string) []model.ChatMsg
     Say(conv, by, text string)
     Review(id int, approve bool)
+    ResolveDuplicate(id int, replace bool) error // v0.7: Replace (true) or Merge (false) into the existing cohort
+    CompleteDialog(conv, by string) error        // v0.7: ends the dialog
     ApproveAbove(min float64) int
 
     // Edit tab (v0.5)
@@ -275,6 +288,30 @@ sequenceDiagram
   K-->>W: cohort.published invalidates caches, candidates appear in review
 ```
 
+### Candidate that repeats a published cohort (v0.7)
+
+```mermaid
+sequenceDiagram
+  participant V as resolver
+  participant S as store
+  participant D as PostgreSQL
+  participant W as web
+  participant U as User
+
+  V->>S: store.commands: cohort.upsert.v1 (generated)
+  S->>D: published cohort with same title (ignoring case), start year within 1?
+  S->>D: INSERT candidate with duplicate_of = that cohort, needs_review
+  S-->>V: command.result.v1 {duplicate_of}
+  W->>S: query candidates (duplicate_of in every row)
+  W-->>U: card "already existed" + link, buttons Replace, Merge, Reject, Delete
+  U->>W: POST /agents/review action=replace or merge
+  W->>S: store.commands: review.decide.v1 {decision: replace or merge, target: existing cohort}
+  S->>D: update the existing cohort, remove the candidate, rebuild time buckets
+  S->>D: INSERT outbox (cohort.published for both changes)
+```
+
+Accept is refused for such a candidate (`conflict`) and "Approve all" skips it. Replace and Merge cannot be undone.
+
 Every arrow into `chat.messages` and `agent.log` is also stored in the database by the store. A message that the
 agents repeat after a crash has the same `message_id` (derived from the message it answers), so the store keeps one row.
 Without an API key (`LLM_API_KEY_FILE` empty) the concierge answers with an `error` message that says so.
@@ -299,13 +336,13 @@ Without an API key (`LLM_API_KEY_FILE` empty) the concierge answers with an `err
 
 ## Security posture
 
-* `web`, `store` and `agents` run as `nonroot` in distroless images, read-only root filesystem, all capabilities dropped,
+* `web`, `store`, `agents` and `command-center` run as `nonroot` in distroless images, read-only root filesystem, all capabilities dropped,
   `no-new-privileges`.
 * The store password is a mounted secret file (`DB_PASSWORD_FILE`), merged into `DB_URL` at start-up; it never
   appears in the environment.
 * Database roles: `store_rw` has DML but no DDL; `companion_ro` has `SELECT` only, read-only sessions, a 30 s
   statement timeout and 5 connections.
 * Published ports are bound to `127.0.0.1` only. Kafka itself is not published unless the debug override is used.
-* `web` sends `Content-Security-Policy: default-src 'self'` and related headers (see [Web application](web.md#security-headers)).
+* `web` sends `Content-Security-Policy: default-src 'self'` and related headers (see [Web application](web.md#security-headers)). `command-center` sends a CSP that also allows inline scripts and styles (see [Command Centre](command-center.md#security-headers)).
 * The Gemini API key is a mounted secret file (`LLM_API_KEY_FILE`) that only `agents` sees. It is sent in the `x-goog-api-key` header and never appears in a URL, an error text, a Kafka message or a log line. The text of a person goes only into the message part of a model call, never into the system prompt. Conversations leave the machine for the provider when the agents answer.
 * Kafka traffic is `PLAINTEXT` inside the internal network; there is no authentication on the bus yet.

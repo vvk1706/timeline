@@ -10,21 +10,23 @@ linked to each other by **connections** (cause, consequence, influence, ...).
 
 Cohorts can be proposed by AI agents. Agent proposals are not shown as facts: they wait in a review
 queue (status `needs_review`) until a person approves or rejects them, or until a publishing policy
-based on confidence and number of sources lets them through.
+based on confidence and number of sources lets them through. A proposal that repeats a published cohort
+(same title, start year within 1) is marked **already existed** and offers Replace and Merge instead of Accept.
 
 ## What exists today
 
 | Part | State | Notes |
 |---|---|---|
-| `web` container | built | Server-rendered HTML, three tabs (Map, Agents, Edit), works without JavaScript; scripts only enhance it |
+| `web` container | built | Server-rendered HTML, three tabs (Map, Agents, Edit), works without JavaScript; scripts only enhance it. The Agents tab has the dialog with the AI agents (with Complete dialog) and the review list (Accept, Reject, Delete, Replace, Merge) |
+| `command-center` container | **built (v0.7)** | Read-only operator console with Data, Events, Agents and Controls tabs. No database access: it listens to Kafka topics and sends queries. Controls is still a mock (disabled buttons). See [Command Centre](command-center.md) |
 | `store` container | built | The only process with a database connection. Consumes commands and queries from Kafka, writes PostgreSQL, publishes events through an outbox |
 | Kafka (single broker, KRaft) | built | Topics created by a one-shot script, retry and dead-letter topics for the consumed pipeline topics |
-| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql`, `0002_manual_edit.sql`, `0003_conversations.sql`, roles `store_rw` and `companion_ro`, mock data |
+| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql` to `0005_duplicate_candidates.sql`, roles `store_rw` and `companion_ro`, mock data |
 | Kafka UI and pgAdmin companions | built | Loopback-only operator tools |
 | In-memory mock backend | built | Used by `web` when `KAFKA_BROKERS` is not set |
-| `agents` container | **built (v0.6)** | Concierge, researcher and resolver call the Gemini API (the only container with internet and the LLM key). People talk to them on the Agents tab; proposals arrive as `needs_review` candidates. The dialog and the agents' log travel on Kafka and are stored by the `store` (`conversation`, `conversation_message`, `agent_log`). Real Gemini calls need a key (`make gemini-key`); the pipeline was verified against a fake Gemini server. More agents (extraction, connection builder, scheduler) are planned |
+| `agents` container | **built (v0.6)** | Concierge, researcher and resolver call the Gemini API (the only container with internet and the LLM key). People talk to them on the Agents tab; proposals arrive as `needs_review` candidates, written in the language of the person's message with summaries of at least 100 words. The dialog and the agents' log travel on Kafka and are stored by the `store` (`conversation`, `conversation_message`, `agent_log`). Real Gemini calls need a key (`make gemini-key`); they were checked live on Docker and Kubernetes in v0.7. More agents (extraction, connection builder, scheduler) are planned |
 | `migrate` container | **planned** | Today the schema is applied by the database image as an init script |
-| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them; the agents already publish `job.events` and `agent.heartbeat`, nobody consumes them yet |
+| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them; the agents publish `job.events` and `agent.heartbeat`, and only the Command Centre observes them (in memory, nothing is stored) |
 
 ## How the pieces talk (short version)
 
@@ -34,6 +36,9 @@ flowchart LR
   W -->|commands, queries, chat| K[(Kafka)]
   K -->|replies, events| W
   K -->|commands, queries, chat, agent log| S[store]
+  K -->|10 topics, listen only| C[command-center]
+  C -->|queries| K
+  B -->|HTTP| C
   S -->|replies, events| K
   S -->|SQL| D[(PostgreSQL + PostGIS)]
   K <-->|chat, jobs, candidates, commands| A[agents]
@@ -48,6 +53,8 @@ flowchart LR
 * `agents` has no database and no inbound port; it talks to Kafka and, outbound only, to the Gemini API. The
   person's chat messages, the agents' replies and the agents' log lines are Kafka messages that the `store` also
   writes to the database.
+* `command-center` has no database credentials either. It listens to ten topics for its Events tab and agent
+  health, and sends queries for the tables it shows.
 * The full picture with networks and ports is in [Architecture](architecture.md).
 
 ## Core vocabulary
@@ -60,7 +67,8 @@ flowchart LR
 | Location | Dictionary row for *where*: city, site, region, sea, river, ... with optional PostGIS geometry |
 | Source | A URL with title, publisher and licence; evidence for a cohort or a connection |
 | Connection | A link between two cohorts with a category, a description and an effect; one-way or two-way |
-| Candidate | A cohort proposed by an agent (`generated = true`) that waits for review |
+| Candidate | A cohort proposed by an agent (`generated = true`) that waits for review. When it repeats a published cohort, `duplicate_of` points to that cohort |
+| Dialog | A conversation between a person and the agents; completing it marks the conversation as completed and starts a new one |
 | Time bucket | The derived "decade" of a year: 10 years from 3000 BCE on, then 100, 1000 and 10000 years going back |
 | Envelope | The JSON wrapper every Kafka message uses |
 | Outbox | Table written in the same transaction as a change; a relay publishes its rows to Kafka |
@@ -91,26 +99,28 @@ cmd/
   web/            web server entry point (+ Dockerfile)
   store/          store service entry point (+ Dockerfile)
   agents/         agents container entry point (+ Dockerfile)
+  command-center/ Command Centre entry point (+ Dockerfile)
 data/naturalearth/  embedded Natural Earth country polygons (public domain GeoJSON)
 internal/
   bus/            Kafka contract: envelope, topics, message payloads, producer, consumer, request/reply
   llm/            LLM client interface, Gemini REST client, daily token budget
   agents/         concierge, researcher, resolver, runtime (consumer groups, heartbeat), agent log
+  cc/             Command Centre: Backend interface, Kafka-backed and mock backends, HTTP server, templates
   model/          shared domain types and the query (filter) logic of the map
   store/          command handlers, query handlers, outbox relay, pruning, service wiring
   remote/         Kafka-backed implementation of the web Backend interface
   mock/           in-memory Backend with seed data
   web/            HTTP handlers, templates, static JS/CSS
   mapsvg/         server-side SVG map renderer (Equal Earth projection, marker glyphs)
-migrations/       0001_init.sql, 0002_manual_edit.sql, 0003_conversations.sql (PostgreSQL/PostGIS schema)
+migrations/       0001_init.sql to 0005_duplicate_candidates.sql (PostgreSQL/PostGIS schema)
 kafka/            broker image, Kafka UI image, create-topics.sh
 db/companion/     pgAdmin image and server list
 deployments/
   docker/         docker-compose.yml, Makefile, database init scripts, mock data SQL
-  k8s/            Kustomize manifests for Kafka, web, store, agents, Kafka UI, database, pgAdmin
+  k8s/            Kustomize manifests for Kafka, web, store, agents, command-center, Kafka UI, database, pgAdmin
 projects/         design specification (markdown sources, build.py, generated txt/html)
 reports/          daily progress reports
-doc/              this documentation
+doc/              this documentation (+ app-map.html, an interactive map of the application)
 ```
 
 ## Technology

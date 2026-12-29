@@ -31,7 +31,7 @@ blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);co
 footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
 @media print{header.site{position:static}}
 </style></head><body>
-<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html" class="cur">Web application</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html" class="cur">Web application</a><a href="command-center.html">Command Centre</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
 <main>
 <h1 id="web-application">Web application</h1>
 <p><code>cmd/web</code> + <code>internal/web</code> + <code>internal/remote</code> + <code>internal/mapsvg</code>. The <code>web</code> container is the presentation layer: it renders HTML
@@ -87,7 +87,7 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <tr>
 <td><code>POST /agents/review</code></td>
 <td><code>review</code></td>
-<td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code> (all three with <code>id</code>; delete calls <code>Backend.Delete(editor, "cohort", id, true)</code> and removes the candidate, its links and its connections from the database, v0.7) or <code>approve_all</code> (with <code>min</code>). Redirects to <code>/agents#review</code>. Body limit 8 KB</td>
+<td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code>, <code>replace</code> or <code>merge</code> (all with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). <code>delete</code> calls <code>Backend.Delete(editor, "cohort", id, true)</code> and removes the candidate, its links and its connections from the database (v0.7). <code>replace</code> and <code>merge</code> (v0.7) call <code>Backend.ResolveDuplicate(id, replace)</code> for a candidate that repeats a cohort; the store refuses <code>approve</code> for such a candidate. A bad id gives 400, an unknown action 400. Redirects to <code>/agents#review</code> with a notice. Body limit 8 KB</td>
 </tr>
 <tr>
 <td><code>GET /edit</code></td>
@@ -185,7 +185,14 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <li>If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
   a failed publish shows an error note in the chat.</li>
 <li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
-  candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.</li>
+  candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
+  A candidate that repeats a published cohort (v0.7) is marked <strong>already existed</strong>, has a brown dashed border and a link
+  "view the existing cohort #N" (the card on the Map tab), and offers Replace, Merge, Reject and Delete instead of Accept.
+  The bulk approval skips it. Replace and Merge cannot be undone.</li>
+<li><strong>Complete dialog</strong> (v0.7): a button in the dialog header. The store marks the conversation as completed (its messages
+  stay in the database) and the browser starts a new, empty conversation with the greeting. A completed dialog cannot be
+  reopened from <code>web</code>; it can be read on the Agents tab of the <a href="command-center.html">Command Centre</a>.</li>
+<li>The dialog box is anchored to its newest line with CSS only (<code>flex-direction: column-reverse</code>), so it opens at the end.</li>
 <li>A badge on the tab shows the pending count.</li>
 </ul>
 <h2 id="edit-tab-edit-v05">Edit tab (<code>/edit</code>, v0.5)</h2>
@@ -238,8 +245,13 @@ Sub-tabs: <strong>Cohort</strong>, <strong>New cohort</strong>, <strong>Entities
 <td><code>review.decide.v1</code> target <code>cohort</code>; clears caches</td>
 </tr>
 <tr>
+<td><code>ResolveDuplicate(id, replace)</code></td>
+<td>settles a candidate that repeats a cohort: <code>replace</code> overwrites that cohort, otherwise it is merged; the candidate is removed (0.7)</td>
+<td><code>review.decide.v1</code> target <code>cohort</code>, decision <code>replace</code> or <code>merge</code>; clears caches; returns the store's refusal as an error</td>
+</tr>
+<tr>
 <td><code>ApproveAbove</code></td>
-<td>approves pending candidates <code>&gt;= min</code></td>
+<td>approves pending candidates <code>&gt;= min</code> (never one that repeats a cohort)</td>
 <td><code>review.decide.v1</code> target <code>cohorts_above</code>; returns <code>count</code></td>
 </tr>
 </tbody>

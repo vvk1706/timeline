@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Command Centre - Chronomap documentation</title>
+<style>
+:root{--bg:#fff;--surface:#f7f8fa;--border:#e5e7eb;--text:#1f2328;--muted:#57606a;--accent:#3b82d4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.6 -apple-system,"Segoe UI",system-ui,sans-serif}
+header.site{background:var(--surface);border-bottom:1px solid var(--border);position:sticky;top:0;z-index:5}
+header.site .in{max-width:1100px;margin:0 auto;padding:10px 24px;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center}
+header.site b{font-size:16px;margin-right:8px}
+header.site a{color:var(--muted);text-decoration:none;padding:2px 0;border-bottom:2px solid transparent}
+header.site a:hover{color:var(--text)}
+header.site a.cur{color:var(--text);border-bottom-color:var(--accent)}
+main{max-width:1100px;margin:0 auto;padding:8px 24px 48px}
+h1{font-size:30px;margin:28px 0 8px}
+h2{font-size:22px;margin:36px 0 8px;padding-bottom:6px;border-bottom:1px solid var(--border)}
+h3{font-size:17px;margin:28px 0 6px}
+h4{font-size:15px;margin:20px 0 4px}
+a{color:var(--accent)}
+code{font:13px/1.4 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;background:var(--surface);border:1px solid var(--border);border-radius:4px;padding:1px 4px}
+pre{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:12px 14px;overflow:auto}
+pre code{background:none;border:0;padding:0;font-size:12.5px}
+table{border-collapse:collapse;margin:12px 0;display:block;overflow-x:auto;max-width:100%}
+th,td{border:1px solid var(--border);padding:5px 10px;text-align:left;vertical-align:top}
+th{background:var(--surface)}
+tr:nth-child(even) td{background:#fcfcfd}
+figure.diagram{margin:16px 0;padding:12px;border:1px solid var(--border);border-radius:6px;background:#fff;overflow:auto;text-align:center}
+figure.diagram svg{max-width:100%;height:auto}
+blockquote{margin:12px 0;padding:2px 14px;border-left:3px solid var(--border);color:var(--muted)}
+footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px solid var(--border);color:var(--muted);font-size:12px;text-align:center}
+@media print{header.site{position:static}}
+</style></head><body>
+<header class="site"><div class="in"><b>Chronomap docs</b><a href="index.html">Home</a><a href="overview.html">Overview</a><a href="architecture.html">Architecture</a><a href="kafka-messages.html">Kafka messages</a><a href="data-classes.html">Data classes</a><a href="database.html">Database</a><a href="web.html">Web application</a><a href="command-center.html" class="cur">Command Centre</a><a href="deployment.html">Deployment</a><a href="development.html">Development</a></div></header>
+<main>
+<h1 id="command-centre">Command Centre</h1>
+<p>The Command Centre (container <code>command-center</code>, source <code>cmd/command-center</code> and <code>internal/cc</code>) is the read-only
+operator console of Chronomap (v0.7). It shows what is in the database, what travels on Kafka, and how the agents
+are doing. It changes nothing: every page is a <code>GET</code>.</p>
+<p>It has <strong>no database credentials</strong>. It reads in two ways only:</p>
+<ul>
+<li>it listens to Kafka topics (group-less, from the end) and keeps what it saw in memory;</li>
+<li>it sends <code>query.run.v1</code> requests to the <code>store</code> and shows the replies.</li>
+</ul>
+<h2 id="tabs-and-routes">Tabs and routes</h2>
+<table>
+<thead>
+<tr>
+<th>Route</th>
+<th>Tab</th>
+<th>Content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>GET /</code></td>
+<td></td>
+<td><code>303</code> to <code>/data</code></td>
+</tr>
+<tr>
+<td><code>GET /data</code> (<code>sel_type</code>, <code>sel_id</code>)</td>
+<td>Data</td>
+<td>Four tables: Entities, Locations, Cohorts, Connections. A row opens a card below the table</td>
+</tr>
+<tr>
+<td><code>GET /events</code> (<code>sel</code>)</td>
+<td>Events</td>
+<td>Kafka Events Stream: the last 500 messages seen, newest first. A row opens an event card with the payload as indented JSON</td>
+</tr>
+<tr>
+<td><code>GET /agents</code> (<code>sel</code> = dialog id)</td>
+<td>Agents</td>
+<td>One indicator per agent, the Dialogs table (completed dialogs, a click opens the whole text), and the tables Conversations, Conversations messages and Agents Logs</td>
+</tr>
+<tr>
+<td><code>GET /controls</code></td>
+<td>Controls</td>
+<td>Stage 1 <strong>mock</strong>: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration. The buttons are disabled</td>
+</tr>
+<tr>
+<td><code>GET /healthz</code></td>
+<td></td>
+<td><code>ok</code>, used by the health checks</td>
+</tr>
+<tr>
+<td><code>GET /static/...</code></td>
+<td></td>
+<td>CSS and scripts embedded in the binary</td>
+</tr>
+</tbody>
+</table>
+<h2 id="data-tab">Data tab</h2>
+<p>Reads the queries <code>entities</code>, <code>locations</code>, <code>cohorts_all</code> and <code>connections</code> (see
+<a href="kafka-messages.html">Kafka messages</a>). Results are cached for 30 s. <code>cohort.published</code> clears the cohort and
+connection caches; <code>dictionary.changed</code> clears the entity, location and cohort caches. Connections are fetched with one
+query per cohort.</p>
+<h2 id="events-tab">Events tab</h2>
+<p>The remote backend listens to ten topics: <code>cohort.published</code>, <code>dictionary.changed</code>, <code>job.events</code>,
+<code>agent.heartbeat</code>, <code>store.commands</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code>, <code>job.control</code>, <code>query.requests</code> and
+<code>query.replies</code>. Each message becomes an <code>EventRecord</code> (id, topic, producer, type, timestamp, payload). Only the
+newest 500 are kept; they are lost when the container restarts.</p>
+<h2 id="agents-tab">Agents tab</h2>
+<table>
+<thead>
+<tr>
+<th>Part</th>
+<th>Source</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Agent indicators (concierge, researcher, resolver)</td>
+<td>Name, health (Online / Offline), time of the last heartbeat, tokens (all time and today)</td>
+</tr>
+<tr>
+<td>Dialogs</td>
+<td>Query <code>dialogs</code>: completed conversations that have messages, newest completion first. <code>?sel=&lt;id&gt;</code> opens the whole dialog (query <code>conversation</code>)</td>
+</tr>
+<tr>
+<td>Conversations</td>
+<td>Query <code>conversations</code>: every column of the <code>conversation</code> table</td>
+</tr>
+<tr>
+<td>Conversations messages</td>
+<td>Query <code>conversation_messages</code>: every column of <code>conversation_message</code></td>
+</tr>
+<tr>
+<td>Agents Logs</td>
+<td>Query <code>agent_logs</code>: every column of <code>agent_log</code></td>
+</tr>
+</tbody>
+</table>
+<p><strong>Health.</strong> The backend records every <code>agent.heartbeat</code> in memory, one entry per container instance. An agent is
+<strong>Online</strong> when an instance that runs it beat within the last 90 s (<code>heartbeatTTL</code>); the agents beat every 30 s.
+After a restart of the Command Centre every agent is Offline until its next beat.</p>
+<p><strong>Tokens.</strong> A heartbeat carries one total for the whole container, so tokens per agent come from the store: query
+<code>agent_usage</code> sums prompt and completion tokens of the <code>llm_call</code> rows of <code>conversation_message</code> per sender, over
+all time and since 00:00 UTC. An agent that never called the model (the resolver today) shows 0.</p>
+<p><strong>Tables.</strong> The three database tables show the newest 200 rows with no paging or filter; long text is cut at 500
+characters in the store and shown in full in the cell tooltip. They are not cached. The Dialogs table is not paged
+either (the store limit is 5000).</p>
+<h2 id="backends">Backends</h2>
+<table>
+<thead>
+<tr>
+<th>Backend</th>
+<th>When</th>
+<th>Data</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>RemoteBackend</code></td>
+<td><code>KAFKA_BROKERS</code> is set</td>
+<td>Kafka listener and queries to the store</td>
+</tr>
+<tr>
+<td><code>MockBackend</code></td>
+<td><code>KAFKA_BROKERS</code> is empty</td>
+<td>Sample data, one sample dialog</td>
+</tr>
+</tbody>
+</table>
+<p>Every query has a 5 s timeout. A failed fetch returns the last good value.</p>
+<h2 id="security-headers">Security headers</h2>
+<table>
+<thead>
+<tr>
+<th>Header</th>
+<th>Value</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>Content-Security-Policy</code></td>
+<td><code>default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; frame-ancestors 'none'; form-action 'self'</code></td>
+</tr>
+<tr>
+<td><code>Cache-Control</code></td>
+<td><code>no-store</code></td>
+</tr>
+</tbody>
+</table>
+<p>Unlike <a href="web.html#security-headers">web</a>, the Command Centre allows inline scripts and styles. HTTP server timeouts are
+5 s (header), 10 s (read), 20 s (write) and 60 s (idle); shutdown waits at most 5 s. The binary has a
+<code>-healthcheck</code> flag for the container health check.</p>
+<h2 id="configuration">Configuration</h2>
+<table>
+<thead>
+<tr>
+<th>Variable</th>
+<th>Default</th>
+<th>Meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>HTTP_ADDR</code></td>
+<td><code>:8080</code></td>
+<td>Listen address inside the container</td>
+</tr>
+<tr>
+<td><code>KAFKA_BROKERS</code></td>
+<td>empty</td>
+<td>Comma separated brokers; empty selects the mock backend</td>
+</tr>
+</tbody>
+</table>
+<p>In Docker Compose the broker list comes from <code>CC_KAFKA_BROKERS</code> and the port <code>127.0.0.1:${COMMAND_CENTER_PORT:-8087}</code>
+is published. See <a href="deployment.html#command-center-v07">Deployment and operations</a>.</p>
+<h2 id="limits">Limits</h2>
+<ul>
+<li>Read-only. The Controls tab has no effect yet; agent controls (<code>agent.control</code>), settings and DLQ inspection and
+  replay are planned.</li>
+<li>Tables show the newest 200 rows; there is no paging, search or filter.</li>
+<li>Events and heartbeats are kept in memory only.</li>
+</ul>
+</main>
+<footer>Generated from doc/*.md by doc/build.py</footer>
+</body></html>

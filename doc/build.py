@@ -38,6 +38,7 @@ PAGES = [
     ("data-classes.md", "Data classes"),
     ("database.md", "Database"),
     ("web.md", "Web application"),
+    ("command-center.md", "Command Centre"),
     ("deployment.md", "Deployment"),
     ("development.md", "Development"),
 ]

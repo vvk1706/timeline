@@ -27,7 +27,7 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `POST /agents/complete` | `completeDialog` | Complete dialog (v0.7): `Backend.CompleteDialog(conversation, editor)`; on success the cookie gets a new conversation id. Redirects to `/agents?dnotice=...#chat-end` |
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
-| `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete` (all three with `id`; delete calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database, v0.7) or `approve_all` (with `min`). Redirects to `/agents#review`. Body limit 8 KB |
+| `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete`, `replace` or `merge` (all with `id`) or `approve_all` (with `min`). `delete` calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database (v0.7). `replace` and `merge` (v0.7) call `Backend.ResolveDuplicate(id, replace)` for a candidate that repeats a cohort; the store refuses `approve` for such a candidate. A bad id gives 400, an unknown action 400. Redirects to `/agents#review` with a notice. Body limit 8 KB |
 | `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
 | `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
 | `POST /edit/{kind}/delete` | `editDelete` | Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, `Origin` check) |
@@ -79,6 +79,13 @@ Page content (`pageData`):
   a failed publish shows an error note in the chat.
 * **Review list**: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
   candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
+  A candidate that repeats a published cohort (v0.7) is marked **already existed**, has a brown dashed border and a link
+  "view the existing cohort #N" (the card on the Map tab), and offers Replace, Merge, Reject and Delete instead of Accept.
+  The bulk approval skips it. Replace and Merge cannot be undone.
+* **Complete dialog** (v0.7): a button in the dialog header. The store marks the conversation as completed (its messages
+  stay in the database) and the browser starts a new, empty conversation with the greeting. A completed dialog cannot be
+  reopened from `web`; it can be read on the Agents tab of the [Command Centre](command-center.md).
+* The dialog box is anchored to its newest line with CSS only (`flex-direction: column-reverse`), so it opens at the end.
 * A badge on the tab shows the pending count.
 
 ## Edit tab (`/edit`, v0.5)

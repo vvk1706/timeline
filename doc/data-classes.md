@@ -6,10 +6,10 @@ All data types of the application, grouped by layer. Go has no classes; "data cl
 ```mermaid
 flowchart LR
   subgraph bus["internal/bus (wire format, JSON)"]
-    cmds["Command payloads<br/>CategoryEdit, EntityUpsert, LocationUpsert,<br/>CohortUpsert, ConnectionUpsert,<br/>ReviewDecide, RawDocumentSave"]
+    cmds["Command payloads<br/>CategoryEdit, EntityUpsert, LocationUpsert,<br/>CohortUpsert, ConnectionUpsert,<br/>ReviewDecide, ConversationComplete,<br/>RawDocumentSave"]
     parts["Parts<br/>NameVariant, EntityRef, LocationRef, SourceRef"]
     q["Query<br/>QueryRun, IDParams, ConnectionsParams, QueryReply"]
-    rows["Row types<br/>CategoryView, CohortView, ConnectionView"]
+    rows["Row types<br/>CategoryView, CohortView, ConnectionView,<br/>DialogView, ConversationRow, MessageRow,<br/>AgentLogRow, AgentUsageRow"]
     ev["Events<br/>CohortPublished, ConnectionChanged,<br/>DictionaryChanged, JobRequested"]
     env["Envelope, CommandResult"]
   end
@@ -19,6 +19,9 @@ flowchart LR
   subgraph web["internal/web (view models)"]
     vm["pageData, facet, entFacet, listView,<br/>chip, legendItem, cohortRow, candRow"]
   end
+  subgraph cc["internal/cc (Command Centre)"]
+    ccm["EventRecord, DialogRecord, DialogMessage,<br/>AgentStatus, Backend"]
+  end
   cmds --> parts
   env --> cmds
   env --> q
@@ -26,6 +29,7 @@ flowchart LR
   q --> rows
   rows -->|"remote.toCohort"| mdl
   mdl --> vm
+  rows --> ccm
 ```
 
 ## 1. Wire format: `internal/bus`
@@ -69,6 +73,7 @@ type SourceRef struct {
 | `ConnectionUpsert` | `connection.upsert.v1` | `ID`, `FromCohortID`, `ToCohortID`, `Direction`, `Category`, `Description`, `Effect`, `EffectReverse*`, `Status`, `Confidence`, `Generated`, `Sources[]`, `EditedBy` | [section](kafka-messages.md#connectionupsertv1) |
 | `RowDelete` | `*.delete.v1` | `ID`, `EditedBy`, `WithConnections` | [section](kafka-messages.md#entitydeletev1-locationdeletev1-cohortdeletev1-connectiondeletev1) |
 | `ReviewDecide` | `review.decide.v1` | `Target`, `ID`, `Decision`, `MinConfidence*`, `Note` | [section](kafka-messages.md#reviewdecidev1) |
+| `ConversationComplete` | `conversation.complete.v1` | `ConversationID`, `CompletedBy` (v0.7) | [section](kafka-messages.md#conversationcompletev1) |
 | `RawDocumentSave` | `raw_document.save.v1` | `ID` (sha256), `URL`, `Body`, `ContentType`, `HTTPStatus` | [section](kafka-messages.md#raw_documentsavev1) |
 
 `*` marks a pointer: `nil` means "leave unchanged" on an update.
@@ -185,6 +190,7 @@ type CohortView struct {
     Status       string
     Confidence   float64
     Generated    bool
+    DuplicateOf  int64    // v0.7: the published cohort this candidate repeats, 0 = none
 }
 
 type ConnectionView struct {
@@ -213,6 +219,16 @@ Added in v0.5 for the Edit tab:
 `CohortView` is deliberately flat: it holds what the map needs, not the full cohort. The store builds it with the
 `cohortSelect` SQL (first entity, first located place, first year, first source).
 
+Added in v0.7 for the dialogs and the Command Centre (all in `messages.go`):
+
+| Struct | Fields | Query kind |
+|---|---|---|
+| `DialogView` | `ID`, `StartedBy`, `CreatedAt`, `CompletedAt`, `CompletedBy`, `Messages`, `First` | `dialogs` |
+| `ConversationRow` | `ID`, `StartedBy`, `CreatedAt`, `LastMessageAt`, `CompletedAt*`, `CompletedBy` | `conversations` |
+| `MessageRow` | `ID`, `MessageID`, `ConversationID`, `At`, `SenderKind`, `Sender`, `Recipient`, `Kind`, `Content`, `JobID`, `Model`, `PromptTokens`, `CompletionTokens`, `LatencyMS`, `Data` (`Content` and `Data` cut at 500 characters) | `conversation_messages` |
+| `AgentLogRow` | `ID`, `MessageID`, `At`, `Level`, `Agent`, `Instance`, `Event`, `Message`, `ConversationID`, `JobID`, `Data` (`Message` and `Data` cut at 500 characters) | `agent_logs` |
+| `AgentUsageRow` | `Agent`, `Tokens`, `TokensToday` | `agent_usage` |
+
 ### Event payloads
 
 | Struct | Fields | Type | Topic |
@@ -221,6 +237,8 @@ Added in v0.5 for the Edit tab:
 | `ConnectionChanged` | `ConnectionID`, `FromCohortID`, `ToCohortID`, `Status`, `Change` | `connection.changed.v1` | `cohort.published` |
 | `DictionaryChanged` | `Dictionary`, `ID`, `Change` | `dictionary.changed.v1` | `dictionary.changed` |
 | `JobRequested` | `Type`, `Params`, `Origin` | `job.requested.v1` | `jobs.manual` |
+
+`CommandResult` also carries `DuplicateOf` (v0.7): the id of the published cohort that a newly created candidate repeats.
 
 ### Conversation, agent and research payloads (v0.6)
 
@@ -249,18 +267,29 @@ Added in v0.5 for the Edit tab:
 | `agents.Runtime` | Starts one consumer group per agent (plus retry tiers) and the heartbeat |
 | `agents.Log` | Publishes `agent.log.v1`; falls back to stderr when Kafka is unreachable |
 
+### Command Centre types: `internal/cc` (v0.7)
+
+| Type | Purpose |
+|---|---|
+| `Backend` | Interface of the pages: `Entities`, `Locations`, `Cohorts`, `Connections`, `Events`, `Dialogs`, `Dialog(id)`, `Agents`, `Conversations`, `Messages`, `AgentLogs` |
+| `EventRecord` | One Kafka message seen by the listener: `ID`, `Topic`, `Producer`, `Type`, `Timestamp`, `Payload` (indented JSON text) |
+| `DialogRecord` | One completed dialog: `ID`, `StartedBy`, `CreatedAt`, `CompletedAt`, `CompletedBy`, `Messages`, `First` |
+| `DialogMessage` | One line of a dialog: `At`, `SenderKind`, `Sender`, `Recipient`, `Kind`, `Content`, `Model`, `Tokens`, `LatencyMS` |
+| `AgentStatus` | One agent indicator: `Name`, `Online`, `LastSeen`, `Instance`, `Model`, `Tokens`, `TokensToday` |
+| `RemoteBackend`, `MockBackend` | The Kafka-backed and the in-memory `Backend`. See [Command Centre](command-center.md) |
+
 ### Constants (`messages.go`, `topics.go`)
 
 | Group | Values |
 |---|---|
 | Review targets | `cohort`, `connection`, `cohorts_above` |
-| Decisions | `approve`, `reject` |
+| Decisions | `approve`, `reject`, `replace`, `merge` (the last two v0.7, for a candidate that repeats a cohort) |
 | Category actions | `create`, `update`, `archive`, `restore`, `merge` |
 | Statuses | `published`, `needs_review`, `rejected`, `draft` |
 | Directions | `forward`, `both` |
 | Candidate states (UI) | `pending`, `approved`, `rejected` |
 | Result codes | `invalid`, `not_found`, `conflict`, `duplicate`, `internal` |
-| Query kinds | `ping`, `categories`, `cohorts`, `cohorts_all`, `candidates`, `cohort`, `connections`, `entities`, `locations`, `connection_categories`, `usage`, `conversation` |
+| Query kinds | `ping`, `categories`, `cohorts`, `cohorts_all`, `candidates`, `cohort`, `connections`, `entities`, `locations`, `connection_categories`, `usage`, `conversation`, `dialogs`, `conversations`, `conversation_messages`, `agent_logs`, `agent_usage` |
 | Chat (v0.6) | sender kinds `user`, `agent`; message kinds `message`, `handoff`, `llm_call`, `error`; log levels `debug`, `info`, `warn`, `error` |
 | Retry tiers | `1m`, `10m`, `1h` (delays 1 minute, 10 minutes, 1 hour) |
 
@@ -305,7 +334,8 @@ and `Locations[]`.
 
 ### `Candidate`
 
-`Cohort` (embedded) + `Confidence float64`, `Status string` (`pending`, `approved`, `rejected`), `Job int`.
+`Cohort` (embedded) + `Confidence float64`, `Status string` (`pending`, `approved`, `rejected`), `Job int`,
+`DuplicateOf int` (v0.7: id of the cohort this candidate repeats, 0 = none).
 `remote.Backend` maps database statuses: `published` -> `approved`, `rejected` -> `rejected`, everything else
 (`needs_review`, `draft`) -> `pending`. `Job` is only filled by the mock.
 

@@ -2,7 +2,7 @@
 
 ## Prerequisites
 
-* Go (module `chronomap`, `go 1.22` in `go.mod`; the images build with Go 1.23).
+* Go (module `chronomap`, `go 1.22` in `go.mod`; the images build with Go 1.23, the Command Centre image with Go 1.24).
 * Docker with Compose for the full stack. A local PostGIS database for the database tests.
 * No front-end toolchain: JavaScript and CSS are plain files embedded into the binary with `go:embed`.
 
@@ -23,6 +23,10 @@ go build ./...
 # agents against a running stack (see Deployment); the key file is optional
 KAFKA_BROKERS=127.0.0.1:9094 LLM_API_KEY_FILE=./gemini_api_key go run ./cmd/agents
 # LLM_BASE_URL=http://127.0.0.1:9999 points the agents at a fake Gemini server for tests
+
+# Command Centre: mock backend without Kafka, or against a running stack
+go run ./cmd/command-center                                          # http://127.0.0.1:8080
+KAFKA_BROKERS=127.0.0.1:9094 HTTP_ADDR=:8087 go run ./cmd/command-center
 ```
 
 `web` logs which backend it chose. With the mock, the chat on the Agents tab simulates an agent (keywords such as "Silk Road", "Black Death", "Roman Empire").
@@ -35,8 +39,8 @@ go test ./...                         # unit tests, no external services
 TEST_DB_URL=postgres://chronomap@127.0.0.1:5432/chronomap go test ./internal/store   # adds the database tests
 ```
 
-Last recorded run in v0.5 (see `reports/day-05-report.txt`): all unit test packages pass (`bus`, `mapsvg`, `mock`, `model`, `remote`, `store`, `web`). v0.6 adds `llm` and `agents` and was re-run with the database tests against a throwaway PostGIS container (migrations 0001-0003, connection categories `cause` and `parallel`);
-`cmd/*` and `data/naturalearth` have no tests. Database tests (`store_db_test.go`, `store_manual_test.go`) require `TEST_DB_URL` and skip without it.
+Last recorded run in v0.7: `go test ./...` passes for every package (`agents`, `bus`, `cc`, `llm`, `mapsvg`, `mock`, `model`, `remote`, `store`, `web`). The database tests need `TEST_DB_URL` and skip without it; they were run in v0.7 against a throwaway PostGIS database (see `reports/day-07-report.txt`).
+`cmd/*` and `data/naturalearth` have no tests. Database tests (`store_db_test.go`, `store_manual_test.go`, `commands_duplicate_test.go`, `conversation_test.go`) expect a database **without** the mock cohorts (`31-mock-cohorts.sql`) and with the connection categories; the older ones fail on a database that has the mock cohorts loaded.
 
 | Package | Coverage |
 |---|---|
@@ -46,9 +50,10 @@ Last recorded run in v0.5 (see `reports/day-05-report.txt`): all unit test packa
 | `internal/agents` | Concierge (answer, hand-off, stale message skipped, LLM not configured), researcher (candidate cleaning, failures), resolver (name to id resolution, upserts, `needs_review`, summary), roster and log (Kafka with stderr fallback), all with a fake LLM and fake bus |
 | `internal/mapsvg` | Projection, base path, marker rendering |
 | `internal/mock` | Manual editing rules (`edit_test.go`): cohort, connection, entity and location CRUD and delete usage checks |
-| `internal/remote` | Query-reply mapping, candidate status mapping and order, cache until event, last good value on failure, review commands, `Say` publishing `chat.message.v1`, `Chat` merging stored and pending messages, manual save/delete commands |
-| `internal/store` | Unit tests (time bucket edges, bucket lists, error classification); database tests (`store_db_test.go`, `store_manual_test.go`, skipped without `TEST_DB_URL`): entity/location matching, cohort create/merge/buckets, validation, connection rules, review batch, category edit, raw document, queries, manual edit tags and delete conflict checks; `conversation_test.go`: chat validation and, with a database, idempotent chat and agent log rows and the `conversation` query |
-| `internal/web` | Map/Agents tabs, query panel, facets, chips, review and chat forms (conversation cookie, auto-refresh while the agents work), security headers, healthz, plus `edit_test.go` (Edit tab CRUD, duplicate refusal, delete checks, `EDITOR_ID`, cross-site `Origin` refusal) |
+| `internal/remote` | Query-reply mapping, candidate status mapping and order (with `DuplicateOf`), cache until event, last good value on failure, review commands, `ResolveDuplicate`, `CompleteDialog` (sends the command, drops pending messages, refusal is an error), `Say` publishing `chat.message.v1`, `Chat` merging stored and pending messages, manual save/delete commands |
+| `internal/cc` | `backend_test.go`: agent indicators join the heartbeat and the token usage (newest beat wins, an old beat is Offline, no beat is Offline). `server_test.go`: every route, the Dialogs table and a selected dialog, the three database tables below it |
+| `internal/store` | Unit tests (time bucket edges, bucket lists, error classification); database tests (`store_db_test.go`, `store_manual_test.go`, skipped without `TEST_DB_URL`): entity/location matching, cohort create/merge/buckets, validation, connection rules, review batch, category edit, raw document, queries, manual edit tags and delete conflict checks; `conversation_test.go`: chat validation and, with a database, idempotent chat and agent log rows, the `conversation` query and completed dialogs (listed with messages, an open or empty one not, completing twice, a late message does not reopen it); `commands_duplicate_test.go` (database): a repeat becomes a candidate with `duplicate_of`, Accept is refused and the batch skips it, Replace and Merge settle it, deleting the cohort makes the candidate ordinary |
+| `internal/web` | Map/Agents tabs, query panel, facets, chips, review and chat forms (conversation cookie, auto-refresh while the agents work), Accept/Reject/Delete, "already existed" with Replace and Merge, Complete dialog (new conversation cookie), security headers, healthz, plus `edit_test.go` (Edit tab CRUD, duplicate refusal, delete checks, `EDITOR_ID`, cross-site `Origin` refusal) |
 
 The database tests run each case inside a transaction through `Store.apply` and roll it back, so they leave no data behind.
 
@@ -74,16 +79,19 @@ Environment: `MERMAID_JS` (path to `mermaid.min.js`, default: looked up in `doc/
 | Area | Status |
 |---|---|
 | Map, Agents and Edit tabs, query panel, time gauge, zoom and pan | done |
-| Kafka message set for the store (11 commands, 11 queries, 3 event types) | done |
+| Kafka message set for the store (12 commands, 17 query kinds, 3 event types) | done |
 | Store: idempotency, outbox, retry tiers, dead letters, pruning, health, manual edit & delete rules | done |
 | Web over Kafka with caching and event invalidation (`cohort.published`, `dictionary.changed`) | done |
-| Database schema (`0001_init.sql`, `0002_manual_edit.sql`), roles, mock data, pgAdmin | done |
-| Docker Compose stack | done |
-| Kubernetes: Kafka, web (with `KAFKA_BROKERS`), store, Kafka UI, database | done |
+| Database schema (`0001_init.sql` to `0005_duplicate_candidates.sql`), roles, mock data, pgAdmin | done |
+| Docker Compose stack | done (web, store, agents, command-center) |
+| Kubernetes: Kafka, web (with `KAFKA_BROKERS`), store, agents, command-center, Kafka UI, database, `make db-migrate` | done |
 | Connections: command, delete, query, review, Edit tab UI | done; no map visualization or connection-category UI |
 | Entity and location dictionaries: commands, deletes, queries, Edit tab UI | done |
 | Categories & connection categories: Edit tab forms | not started (command only) |
-| Agents | partly done (v0.6): concierge, researcher and resolver call Gemini; extraction, connection builder and scheduler not started. Real Gemini calls unverified (no key was available) |
+| Agents | partly done: concierge, researcher and resolver call Gemini (checked live on Docker and Kubernetes in v0.7; candidates come back in the language of the person's message with at least 100 words); extraction, connection builder and scheduler not started |
+| Duplicate candidates (v0.7) | done: a proposal that repeats a published cohort becomes a candidate with `duplicate_of`; Replace, Merge, Reject, Delete in the review list |
+| Complete dialog (v0.7) | done: `conversation.complete.v1`, `conversation.completed_at`, Dialogs table in the Command Centre |
+| Command Centre (v0.7) | Data, Events and Agents tabs done (listener on ten topics, agent health, dialogs and database tables); Controls tab is a mock with disabled buttons. See [Command Centre](command-center.md) |
 | Conversation and agent log | done (v0.6): Kafka topics `chat.messages`, `agent.log`, tables `conversation`, `conversation_message`, `agent_log` |
 | Job, job event, agent status projections | tables only |
 | `migrate` container | not started; schema applied by init scripts / `make db-migrate` |
@@ -104,7 +112,7 @@ These come from reading the code; they are not necessarily bugs, but anyone exte
 5. **Glyph mismatch.** The store accepts `swords`, `arrow` and `book` for categories (and the database seeds them), but `mapsvg.Shape` draws only
    `circle square diamond triangle cross star`; the others render as circles. The in-memory starter categories use different colours and glyphs from the database seed.
 6. **The map shows one entity and one place per cohort.** Cohorts may have several; `CohortView` carries the first only (the single-row `cohort` query now includes all `entities` and `locations` with roles for the Edit tab). Cohorts without any located place never appear on the map.
-7. **One conversation per browser.** The conversation id is a cookie; there is no login (D11), so anyone with the cookie sees the dialog, and clearing cookies starts a new one. Old conversations stay in the database but the UI shows only the current one.
+7. **One conversation per browser.** The conversation id is a cookie; there is no login (D11), so anyone with the cookie sees the dialog, and clearing cookies starts a new one. `web` shows only the current conversation. A completed dialog cannot be reopened; it can only be read on the Agents tab of the Command Centre.
 8. **Unused fields.** `ReviewDecide.Note` is accepted and ignored; `created_by_run`, `extraction_run_id` and `created_by_job` are never written;
    the result code `duplicate` and `internal` are defined but unused (duplicates use the `duplicate` flag).
 9. **Review of an already-decided cohort.** Approving a published cohort (or rejecting a rejected one) changes nothing and returns `count: 0`; `web` then reports
@@ -113,6 +121,13 @@ These come from reading the code; they are not necessarily bugs, but anyone exte
 11. **No bus security.** Kafka uses `PLAINTEXT` inside the internal network; any container on `busnet` can publish commands.
 12. **Topics without constants.** `doc.fetched`, `lookup.requests` and `lookup.replies` are created by the script but have no Go constant or payload yet.
 13. **Two mock data sets.** `internal/mock` (75 cohorts, no database) and the SQL mock data (18 cohorts, 16 published) differ; the web UI shows whichever backend is active.
+14. **Replace and Merge are not undoable.** The candidate is removed and the old text of a replaced cohort is gone. The mock backend does not relink a replaced cohort's connections or places the way the store does; the store is the reference.
+15. **Duplicates are matched by title and year only** (same title ignoring case, start year within 1). A translated title (Russian against English) stays an ordinary candidate beside the existing cohort.
+16. **Delete asks for no confirmation** in the review list: one click removes the candidate and its connections.
+17. **Command Centre limits.** Its tables show the newest 200 rows with no paging or filter (the Dialogs table is not paged, store limit 5000). Agent health is held in memory, so after a restart of the Command Centre every agent is Offline for up to 30 s, and an agent that never called the model (the resolver) shows 0 tokens. Connections are fetched with one query per cohort.
+18. **Gemini failures.** A `429 RESOURCE_EXHAUSTED` (quota) can stop a research job, and the concierge JSON is occasionally cut off at the token limit; the person then sees "the language model did not answer" and asks again.
+19. **Image tag reuse.** Rebuilt images keep the tag `0.7`; Kubernetes (`imagePullPolicy: IfNotPresent`) needs a manual `kubectl rollout restart`. The k8s Makefile default `CONTEXT=orbstack` may not exist; pass `CONTEXT=kind-mk` or your own.
+20. **Controls are not wired.** The Controls tab of the Command Centre is a mock; agent controls (`agent.control`), settings and DLQ inspection and replay are planned.
 
 ## Conventions used in the code
 
