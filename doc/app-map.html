@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chronomap application map</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,sans-serif;color:#1f2933;background:#f4f6f9;height:100vh;display:flex;flex-direction:column}
+header{background:#14213d;color:#fff;padding:8px 18px;display:flex;align-items:center;gap:18px;flex-wrap:wrap}
+header h1{font-size:17px;margin:0;font-weight:600}
+nav{display:flex;gap:4px}
+nav button{background:transparent;color:#cdd6e6;border:0;padding:7px 14px;border-radius:6px;font:inherit;cursor:pointer}
+nav button:hover{background:#26365f}
+nav button.on{background:#fca311;color:#14213d;font-weight:600}
+.layout{flex:1;display:flex;min-height:0}
+#content{flex:1;overflow:auto;padding:14px 18px}
+aside#detail{width:390px;border-left:1px solid #d5dbe5;background:#fff;overflow:auto;padding:14px 16px}
+.view[hidden]{display:none}
+h2{font-size:17px;margin:0 0 2px}
+h3{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:#52606d;margin:16px 0 6px}
+.sub{color:#52606d;margin:0 0 8px}
+.mu{color:#8795a6}
+a{color:#1d4ed8;text-decoration:none;cursor:pointer}
+a:hover{text-decoration:underline}
+code,pre{font-family:ui-monospace,Menlo,monospace;font-size:12px}
+code{background:#eef1f6;padding:1px 4px;border-radius:3px}
+pre{background:#14213d;color:#e5ecff;padding:10px;border-radius:6px;overflow:auto;margin:6px 0}
+table.kv{border-collapse:collapse;width:100%}
+table.kv td{padding:3px 6px;border-bottom:1px solid #eef1f6;vertical-align:top}
+table.kv td:first-child{color:#52606d;white-space:nowrap;width:1%}
+.hint{background:#fff7e0;border:1px solid #f3dc9a;border-radius:6px;padding:8px 10px;margin-bottom:10px}
+svg{width:100%;height:auto;background:#fff;border:1px solid #d5dbe5;border-radius:8px;max-height:calc(100vh - 150px)}
+.nd rect{stroke-width:1.6;rx:8;cursor:pointer;transition:.15s}
+.nd text{pointer-events:none;font-size:13px;text-anchor:middle}
+.nd .s{font-size:10.5px;fill:#52606d}
+.nd.app rect{fill:#e7f0ff;stroke:#2563eb}
+.nd.infra rect{fill:#eef1f6;stroke:#52606d}
+.nd.tool rect{fill:#e9f8ee;stroke:#2f9e5b}
+.nd.ext rect{fill:#fff1e6;stroke:#d9480f;stroke-dasharray:5 3}
+.nd.user rect{fill:#fff;stroke:#14213d}
+.nd:hover rect{filter:brightness(.94)}
+.nd.sel rect,.nd.hl rect{stroke:#d9480f;stroke-width:3.2}
+.nd.hl rect{fill:#ffe8d6}
+.grp{fill:#f6f8fb;stroke:#9aa4b2;stroke-dasharray:4 3}
+.gl{font-size:11px;fill:#52606d;paint-order:stroke;stroke:#f6f8fb;stroke-width:4px}
+.eg{stroke:#b5bfcd;stroke-width:1.4;fill:none}
+.eg.on{stroke:#d9480f;stroke-width:2.6}
+.ov{stroke:#d9480f;stroke-width:3;fill:none}
+.lb rect{fill:#fff;stroke:#d9480f;rx:4}
+.lb text{font-size:11px;fill:#9c3a08;text-anchor:middle;font-weight:600}
+.legend{display:flex;gap:14px;flex-wrap:wrap;margin:8px 0;font-size:12px;color:#52606d}
+.legend i{display:inline-block;width:12px;height:12px;border:2px solid;border-radius:3px;vertical-align:-2px;margin-right:4px}
+.row{display:flex;gap:10px;align-items:center;margin-bottom:10px;flex-wrap:wrap}
+input[type=search]{padding:6px 10px;border:1px solid #c5cdd9;border-radius:6px;font:inherit;width:260px}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.chip{border:1px solid #c5cdd9;background:#fff;border-radius:14px;padding:3px 10px;font-size:12.5px;cursor:pointer;color:#1f2933}
+.chip:hover{border-color:#2563eb;text-decoration:none}
+.chip.on{background:#14213d;color:#fff;border-color:#14213d}
+.chip small{color:#8795a6;margin-left:4px}
+.chip.on small{color:#cdd6e6}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));gap:12px}
+.card{background:#fff;border:1px solid #d5dbe5;border-radius:8px;padding:10px 12px;cursor:pointer}
+.card:hover,.card.on{border-color:#2563eb}
+.card.on{box-shadow:0 0 0 2px #bfd3ff}
+.wf{border:1px solid #9aa4b2;border-radius:6px;padding:5px;margin:8px 0 4px;background:#f6f8fb;display:flex;flex-direction:column;gap:4px}
+.wf div.r{display:flex;gap:4px}
+.wf div.r>div{border:1px dashed #9aa4b2;background:#fff;border-radius:4px;padding:5px 6px;font-size:11px;color:#3e4c59;min-height:26px}
+.wf [data-k]:hover{border-color:#2563eb;background:#e7f0ff;cursor:pointer}
+table.t{border-collapse:collapse;width:100%;background:#fff;border:1px solid #d5dbe5}
+table.t th,table.t td{padding:5px 8px;border-bottom:1px solid #eef1f6;text-align:left;vertical-align:top}
+table.t th{background:#eef1f6;font-size:12px}
+table.t tr.m{cursor:pointer}
+table.t tr.m:hover,table.t tr.on{background:#e7f0ff}
+.cases{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+ol.steps{padding:0;margin:10px 0;list-style:none;counter-reset:s}
+ol.steps li{counter-increment:s;background:#fff;border:1px solid #d5dbe5;border-radius:6px;padding:6px 10px 6px 38px;margin-bottom:4px;position:relative;cursor:pointer}
+ol.steps li:before{content:counter(s);position:absolute;left:8px;top:6px;width:22px;height:22px;border-radius:50%;background:#14213d;color:#fff;text-align:center;line-height:22px;font-size:12px}
+ol.steps li.on{border-color:#d9480f;background:#fff4ec}
+ol.steps li.on:before{background:#d9480f}
+ol.steps li.done:before{background:#2f9e5b}
+.btn{background:#14213d;color:#fff;border:0;border-radius:6px;padding:6px 14px;font:inherit;cursor:pointer}
+.btn:hover{background:#26365f}
+.tag{display:inline-block;font-size:11px;border-radius:4px;padding:0 6px;background:#eef1f6;color:#3e4c59;margin-right:4px}
+</style>
+</head>
+<body>
+<header>
+  <h1>Chronomap application map</h1>
+  <nav id="nav">
+    <button data-v="map">Building blocks</button>
+    <button data-v="kafka">Kafka topics &amp; messages</button>
+    <button data-v="data">Data structures</button>
+    <button data-v="ui">UI</button>
+    <button data-v="cases">Use cases</button>
+  </nav>
+</header>
+<div class="layout">
+  <div id="content">
+    <section class="view" id="v-map">
+      <div class="hint">Click any box to see what it does, which topics it reads and writes, and where it appears in the use cases.</div>
+      <div id="msvg"></div>
+      <div class="legend">
+        <span><i style="border-color:#2563eb;background:#e7f0ff"></i>application container</span>
+        <span><i style="border-color:#52606d;background:#eef1f6"></i>infrastructure</span>
+        <span><i style="border-color:#2f9e5b;background:#e9f8ee"></i>operator tool</span>
+        <span><i style="border-color:#d9480f;background:#fff1e6"></i>external service</span>
+      </div>
+    </section>
+    <section class="view" id="v-kafka" hidden>
+      <div class="row"><input type="search" id="fk" placeholder="Filter topics and message types"></div>
+      <h3>Topics</h3><div id="topics"></div>
+      <h3>Message types</h3><div id="msgs"></div>
+    </section>
+    <section class="view" id="v-data" hidden>
+      <div class="row"><input type="search" id="fd" placeholder="Filter tables and structs"></div>
+      <h3>Database tables (owned by <code>store</code>)</h3><div id="tables"></div>
+      <h3>Go data structures</h3><div id="structs"></div>
+    </section>
+    <section class="view" id="v-ui" hidden>
+      <h3>web (port 8086): the map application</h3><div class="cards" id="ui-web"></div>
+      <h3>command-center (port 8087): the control plane</h3><div class="cards" id="ui-cc"></div>
+    </section>
+    <section class="view" id="v-cases" hidden>
+      <div class="cases" id="caseTabs"></div>
+      <div class="row"><button class="btn" id="prev">&laquo; Prev</button><button class="btn" id="next">Next &raquo;</button><button class="btn" id="play">Play</button><span class="mu" id="pos"></span></div>
+      <p class="sub" id="intro"></p>
+      <div id="csvg"></div>
+      <ol class="steps" id="steps"></ol>
+    </section>
+  </div>
+  <aside id="detail"></aside>
+</div>
+<script>
+/* ===== building blocks: [id,label,sub,x,y,w,h,class] ===== */
+const NODES=[
+['user','Browser','person using the app',400,10,200,42,'user'],
+['web','web','map application :8086',50,90,180,56,'app'],
+['cc','command-center','control plane :8087',260,90,200,56,'app'],
+['kui','kafka-companion','Kafka UI :8081',560,90,170,56,'tool'],
+['pga','db-companion','pgAdmin :8082',780,90,170,56,'tool'],
+['kafka','kafka','message bus (KRaft) kafka:9092',270,250,380,60,'infra'],
+['topics','topics','one-shot topic creation',740,250,180,50,'infra'],
+['concierge','concierge','answers people',45,430,140,52,'app'],
+['researcher','researcher','asks the model',200,430,140,52,'app'],
+['resolver','resolver','names to ids',355,430,140,52,'app'],
+['store','store','only DB client',640,405,170,56,'app'],
+['db','db','PostgreSQL + PostGIS',640,540,170,56,'infra'],
+['gemini','Gemini API','generativelanguage.googleapis.com',150,575,260,44,'ext']
+];
+const EDGES=[
+['user','web'],['user','cc'],['user','kui'],['user','pga'],
+['web','kafka'],['cc','kafka'],['kui','kafka'],['topics','kafka'],['kafka','store'],
+['concierge','kafka'],['researcher','kafka'],['resolver','kafka'],
+['concierge','gemini'],['researcher','gemini'],
+['store','db'],['pga','db','M 900,146 C 990,250 990,520 810,568']
+];
+const NODEINFO={
+user:{desc:'A person with a browser. There is no login (decision D11): everything is bound to <code>127.0.0.1</code>. The browser talks plain HTTP to the four published ports and never to Kafka or the database.',port:'8086, 8087, 8081, 8082 on 127.0.0.1'},
+web:{desc:'Presentation layer. Renders the Map, Agents and Edit tabs on the server and draws the map as inline SVG. It has <b>no database credentials</b>: every read is a <code>query.run.v1</code> request and every write is a command on <code>store.commands</code>. It caches replies for 30 s and drops the caches when <code>cohort.published</code> or <code>dictionary.changed</code> events arrive. It keeps serving pages when Kafka or the store is down.',code:'cmd/web, internal/web, internal/remote, internal/mapsvg',img:'chronomap-web:0.7',net:'busnet, uinet',port:'8086 (127.0.0.1)',pub:['store.commands','query.requests','chat.messages'],sub2:['query.replies','cohort.published','dictionary.changed'],ui:['map','agentsw','edit']},
+cc:{desc:'Command Centre (v0.7): the operator control plane. Like <code>web</code> it has no database credentials. It listens to ten topics and keeps the last 500 events in memory for the Events tab, builds the agent health view from <code>agent.heartbeat</code>, and reads tables through store queries. The Controls tab is still a mock (all buttons disabled).',code:'cmd/command-center, internal/cc',img:'chronomap-command-center:0.7',net:'busnet, uinet',port:'8087 (127.0.0.1)',pub:['query.requests'],sub2:['query.replies','cohort.published','dictionary.changed','job.events','agent.heartbeat','store.commands','jobs.manual','jobs.scheduled','job.control','query.requests'],ui:['ccdata','ccevents','ccagents','cccontrols']},
+kui:{desc:'Provectus Kafka UI. Operator tool to browse topics, partitions, consumer groups and messages. Not used by the application itself.',img:'timeline-kafka-companion:0.1 (Kafka UI v0.7.2)',net:'busnet, uinet',port:'8081 (127.0.0.1)'},
+pga:{desc:'pgAdmin 4 with the read-only role <code>companion_ro</code> (SELECT only, 30 s statement timeout, 5 connections). Lets an operator look at tables without being able to change them.',img:'timeline-db-companion:0.1',net:'dbnet, uinet',port:'8082 (127.0.0.1)'},
+kafka:{desc:'Single-node Apache Kafka 3.8.0 in KRaft mode, topic auto-creation off. All services talk through it; there is no direct service-to-service HTTP. It is reachable only inside <code>busnet</code> (internal Docker network). 6 partitions per topic, replication factor 1, 30 days retention. See the Kafka tab for every topic.',code:'kafka/Dockerfile',img:'timeline-kafka:0.1',net:'busnet',port:'9092 (internal only)'},
+topics:{desc:'One-shot container that runs <code>kafka/create-topics.sh</code> and exits. Idempotent. It creates the command, event and request/reply topics plus <code>.retry.1m/10m/1h</code> and <code>.dlq</code> for each consumed pipeline topic.',code:'kafka/create-topics.sh',img:'timeline-kafka:0.1',net:'busnet'},
+store:{desc:'The <b>only</b> container with a database connection (G12). It consumes commands, applies each in one transaction together with an idempotency row and an outbox row, answers queries, persists the conversation and the agent log, relays the outbox to Kafka every 200 ms and prunes bookkeeping hourly. Failures go through retry tiers 1m, 10m, 1h and then the DLQ.',code:'cmd/store, internal/store',img:'chronomap-store:0.7',net:'busnet, dbnet',pub:['query.replies','cohort.published','dictionary.changed'],sub2:['store.commands','chat.messages','agent.log','query.requests']},
+db:{desc:'PostgreSQL 16 with PostGIS 3.4, database <code>chronomap</code>. Schema from migrations 0001 to 0005, applied by init scripts on the first start of an empty volume. Reachable only from <code>store</code> (role <code>store_rw</code>) and <code>db-companion</code> (role <code>companion_ro</code>). See the Data structures tab.',img:'postgis/postgis:16-3.4',net:'dbnet (internal)'},
+concierge:{desc:'The agent that talks to people. It reads every person message on <code>chat.messages</code>, loads the last turns with a <code>conversation</code> query, calls Gemini with a JSON schema and either replies or hands a research topic to the researcher by publishing <code>job.requested.v1</code>. It skips user messages older than 15 minutes so a restart does not answer old chat. Consumer group <code>agent-concierge</code>.',code:'internal/agents/concierge.go',img:'chronomap-agents:0.7',net:'busnet, internet',pub:['chat.messages','jobs.manual','query.requests','agent.log','agent.heartbeat'],sub2:['chat.messages','query.replies']},
+researcher:{desc:'Asks the language model for dated proposals about a topic. Reads the category list from the store so the model must pick real slugs. The model returns <b>names, never ids</b>. The whole result of one job is one <code>cohort.candidates.v1</code> message. Consumer group <code>agent-researcher</code> with its own retry tiers.',code:'internal/agents/researcher.go',img:'chronomap-agents:0.7',net:'busnet, internet',pub:['chat.messages','cohort.candidates','job.events','query.requests','agent.log','agent.heartbeat'],sub2:['jobs.manual','query.replies']},
+resolver:{desc:'Turns the names of candidates into dictionary ids. It reads entities and locations from the store, creates missing ones with <code>entity.upsert</code> and <code>location.upsert</code>, then sends <code>cohort.upsert</code> (no auto-publish: the store applies its publish policy, so proposals wait as <code>needs_review</code> and doubtful ones are rejected). It reports the outcome in the conversation. Consumer group <code>agent-resolver</code>.',code:'internal/agents/resolver.go',img:'chronomap-agents:0.7',net:'busnet, internet',pub:['store.commands','chat.messages','job.events','query.requests','agent.log','agent.heartbeat'],sub2:['cohort.candidates','query.replies']},
+gemini:{desc:'Google Gemini REST API (<code>generateContent</code>, <code>responseJsonSchema</code>). The key is a mounted secret file seen only by the agents container and sent in the <code>x-goog-api-key</code> header. A daily token budget (<code>MAX_TOKENS_PER_DAY</code>) is enforced before a call. The text of a person goes into the message part of the call, never into the system prompt.',code:'internal/llm/gemini.go',net:'internet (outbound only)'}
+};
+/* ===== Kafka topics ===== */
+const TOPICS=[
+{n:'store.commands',kind:'Commands',note:'Every change to the data. The record key is the message type. The store applies each command in one transaction with an idempotency row, so a redelivery is a no-op answered with <code>duplicate: true</code>. A command with <code>reply_to</code> gets a <code>command.result.v1</code> on <code>query.replies</code>. cc only observes it for the Events tab.',key:'message type',cfg:'default (6 partitions, 30 days)',retry:1,groups:'store, store-retry-1m, store-retry-10m, store-retry-1h',p:['web','resolver'],c:['store','cc'],t:['category.edit.v1','entity.upsert.v1','location.upsert.v1','cohort.upsert.v1','connection.upsert.v1','review.decide.v1','raw_document.save.v1','entity.delete.v1','location.delete.v1','cohort.delete.v1','connection.delete.v1','conversation.complete.v1']},
+{n:'chat.messages',kind:'Conversation and agents',note:'The dialog between a person and the agents, plus hand-offs, model calls and errors. Kafka is the log; the store keeps a queryable copy in <code>conversation_message</code>. The concierge reads it to answer; the store reads it to persist. Agent replies have derived ids, so a repeat after a crash is stored once.',key:'conversation id',cfg:'default',retry:1,groups:'agent-concierge (no retry tiers), store-chat (+ retry tiers)',p:['web','concierge','researcher','resolver'],c:['concierge','store'],t:['chat.message.v1']},
+{n:'jobs.manual',kind:'Conversation and agents',note:'Research jobs requested by a person through the concierge. Key = job id.',key:'job id',cfg:'default',retry:1,groups:'agent-researcher (+ retry tiers)',p:['concierge'],c:['researcher','cc'],t:['job.requested.v1']},
+{n:'cohort.candidates',kind:'Conversation and agents',note:'The researcher hands the whole result of one job, as names and never ids, to the resolver. Key = job id.',key:'job id',cfg:'default',retry:1,groups:'agent-resolver (+ retry tiers)',p:['researcher'],c:['resolver'],t:['cohort.candidates.v1']},
+{n:'agent.log',kind:'Conversation and agents',note:'Operational log lines of the agents; the store persists them in <code>agent_log</code> and the Command Centre shows them. If Kafka is unreachable the line goes to stderr.',key:'agent name',cfg:'default',retry:1,groups:'store-agent-log (+ retry tiers)',p:['concierge','researcher','resolver'],c:['store'],t:['agent.log.v1']},
+{n:'job.events',kind:'Conversation and agents',note:'Progress, warning and finished events of a research job. Only the Command Centre observes them; no projection exists yet (the <code>job</code> tables are reserved).',key:'job id',cfg:'default',status:'no consumer yet',p:['researcher','resolver'],c:['cc'],t:['job.progress.v1','job.warning.v1','job.finished.v1']},
+{n:'agent.heartbeat',kind:'Conversation and agents',note:'Published every 30 s by the agents container. The Command Centre marks an agent online when a beat is younger than 90 s.',key:'instance',cfg:'default',p:['concierge','researcher','resolver'],c:['cc'],t:['agent.heartbeat.v1']},
+{n:'query.requests',kind:'Request and reply',note:'Reads. A request names a <code>kind</code> and typed params, never SQL. The store compiles it to SQL with bound parameters. No retry tiers: a failed request is dropped and the caller times out after 5 s.',key:'query kind',cfg:'retention 1 day',groups:'store-query',p:['web','cc','concierge','researcher','resolver'],c:['store','cc'],t:['query.run.v1']},
+{n:'query.replies',kind:'Request and reply',note:'Replies to queries and results of commands. Every requester has a group-less <code>Listener</code> that reads from the end and matches the <code>correlation_id</code>. Replies nobody waits for are dropped.',key:'correlation id',cfg:'retention 1 day',groups:'none (Listener from the end)',p:['store'],c:['web','cc','concierge','researcher','resolver'],t:['query.reply.v1','command.result.v1']},
+{n:'cohort.published',kind:'Events from the store (outbox)',note:'Written to the <code>outbox</code> table in the same transaction as the change and published by a relay (every 200 ms, <code>FOR UPDATE SKIP LOCKED</code>). A crash can duplicate an event but never lose one. Consumers use it to clear caches.',key:'cohort id (connections: "c"+id)',cfg:'default',p:['store'],c:['web','cc'],t:['cohort.published.v1','connection.changed.v1']},
+{n:'dictionary.changed',kind:'Events from the store (outbox)',note:'An entity or a location was created, updated or deleted. The topic is compacted, keyed by the dictionary row id.',key:'dictionary row id',cfg:'compacted',p:['store'],c:['web','cc'],t:['dictionary.changed.v1']},
+{n:'jobs.scheduled',kind:'Planned',note:'Job requests from a scheduler. Created by the topic script, no Go producer or consumer yet; the Command Centre listens.',status:'planned',retry:1,p:[],c:['cc'],t:[]},
+{n:'job.control',kind:'Planned',note:'Cancel and similar controls for jobs. No producer or consumer yet; the Command Centre listens.',status:'planned',p:[],c:['cc'],t:[]},
+{n:'doc.fetched',kind:'Planned',note:'Fetched documents for a future fetcher agent. Created by the topic script only.',status:'planned',retry:1,p:[],c:[],t:[]},
+{n:'lookup.requests',kind:'Planned',note:'Authority lookups (Wikidata, GeoNames, Pleiades). Created by the topic script only; the table <code>authority_lookup</code> is its future cache.',status:'planned',cfg:'retention 1 day',p:[],c:[],t:[]},
+{n:'lookup.replies',kind:'Planned',note:'Replies of authority lookups. Created by the topic script only.',status:'planned',cfg:'retention 1 day',p:[],c:[],t:[]}
+];
+
+/* ===== message types: [type,topic,from,to,payload struct and key fields,description] ===== */
+const MSGS=[
+['entity.upsert.v1','store.commands','web, resolver','store','EntityUpsert: id, kind, name, description*, wikidata_id*, start_year*, end_year*, names[], edited_by','Creates or updates a person, state, people, work... Matched by id, then wikidata_id, then kind + case-insensitive name. With <code>edited_by</code> (a person) the store refuses a create that matches an existing row.'],
+['location.upsert.v1','store.commands','web, resolver','store','LocationUpsert: id, kind, name, lon*, lat*, precision, parent_id*, names[], edited_by','Creates or updates a place; lon and lat set a point geometry.'],
+['cohort.upsert.v1','store.commands','web, resolver','store','CohortUpsert: id, title, summary, category, year_from, year_to, confidence, status, entities[], locations[], sources[], edited_by','The central fact. Without id a near-duplicate (same title, year within 1) is merged. Publish policy for agents: confidence below 0.5 is rejected, otherwise <code>needs_review</code>.'],
+['connection.upsert.v1','store.commands','web','store','ConnectionUpsert: from_cohort_id, to_cohort_id, direction, category, description, effect, edited_by','A cause-effect link between two cohorts. A two-way link is stored once with the lower id as from. Published only when both ends are.'],
+['review.decide.v1','store.commands','web','store','ReviewDecide: target, id, decision, min_confidence*','approve or reject a cohort or a connection, <code>cohorts_above</code> approves a batch, and (0.7) <code>replace</code> or <code>merge</code> settle a candidate that repeats a published cohort.'],
+['entity.delete.v1','store.commands','web','store','RowDelete: id, edited_by','Deletes an entity unless cohorts still use it (then <code>conflict</code>). Same shape for location, cohort and connection delete; a cohort delete can take its connections along.'],
+['location.delete.v1','store.commands','web','store','RowDelete: id, edited_by','Refused with <code>conflict</code> when cohorts use the place or it has child places.'],
+['cohort.delete.v1','store.commands','web','store','RowDelete: id, edited_by, with_connections','Used by the Edit tab and by Delete on a candidate in the review list.'],
+['connection.delete.v1','store.commands','web','store','RowDelete: id, edited_by','Removes one connection.'],
+['conversation.complete.v1','store.commands','web','store','ConversationComplete: conversation_id, completed_by','0.7. The person finishes the dialog. The messages stay; the conversation is marked completed and web starts a new conversation id. Completing twice changes nothing.'],
+['category.edit.v1','store.commands','nobody yet','store','CategoryEdit: action, slug, name*, colour*, glyph*, merge_into','create, update, archive, restore or merge a category. Implemented in the store, no UI sends it yet.'],
+['raw_document.save.v1','store.commands','nobody yet','store','RawDocumentSave: id (sha256), url, body','Stores a cleaned document under its sha256. For a future fetcher.'],
+['command.result.v1','query.replies','store','web, resolver','CommandResult: ok, code, error, duplicate, id, ids, count, duplicate_of','The answer to a command that set <code>reply_to</code>. Codes: invalid, not_found, conflict, duplicate, internal. <code>duplicate_of</code> says a new cohort repeats a published one.'],
+['query.run.v1','query.requests','web, cc, concierge, researcher, resolver','store','QueryRun: kind, params, offset, limit','A read. Kinds: ping, categories, cohorts, cohorts_all, candidates, cohort, connections, entities, locations, connection_categories, usage, conversation, dialogs, conversations, conversation_messages, agent_logs, agent_usage.'],
+['query.reply.v1','query.replies','store','web, cc, agents','QueryReply: kind, ok, offset, next, total, items','One page of an answer, cut at 900 KB. <code>next</code> is the offset of the following page, 0 on the last.'],
+['cohort.published.v1','cohort.published','store (outbox)','web, cc','CohortPublished: cohort_id, status, change','change is created, updated, reviewed or deleted. Consumers clear their cohort and candidate caches.'],
+['connection.changed.v1','cohort.published','store (outbox)','web, cc','ConnectionChanged: connection_id, from_cohort_id, to_cohort_id, status, change','Travels on <code>cohort.published</code>.'],
+['dictionary.changed.v1','dictionary.changed','store (outbox)','web, cc','DictionaryChanged: dictionary, id, change','An entity or location changed; consumers clear dictionary and cohort caches.'],
+['chat.message.v1','chat.messages','web, concierge, researcher, resolver','concierge, store','ChatMessage: conversation_id, sender_kind, sender, recipient, kind, content, job_id, model, tokens, latency_ms','kind is message and error (bubbles), handoff and llm_call (small lines). The envelope message_id is the idempotency key of the stored row.'],
+['agent.log.v1','agent.log','agents','store','AgentLog: level, agent, instance, event, message, conversation_id, job_id','One operational line, for example <code>job.failed</code> or <code>llm.error</code>. Never contains the API key.'],
+['job.requested.v1','jobs.manual','concierge','researcher','JobRequested: type, params (ResearchParams), origin','type is <code>research_topic</code>. Params carry the topic, the person\'s own message (at most 1000 characters), the conversation id and max_items.'],
+['cohort.candidates.v1','cohort.candidates','researcher','resolver','CohortCandidates: job_id, conversation_id, topic, model, candidates[]','Proposals by name. A candidate has title, summary, category, entity {name, kind}, place {name, kind, lat?, lon?}, years, confidence and a suggested source title.'],
+['job.progress.v1','job.events','researcher, resolver','cc (observer)','JobEvent: level, step, message','Progress of a job step. No projection yet.'],
+['job.warning.v1','job.events','researcher, resolver','cc (observer)','JobEvent: level, step, message','A job step went wrong but the job goes on. No projection yet.'],
+['job.finished.v1','job.events','researcher, resolver','cc (observer)','JobEvent: level, step, status, message','status is done or failed.'],
+['agent.heartbeat.v1','agent.heartbeat','agents','cc','AgentHeartbeat: agent_id, types, started_at, model, tokens_today','Every 30 s. The Command Centre needs a beat younger than 90 s to show an agent as online.']
+];
+/* ===== database tables: [name,group,columns,written by (message types),read by,description] ===== */
+const TABLES=[
+['cohort','Cohorts and evidence','id, title, summary, category_id, tags[], year_from, year_to, month/day, calendar, precision_from/to, display_date, decade_from/to (generated), significance, confidence, status, generated, duplicate_of, edited_by, edited_at',['cohort.upsert.v1','review.decide.v1','cohort.delete.v1'],'cohorts, cohorts_all, candidates, cohort queries','The central table: one dated fact. <code>status</code> is draft, published, rejected or needs_review. <code>duplicate_of</code> (0.7) points to the published cohort a candidate repeats; such a candidate cannot be accepted, only replaced, merged, rejected or deleted.'],
+['cohort_entity','Cohorts and evidence','cohort_id, entity_id, role, ordinal',['cohort.upsert.v1'],'cohort queries','The <b>who</b> of a cohort. Role: actor, target, ruler, author, participant.'],
+['cohort_location','Cohorts and evidence','id, cohort_id, location_id, role, ordinal, geom_override',['cohort.upsert.v1'],'map queries','The <b>where</b>. Role: where, from, to, via, area.'],
+['cohort_decade','Cohorts and evidence','decade, cohort_id, cohort_location_id',['cohort.upsert.v1'],'time gauge','Time buckets a cohort is visible in, so a 100,000-year span costs about 100 rows.'],
+['cohort_source','Cohorts and evidence','cohort_id, source_id, quote',['cohort.upsert.v1'],'cohort queries','Evidence for a cohort.'],
+['source','Cohorts and evidence','id, url, title, publisher, license, raw_document_id',['cohort.upsert.v1','connection.upsert.v1'],'cohort queries','A web page or book. Matched by URL.'],
+['raw_document','Cohorts and evidence','id (sha256), url, body, content_type, http_status',['raw_document.save.v1'],'nothing yet','The cleaned text a source was read from.'],
+['connection','Connections','id, from_cohort_id, to_cohort_id, direction, category_id, description, effect, effect_reverse, status, confidence',['connection.upsert.v1','connection.delete.v1','review.decide.v1'],'connections query','A cause-effect link. A two-way link is stored once with from &lt; to.'],
+['connection_category','Connections','slug, name, is_directed, colour',['category.edit.v1'],'connection_categories query','Editable list: cause, consequence, influence, parallel, continuation (mock data).'],
+['connection_source','Connections','connection_id, source_id, quote',['connection.upsert.v1'],'-','Evidence of a connection.'],
+['category','Dictionaries','id, slug, name, description, colour, glyph, sort_order, is_active, merged_into_id',['category.edit.v1'],'categories query','12 seeded categories (politics, war, science...). <code>other</code> is the fallback.'],
+['entity','Dictionaries','id, kind, name, description, wikidata_id, start_year, end_year, home_location_id, significance, status, edited_by',['entity.upsert.v1','entity.delete.v1'],'entities query, Edit tab, resolver','The who: person, country, empire, dynasty, organisation, people, religion, work, other.'],
+['entity_name','Dictionaries','entity_id, name, lang, valid_from_year, valid_to_year, is_primary',['entity.upsert.v1'],'-','Aliases with validity years.'],
+['location','Dictionaries','id, kind, name, geom (PostGIS), geom_type, precision, parent_id, geonames_id, pleiades_id, wikidata_id',['location.upsert.v1','location.delete.v1'],'locations query, map','The where. Point on the map is <code>ST_PointOnSurface(geom)</code>.'],
+['location_name','Dictionaries','location_id, name, lang, valid years',['location.upsert.v1'],'-','Byzantium, Constantinople, Istanbul.'],
+['conversation','Conversation and agents (0.6, 0.7)','id (uuid made by web), started_by, created_at, last_message_at, completed_at, completed_by',['chat.message.v1','conversation.complete.v1'],'conversation, dialogs, conversations queries','One dialog. <code>completed_at</code> is set by Complete dialog (0.7).'],
+['conversation_message','Conversation and agents (0.6, 0.7)','id, message_id (unique), conversation_id, at, sender_kind, sender, recipient, kind, content, job_id, model, tokens, latency_ms',['chat.message.v1'],'conversation, conversation_messages, agent_usage queries','Every chat line. <code>message_id</code> makes the write idempotent.'],
+['agent_log','Conversation and agents (0.6, 0.7)','id, message_id (unique), at, level, agent, instance, event, message, conversation_id, job_id, data',['agent.log.v1'],'agent_logs query','Operational log of the agents.'],
+['outbox','Messaging bookkeeping','id, topic, key, message_id, payload (envelope), created_at, sent_at',['cohort.upsert.v1','review.decide.v1','entity.upsert.v1'],'outbox relay','Events are written here in the same transaction as the change and published by a relay.'],
+['processed_message','Messaging bookkeeping','message_id, consumer, processed_at',[],'store (idempotency)','One row per command handled, inserted in the same transaction as the change. Makes a redelivered command on <code>store.commands</code> a no-op. Pruned hourly after 168 h.'],
+['job','Reserved for agents','id, type, params, origin, status, progress, last_error',[],'nothing yet','Projection of <code>job.events</code>. No Go code reads or writes it yet.'],
+['agent_status','Reserved for agents','agent_id, agent_type, last_seen, current_job_id, stats',[],'nothing yet','Projection of heartbeats (planned). The Command Centre keeps beats in memory instead.']
+];
+
+/* ===== Go data structures: [name,layer,fields,description,message type] ===== */
+const STRUCTS=[
+['Envelope','internal/bus (wire)','message_id, correlation_id, causation_id, type, schema_version, created_at, producer, job_id, reply_to, payload','Wraps every Kafka record value. message_id is the idempotency key, correlation_id ties a reply to its request, reply_to names the topic for the answer.',''],
+['CommandResult','internal/bus (wire)','ok, code, error, duplicate, id, ids, count, created, duplicate_of','The store\'s answer to a command.','command.result.v1'],
+['CohortUpsert','internal/bus (wire)','id, title, summary, category, year_from/to, confidence, status, auto_publish, generated, entities[], locations[], sources[], edited_by','Create, merge or update a cohort. Pointers mean absent = leave unchanged.','cohort.upsert.v1'],
+['EntityUpsert','internal/bus (wire)','id, kind, name, description*, wikidata_id*, start_year*, end_year*, names[], edited_by','Create or update an entity.','entity.upsert.v1'],
+['LocationUpsert','internal/bus (wire)','id, kind, name, lon*, lat*, precision, parent_id*, names[], edited_by','Create or update a place.','location.upsert.v1'],
+['ConnectionUpsert','internal/bus (wire)','from_cohort_id, to_cohort_id, direction, category, description, effect, edited_by','Create or update a connection.','connection.upsert.v1'],
+['ReviewDecide','internal/bus (wire)','target, id, decision, min_confidence*','approve, reject, replace or merge.','review.decide.v1'],
+['RowDelete','internal/bus (wire)','id, edited_by, with_connections','Delete one row.','cohort.delete.v1'],
+['ConversationComplete','internal/bus (wire)','conversation_id, completed_by','Finish a dialog.','conversation.complete.v1'],
+['QueryRun','internal/bus (wire)','kind, params, offset, limit','A typed read request, never SQL.','query.run.v1'],
+['QueryReply','internal/bus (wire)','kind, ok, offset, next, total, items','One page of rows.','query.reply.v1'],
+['CohortView','internal/bus (rows)','id, title, summary, category, entity, place, lon, lat, year, year_to, significance, source, status, confidence, generated, duplicate_of, entities[], locations[]','A cohort as the map needs it: first entity, first place with a point, first source. Deliberately flat.',''],
+['EntityView / LocationView','internal/bus (rows)','id, kind, name, description, years / lon, lat, has_geo, significance, cohorts, edited_by','Dictionary rows for the Edit tab and the Command Centre. <code>cohorts</code> counts the cohorts that use the row.',''],
+['ConnectionView','internal/bus (rows)','id, from/to_cohort_id, from/to_title, direction, category, description, effect, status','A connection with the titles of both ends.',''],
+['CohortPublished','internal/bus (events)','cohort_id, status, change, edited_by','Outbox event: created, updated, reviewed, deleted.','cohort.published.v1'],
+['DictionaryChanged','internal/bus (events)','dictionary, id, change, edited_by','Outbox event for an entity or location.','dictionary.changed.v1'],
+['ChatMessage','internal/bus (agents)','conversation_id, sender_kind, sender, recipient, kind, content, job_id, model, tokens, latency_ms','One line of the dialog.','chat.message.v1'],
+['AgentLog / AgentHeartbeat','internal/bus (agents)','level, agent, event, message / agent_id, types, started_at, model, tokens_today','Agent log line and liveness beat.','agent.log.v1'],
+['JobRequested / ResearchParams','internal/bus (agents)','type, origin / topic, message, conversation_id, requested_by, max_items','The research job the concierge hands to the researcher.','job.requested.v1'],
+['CohortCandidates','internal/bus (agents)','job_id, conversation_id, topic, model, candidates[] (CandidateCohort: title, summary, category, entity{name,kind}, place{name,kind,lat,lon}, years, confidence)','Proposals by name, never ids. The resolver turns names into ids.','cohort.candidates.v1'],
+['ConversationRow / MessageRow / AgentLogRow / AgentUsageRow','internal/bus (Command Centre)','table rows cut at 500 characters; tokens and tokens_today per agent','Row types for the Command Centre tables (0.7).',''],
+['Cohort / Candidate','internal/model (UI domain)','id, title, entity, place, summary, category, lon, lat, year, year_to, significance, source, status, entities[], locations[] / + confidence, status (pending, approved, rejected)','What the pages work with. Smaller than the bus rows. The Candidate maps database statuses: published to approved, rejected to rejected, everything else to pending.',''],
+['Query','internal/model (UI domain)','submitted, cats, ents, locs, from, to, text, searches','The state of the query panel. It lives in the URL, so every view is a link. Values inside one field are OR, fields are AND.',''],
+['ChatMsg','internal/model (UI domain)','from, text, at, agent, kind, to, job_id, model, tokens, latency_ms','A chat line shown on the Agents tab. History is read from the store, so it survives restarts.',''],
+['Backend (interface)','internal/web and internal/cc','Categories, Cohorts, Candidates, Chat, Say, Review, ResolveDuplicate, CompleteDialog, ApproveAbove, Save*, Delete...','The seam between pages and data. <code>remote.Backend</code> talks to the store over Kafka, <code>mock.Backend</code> uses in-memory seed data when <code>KAFKA_BROKERS</code> is empty.',''],
+['pageData / cohortRow / candRow','internal/web (view models)','tab, map SVG, query, facets, chips, rows, selected cohort, legend, chat, candidates, pending count','Unexported structs the templates render.',''],
+['agents.Env / Agent / Runtime','internal/agents','publisher, requester, LLM client, token budget, log, instance / name, topic, retry, handle','What every agent shares and how the runtime starts one consumer group per agent plus retry tiers and the 30 s heartbeat.',''],
+['llm.Client / Gemini / Budget','internal/llm','one structured call returns text plus token counts; daily token budget','The model abstraction. A call over budget fails before it is sent.','']
+];
+
+/* ===== UI pages ===== */
+/* wf rows: [label, flex, optional 'kind:id' link] */
+const UIS=[
+{id:'map',app:'web',title:'Map tab',route:'GET /map',desc:'The main page. A query panel (categories, entities, places, year range, free text) drives an inline SVG world map with one marker per matching cohort, a result list of the first 200 matches ordered by year, and a card for the selected cohort. The time gauge in the header mirrors the from and to boxes. Every view is a link because the whole query state is in the URL. The page works without JavaScript (rule R1).',sends:[],reads:['cohorts','categories','cohort','candidates (counts)'],wf:[[['Header: tabs Map / Agents / Edit + time gauge',1]],[['Query panel: categories, entities, places, years, text',2,'struct:Query'],['Map (SVG, markers)',3,'struct:CohortView']],[['Result list',2],['Selected cohort card',2,'table:cohort']]]},
+{id:'agentsw',app:'web',title:'Agents tab (chat and review)',route:'GET /agents, POST /agents/chat|review|complete',desc:'Chat with the AI agents, plus a review list of candidates proposed by them. Published cohorts are solid markers and pending candidates are hollow dashed markers. The page reloads itself every 4 s while the agents are probably still working. Review buttons: Accept, Reject, Delete, and (0.7) Replace and Merge on a candidate that repeats a published cohort. A bulk form approves all pending candidates with confidence at least a threshold. <b>Complete dialog</b> (0.7) ends the conversation and starts a fresh one.',sends:['chat.message.v1','review.decide.v1','cohort.delete.v1','conversation.complete.v1'],reads:['conversation','candidates','cohorts','categories'],wf:[[['Map with published and pending markers',3,'struct:CohortView'],['Review list: Accept / Reject / Delete / Replace / Merge',2,'msg:review.decide.v1']],[['Chat: bubbles, hand-off lines, LLM-call lines',3,'msg:chat.message.v1'],['Complete dialog',1,'msg:conversation.complete.v1']],[['Text box and Send',1,'msg:chat.message.v1']]]},
+{id:'edit',app:'web',title:'Edit tab',route:'GET /edit, POST /edit/{kind}/save|delete',desc:'Manual editing (0.5). The Map layout with an editor under the map. Sub-tabs: Cohort, New cohort, Entities, Locations; connections are edited from the selected cohort. Every write is stamped with <code>EDITOR_ID</code> (no login). A refused save re-renders the form with the reason and keeps what was typed. Cross-site POSTs are refused by an Origin check. A delete asks for a confirmation checkbox and the store checks what still points at the row.',sends:['cohort.upsert.v1','entity.upsert.v1','location.upsert.v1','connection.upsert.v1','cohort.delete.v1','entity.delete.v1','location.delete.v1','connection.delete.v1'],reads:['cohorts_all','entities','locations','connection_categories','connections','usage'],wf:[[['Query panel',2,'struct:Query'],['Map',3]],[['Cohort / New cohort / Entities / Locations sub-tabs',1]],[['Editor form: Save, Delete + confirm',3,'msg:cohort.upsert.v1'],['Connections of the cohort',2,'msg:connection.upsert.v1']]]},
+{id:'ccdata',app:'cc',title:'Data tab',route:'GET /data',desc:'Read-only browser over entities, locations, cohorts and connections. Click a row to open a card. It reads through the same store queries as the Edit tab.',sends:[],reads:['entities','locations','cohorts_all','connections'],wf:[[['Entities',1,'table:entity'],['Locations',1,'table:location']],[['Cohorts',1,'table:cohort'],['Connections',1,'table:connection']],[['Selected row card',1]]]},
+{id:'ccevents',app:'cc',title:'Events tab',route:'GET /events',desc:'The live stream of what travels on Kafka. The Command Centre listens to ten topics and keeps the last 500 events in memory (newest first). Click a row to see the envelope payload as formatted JSON. This is the best place to watch a use case happen.',sends:[],reads:[],wf:[[['Table: timestamp, topic, producer, message type, message id',1]],[['Event card: payload JSON',1,'struct:Envelope']]]},
+{id:'ccagents',app:'cc',title:'Agents tab',route:'GET /agents',desc:'Agent health and conversation inspection (0.7). Online or offline from the heartbeat (a beat younger than 90 s), model, tokens today and all time. Below: the completed dialogs, and the raw tables <code>conversation</code>, <code>conversation_message</code> and <code>agent_log</code> (newest 200 rows, text cut at 500 characters).',sends:[],reads:['agent_usage','dialogs','conversation','conversations','conversation_messages','agent_logs'],wf:[[['Agent status: concierge, researcher, resolver',1,'msg:agent.heartbeat.v1']],[['Dialogs and dialog card',1,'table:conversation']],[['Conversations',1,'table:conversation'],['Messages',1,'table:conversation_message'],['Agent logs',1,'table:agent_log']]]},
+{id:'cccontrols',app:'cc',title:'Controls tab (mock)',route:'GET /controls',desc:'Stage 1 mock. Planned: LLM provider settings, dead-letter queue inspection and replay, budgets and rate limits, data administration. All buttons are disabled today.',sends:[],reads:[],wf:[[['LLM provider',1],['Dead Letter Queue',1],['Budget and rate limits',1],['Data administration',1]]]}
+];
+/* ===== use cases: steps {f,t,topic?,proto?,msg?,ui?,short,text,data?} =====
+   A step with a topic between two non-Kafka nodes is drawn through Kafka. */
+const CASES=[
+{title:'1. Open the map (read path)',intro:'A person opens <code>/map</code>. <code>web</code> has no database, so it asks the <code>store</code> over Kafka and waits for the answer. Nothing is cached yet.',steps:[
+{f:'user',t:'web',proto:'HTTP GET /map',ui:'map',short:'Browser requests the Map tab.',text:'The browser asks <code>web</code> for <code>/map?f=1&amp;cat=war&amp;from=1000</code>. The whole query panel state is in the URL, so every view is a link.'},
+{f:'web',t:'store',topic:'query.requests',msg:'query.run.v1',short:'web asks for the published cohorts.',text:'The cache is empty (30 s TTL), so <code>remote.Backend</code> publishes a query. The envelope sets <code>reply_to = query.replies</code> and the record key is the query kind. A query is a kind plus typed params, never SQL.',data:{kind:'cohorts',offset:0,limit:5000}},
+{f:'store',t:'db',proto:'SQL (store_rw)',short:'store runs a compiled query.',text:'Consumer group <code>store-query</code> picks the request. The store compiles the kind to SQL with bound parameters: published cohorts, the first entity, the first place with a point (<code>ST_PointOnSurface</code>) and the first source.'},
+{f:'db',t:'store',proto:'rows',short:'PostgreSQL returns rows.',text:'The rows become <code>CohortView</code> structs: deliberately flat, only what the map needs.'},
+{f:'store',t:'web',topic:'query.replies',msg:'query.reply.v1',short:'store answers on the reply topic.',text:'The reply has the same <code>correlation_id</code>. A page is cut at 900 KB; if <code>next</code> is greater than the offset, web asks again for the following page. web has a group-less Listener on this topic that matches the correlation id and hands the reply to the waiting request.',data:{kind:'cohorts',ok:true,offset:0,next:0,total:16,items:'[CohortView, ...]'}},
+{f:'web',t:'user',proto:'HTML + inline SVG',ui:'map',short:'web renders the page.',text:'<code>CohortView</code> becomes <code>model.Cohort</code>, then a <code>mapsvg.Marker</code> on an Equal Earth projection. The browser receives HTML with an inline SVG map. If the store were down, web would show the last good data instead of an error.'}
+]},
+{title:'2. Ask the agents to research a topic',intro:'A person types <i>research the Silk Road</i> on the Agents tab. Three agents cooperate through Kafka, and every hop is a line in the same conversation. This is the longest flow in the system.',steps:[
+{f:'user',t:'web',proto:'HTTP POST /agents/chat',ui:'agentsw',short:'Person sends text.',text:'The text is limited to 8 KB. The conversation id is a cookie made by <code>web</code> (<code>chronomap_conversation</code>, HttpOnly, 30 days). There is no login.'},
+{f:'web',t:'concierge',topic:'chat.messages',msg:'chat.message.v1',short:'web publishes the person\'s message.',text:'The key is the conversation id, so one conversation stays in order. The store also reads this topic (group <code>store-chat</code>) and keeps a copy in <code>conversation_message</code>. web answers the browser with a 303 redirect and the page reloads itself every 4 s while the agents work.',data:{conversation_id:'7f3a...',sender_kind:'user',sender:'local-editor',kind:'message',content:'research the Silk Road'}},
+{f:'concierge',t:'store',topic:'query.requests',msg:'query.run.v1',short:'concierge loads the last turns.',text:'To give the model context the concierge reads the last turns of the conversation. Agents have no database; they ask the store like everybody else. It skips person messages older than 15 minutes, so a restart does not answer old chat.',data:{kind:'conversation',params:{id:'7f3a...',limit:20}}},
+{f:'concierge',t:'gemini',proto:'HTTPS generateContent',short:'concierge asks Gemini what to do.',text:'The system prompt asks for a JSON answer <code>{action, reply, topic}</code>. The person\'s text goes only into the message part of the call, never into the system prompt. A daily token budget is checked first. The call (model, tokens, latency) is recorded as an <code>llm_call</code> line in the chat.',data:{action:'research',reply:'I will research the Silk Road for you.',topic:'Silk Road trade'}},
+{f:'concierge',t:'researcher',topic:'jobs.manual',msg:'job.requested.v1',short:'concierge hands the job to the researcher.',text:'The concierge also posts a <code>handoff</code> line in the conversation. The job id is the envelope message id, and the key of the record is the job id.',data:{type:'research_topic',origin:'manual',params:{topic:'Silk Road trade',message:'research the Silk Road',conversation_id:'7f3a...',requested_by:'local-editor',max_items:8}}},
+{f:'researcher',t:'gemini',proto:'HTTPS generateContent',short:'researcher asks for dated proposals.',text:'It first reads the category list from the store so the model must choose real slugs. The model returns <b>names, never ids</b>: title, summary, category, entity, place, years and a confidence.'},
+{f:'researcher',t:'resolver',topic:'cohort.candidates',msg:'cohort.candidates.v1',short:'researcher sends the whole result as one message.',text:'One message per job, so the resolver reports once. The researcher also publishes <code>job.progress.v1</code> on <code>job.events</code>, which the Command Centre can show.',data:{job_id:'a91c...',topic:'Silk Road trade',model:'gemini',candidates:[{title:'Zhang Qian opens the western routes',category:'exploration',entity:{name:'Zhang Qian',kind:'person'},place:{name:'Chang\'an',kind:'city'},year_from:-138,year_to:-126,confidence:0.82}]}},
+{f:'resolver',t:'store',topic:'query.requests',msg:'query.run.v1',short:'resolver looks the names up.',text:'It reads <code>entities</code> and <code>locations</code> so that "Zhang Qian" becomes an id and is not created twice.',data:{kind:'entities'}},
+{f:'resolver',t:'store',topic:'store.commands',msg:'cohort.upsert.v1',short:'resolver proposes the cohort.',text:'Missing entities and places are created first with <code>entity.upsert.v1</code> and <code>location.upsert.v1</code>, then <code>cohort.upsert.v1</code> with <code>generated: true</code> and a suggested Wikipedia source. It sets no <code>auto_publish</code>: the store applies its publish policy (below 0.5 confidence is rejected, otherwise <code>needs_review</code>). If the title and year match a published cohort the result carries <code>duplicate_of</code>.',data:{title:'Zhang Qian opens the western routes',category:'exploration',year_from:-138,year_to:-126,confidence:0.82,generated:true,entities:[{id:41,role:'actor'}],locations:[{id:17}],sources:[{url:'https://en.wikipedia.org/wiki/Special:Search?search=Zhang+Qian',publisher:'Wikipedia'}]}},
+{f:'store',t:'db',proto:'SQL transaction',short:'store commits change, idempotency row and outbox row together.',text:'One transaction: insert <code>processed_message</code> (<code>ON CONFLICT DO NOTHING</code>), write cohort and links, rebuild <code>cohort_decade</code>, insert an <code>outbox</code> event. A redelivered command is a no-op answered with <code>duplicate: true</code>.'},
+{f:'store',t:'web',topic:'cohort.published',msg:'cohort.published.v1',short:'outbox relay publishes the event.',text:'Every 200 ms the relay reads unsent outbox rows (<code>FOR UPDATE SKIP LOCKED</code>) and publishes them. web and the Command Centre clear their caches. The candidate now appears in the review list as a hollow marker. The resolver also posts the summary to <code>chat.messages</code>: "Proposed N facts, M wait for your review".',data:{cohort_id:312,status:'needs_review',change:'created'}}
+]},
+{title:'3. Review a candidate that repeats a published cohort',intro:'New in 0.7. The agent proposed a fact the database already has. The candidate waits beside it, and the person decides: Replace, Merge, Reject or Delete.',steps:[
+{f:'resolver',t:'store',topic:'store.commands',msg:'cohort.upsert.v1',short:'The agent proposes a repeat.',text:'The store finds a published cohort with the same title (ignoring case) and a start year within 1. It creates the candidate anyway and sets <code>cohort.duplicate_of</code>. The result says so, so the agent tells the person.',data:{title:'Fall of Constantinople',year_from:1453,generated:true}},
+{f:'store',t:'resolver',topic:'query.replies',msg:'command.result.v1',short:'store tells the resolver it is a repeat.',text:'<code>duplicate_of</code> carries the id of the published cohort. A candidate that repeats a cohort cannot be accepted.',data:{ok:true,created:true,id:313,duplicate_of:87}},
+{f:'user',t:'web',proto:'HTTP GET /agents',ui:'agentsw',short:'Person opens the review list.',text:'The row shows "already existed: view the existing cohort #87" and the buttons Replace, Merge, Reject and Delete. Accept is not offered.'},
+{f:'user',t:'web',proto:'HTTP POST /agents/review action=merge',ui:'agentsw',short:'Person clicks Merge.',text:'Replace overwrites the published cohort with the candidate\'s content. Merge keeps its text and only adds the candidate\'s links and sources.'},
+{f:'web',t:'store',topic:'store.commands',msg:'review.decide.v1',short:'web sends the decision and waits for the result.',text:'The command sets <code>reply_to</code>, so web waits up to 5 s for <code>command.result.v1</code>.',data:{target:'cohort',id:313,decision:'merge'}},
+{f:'store',t:'db',proto:'SQL transaction',short:'store merges and deletes the candidate row.',text:'The existing cohort 87 keeps its id, status and connections. The candidate row is removed. A refusal (not a repeat, already rejected) comes back as <code>ok: false</code> with code <code>conflict</code> and the page shows it.'},
+{f:'store',t:'web',topic:'query.replies',msg:'command.result.v1',short:'store answers; web clears its caches.',text:'web clears the cohort and candidate caches at once, without waiting for the event, so the redirected page already shows the decision. The outbox event on <code>cohort.published</code> follows for the other consumers.',data:{ok:true,id:87}}
+]},
+{title:'4. Edit a cohort by hand',intro:'A person uses the Edit tab. The write is stamped with the editor id, and the store refuses a create that matches an existing row.',steps:[
+{f:'user',t:'web',proto:'HTTP POST /edit/cohort/save',ui:'edit',short:'Person saves the form.',text:'Body limit 64 KB and an Origin check against cross-site POSTs. Every write carries <code>EDITOR_ID</code>.'},
+{f:'web',t:'store',topic:'store.commands',msg:'cohort.upsert.v1',short:'web publishes the command with edited_by.',text:'<code>edited_by</code> marks a manual edit. On an update by id the store replaces the fields of the form (an empty optional field is cleared). On a create, a match with an existing row is refused (<code>conflict</code>) instead of being merged.',data:{id:87,title:'Fall of Constantinople',year_from:1453,year_to:1453,confidence:1,edited_by:'local-editor'}},
+{f:'store',t:'db',proto:'SQL transaction',short:'store checks and writes.',text:'Edited_by and edited_at are stamped. If the transaction fails on a unique key the code is <code>conflict</code>; other 22xxx/23xxx errors become <code>invalid</code>. Both are answered, not retried. A transient error (DB down) goes to <code>store.commands.retry.1m</code>, then 10m, 1h and the DLQ.'},
+{f:'store',t:'web',topic:'query.replies',msg:'command.result.v1',short:'store returns the result.',text:'On success web redirects with "Saved ... (by local-editor)". On a refusal it re-renders the form with "Not saved: reason" and keeps what the person typed.',data:{ok:false,code:'conflict',error:'a cohort with this title and year already exists'}}
+]},
+{title:'5. Watch it all in the Command Centre',intro:'The control plane has no database either. It listens to ten topics, keeps the last 500 events and asks the store for tables.',steps:[
+{f:'concierge',t:'cc',topic:'agent.heartbeat',msg:'agent.heartbeat.v1',short:'Every agent beats every 30 s.',text:'The container publishes one beat per instance. The Command Centre marks an agent online when the last beat is younger than 90 s (three may be lost).',data:{agent_id:'agents-1',types:['concierge','researcher','resolver'],model:'gemini',tokens_today:12840}},
+{f:'resolver',t:'cc',topic:'store.commands',msg:'cohort.upsert.v1',short:'Every command is also captured.',text:'The Command Centre has a group-less Listener on the topics it watches, so the Events tab shows commands, jobs, events and replies as they pass. Click a row to see the payload as JSON.'},
+{f:'user',t:'cc',proto:'HTTP GET /events',ui:'ccevents',short:'Operator opens Events.',text:'Newest first, at most 500 in memory, so a restart empties the list.'},
+{f:'user',t:'cc',proto:'HTTP GET /agents',ui:'ccagents',short:'Operator opens Agents.',text:'Status per agent, tokens today and all time, completed dialogs and the raw tables.'},
+{f:'cc',t:'store',topic:'query.requests',msg:'query.run.v1',short:'cc asks for the tables.',text:'Kinds <code>agent_usage</code>, <code>dialogs</code>, <code>conversations</code>, <code>conversation_messages</code> and <code>agent_logs</code> (0.7). Text is cut at 500 characters. These rows exist because the store persists <code>chat.messages</code> and <code>agent.log</code>.',data:{kind:'agent_usage'}},
+{f:'store',t:'cc',topic:'query.replies',msg:'query.reply.v1',short:'store replies; cc renders.',text:'Tokens come from the stored <code>llm_call</code> lines. The Controls tab (LLM settings, DLQ replay, budgets) is still a mock with disabled buttons.',data:{kind:'agent_usage',ok:true,items:[{agent:'concierge',tokens:9120,tokens_today:3400}]}}
+]}
+];
+</script>
+<script>
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const L=(k,i,t)=>`<a href="#" data-k="${k}" data-i="${esc(i)}">${esc(t||i)}</a>`;
+const LS=(k,a,f)=>a&&a.length?a.map(x=>L(k,x,f?f(x):x)).join(', '):'<span class=mu>none</span>';
+const N={};NODES.forEach(a=>{N[a[0]]={id:a[0],label:a[1],sub:a[2],x:a[3],y:a[4],w:a[5],h:a[6],c:a[7],...NODEINFO[a[0]]}});
+const nl=id=>N[id].label;
+const T={};TOPICS.forEach(t=>T[t.n]=t);
+const M={};MSGS.forEach(m=>M[m[0]]=m);
+const TB={};TABLES.forEach(t=>TB[t[0]]=t);
+const ST={};STRUCTS.forEach(t=>ST[t[0]]=t);
+const U={};UIS.forEach(u=>U[u.id]=u);
+
+/* ---------- diagram ---------- */
+const ctr=n=>[n.x+n.w/2,n.y+n.h/2];
+function clipPt(n,tx,ty){const[cx,cy]=ctr(n),dx=tx-cx,dy=ty-cy;const s=Math.min(dx?n.w/2/Math.abs(dx):1e9,dy?n.h/2/Math.abs(dy):1e9);return[cx+dx*s,cy+dy*s]}
+function seg(a,b){const A=N[a],B=N[b];return[clipPt(A,...ctr(B)),clipPt(B,...ctr(A))]}
+function build(p,click){
+  let s=`<svg viewBox="0 0 1000 640"><defs><marker id="${p}ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0L10,5L0,10z" fill="#d9480f"/></marker></defs>`;
+  s+=`<rect class="grp" x="30" y="400" width="480" height="150" rx="10"/><text class="gl" x="42" y="418">agents container (no database, no inbound port)</text>`;
+  EDGES.forEach(e=>{if(e[2])s+=`<path class="eg" id="${p}e-${e[0]}-${e[1]}" d="${e[2]}"/>`;else{const[a,b]=seg(e[0],e[1]);s+=`<line class="eg" id="${p}e-${e[0]}-${e[1]}" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}"/>`}});
+  NODES.forEach(a=>{const n=N[a[0]];s+=`<g class="nd ${n.c}" id="${p}n-${n.id}"${click?` data-k="node" data-i="${n.id}"`:''}><rect x="${n.x}" y="${n.y}" width="${n.w}" height="${n.h}"/><text x="${n.x+n.w/2}" y="${n.y+n.h/2-(n.sub?2:-4)}" font-weight="600">${esc(n.label)}</text>${n.sub?`<text class="s" x="${n.x+n.w/2}" y="${n.y+n.h/2+13}">${esc(n.sub)}</text>`:''}</g>`});
+  return s+`<g id="${p}ov"></g></svg>`;
+}
+function clearHl(p){document.querySelectorAll(`[id^="${p}n-"]`).forEach(e=>e.classList.remove('sel','hl'));document.querySelectorAll(`[id^="${p}e-"]`).forEach(e=>e.classList.remove('on'));const o=document.getElementById(p+'ov');if(o)o.innerHTML=''}
+function selNode(id){clearHl('m');$('#mn-'+id).classList.add('sel');document.querySelectorAll('[id^="me-"]').forEach(e=>{const[a,b]=e.id.slice(3).split('-');if(a===id||b===id){e.classList.add('on');$('#mn-'+(a===id?b:a)).classList.add('hl')}})}
+function legs(st){const[f,t]=[st.f,st.t];return st.topic&&f!=='kafka'&&t!=='kafka'?[[f,'kafka'],['kafka',t]]:[[f,t]]}
+function drawStep(st){
+  clearHl('c');let o='';
+  legs(st).forEach((l,i,all)=>{
+    const[a,b]=seg(l[0],l[1]);$('#cn-'+l[0]).classList.add('hl');$('#cn-'+l[1]).classList.add('hl');
+    o+=`<line class="ov" x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" marker-end="url(#car)"/>`;
+    const lab=st.topic&&(i===0||all.length===1)?st.topic:(st.topic&&i===1?st.topic:(st.proto||''));
+    if(lab){const mx=(a[0]+b[0])/2,my=(a[1]+b[1])/2,w=lab.length*6.3+12;o+=`<g class="lb"><rect x="${mx-w/2}" y="${my-9}" width="${w}" height="18"/><text x="${mx}" y="${my+4}">${esc(lab)}</text></g>`}
+  });
+  $('#cov').innerHTML=o;
+}
+
+/* ---------- views ---------- */
+function show(v){document.querySelectorAll('.view').forEach(e=>e.hidden=e.id!=='v-'+v);document.querySelectorAll('#nav button').forEach(b=>b.classList.toggle('on',b.dataset.v===v))}
+const set=h=>{const d=$('#detail');d.innerHTML=h;d.scrollTop=0};
+function mark(k,i){document.querySelectorAll('.chip,.card,tr.m').forEach(e=>e.classList.toggle('on',e.dataset.k===k&&e.dataset.i===i))}
+const kv=rows=>'<table class="kv">'+rows.filter(r=>r[1]).map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')+'</table>';
+const casesWith=pred=>{const r=[];CASES.forEach((c,ci)=>{const n=c.steps.filter(pred).length;if(n)r.push(`<a href="#" data-k="case" data-i="${ci}">${esc(c.title)}</a>`)});return r.length?r.join('<br>'):'<span class=mu>none</span>'};
+
+function nodeDetail(id){const n=N[id],nb=new Set();EDGES.forEach(e=>{if(e[0]===id)nb.add(e[1]);if(e[1]===id)nb.add(e[0])});
+  return `<h2>${esc(n.label)}</h2><p class="sub">${esc(n.sub||'')}</p><p>${n.desc}</p>`+kv([['Source',n.code?'<code>'+esc(n.code)+'</code>':''],['Image',n.img?'<code>'+esc(n.img)+'</code>':''],['Networks',n.net],['Port',n.port]])+
+  (n.pub||n.sub2?`<h3>Writes to Kafka</h3>${LS('topic',n.pub)}<h3>Reads from Kafka</h3>${LS('topic',n.sub2)}`:'')+
+  (n.ui?`<h3>UI pages</h3>${LS('ui',n.ui,x=>U[x].title)}`:'')+
+  `<h3>Connected to</h3>${LS('node',[...nb],nl)}<h3>Appears in use cases</h3>${casesWith(s=>s.f===id||s.t===id)}`}
+function topicDetail(n){const t=T[n];
+  return `<h2><code>${esc(t.n)}</code></h2><p class="sub">${esc(t.kind)}</p><p>${t.note}</p>`+kv([['Key',esc(t.key||'')],['Config',esc(t.cfg||'')],['Retry / DLQ',t.retry?'yes: <code>.retry.1m</code>, <code>.retry.10m</code>, <code>.retry.1h</code>, <code>.dlq</code>':'no'],['Status',t.status||'implemented'],['Consumer groups',t.groups?esc(t.groups):'']])+
+  `<h3>Producers</h3>${LS('node',t.p,nl)}<h3>Consumers</h3>${LS('node',t.c,nl)}<h3>Message types</h3>${LS('msg',t.t)}<h3>Appears in use cases</h3>${casesWith(s=>s.topic===n)}`}
+function msgDetail(ty){const m=M[ty];let ex='';CASES.forEach(c=>c.steps.forEach(s=>{if(!ex&&s.msg===ty&&s.data)ex=JSON.stringify({type:ty,payload:s.data},null,2)}));
+  return `<h2><code>${esc(m[0])}</code></h2><p class="sub">on ${L('topic',m[1])}</p><p>${m[5]}</p>`+kv([['From',esc(m[2])],['To',esc(m[3])],['Payload',esc(m[4])]])+(ex?`<h3>Example</h3><pre>${esc(ex)}</pre>`:'')+`<h3>Appears in use cases</h3>${casesWith(s=>s.msg===ty)}`}
+function tableDetail(n){const t=TB[n];return `<h2><code>${esc(t[0])}</code></h2><p class="sub">${esc(t[1])}</p><p>${t[5]}</p>`+kv([['Columns',esc(t[2])],['Written by',t[3].length?LS('msg',t[3]):'<span class=mu>nothing yet</span>'],['Read by',esc(t[4])]])}
+function structDetail(n){const t=ST[n];return `<h2><code>${esc(t[0])}</code></h2><p class="sub">${esc(t[1])}</p><p>${t[3]}</p>`+kv([['Fields',esc(t[2])],['Message type',t[4]?L('msg',t[4]):'']])}
+function uiDetail(id){const u=U[id];return `<h2>${esc(u.title)}</h2><p class="sub">${esc(u.route)} &middot; served by ${L('node',u.app)}</p><p>${u.desc}</p><h3>Sends to Kafka</h3>${LS('msg',u.sends)}<h3>Reads (query kinds)</h3>${u.reads.map(x=>'<code>'+esc(x)+'</code>').join(', ')||'<span class=mu>none</span>'}<h3>Appears in use cases</h3>${casesWith(s=>s.ui===id)}`}
+
+/* ---------- lists ---------- */
+function renderLists(){
+  const kinds=[...new Set(TOPICS.map(t=>t.kind))];
+  $('#topics').innerHTML=kinds.map(k=>`<div class="mu" style="font-size:12px">${esc(k)}</div><div class="chips">`+TOPICS.filter(t=>t.kind===k).map(t=>`<a href="#" class="chip" data-k="topic" data-i="${t.n}" data-f="${esc(t.n)}">${esc(t.n)}${t.status?`<small>${esc(t.status)}</small>`:''}</a>`).join('')+'</div>').join('');
+  $('#msgs').innerHTML='<table class="t"><tr><th>Type</th><th>Topic</th><th>From &rarr; to</th><th>Payload</th></tr>'+MSGS.map(m=>`<tr class="m" data-k="msg" data-i="${m[0]}" data-f="${esc(m[0]+' '+m[1])}"><td><code>${esc(m[0])}</code></td><td><code>${esc(m[1])}</code></td><td>${esc(m[2])} &rarr; ${esc(m[3])}</td><td>${esc(m[4].split(':')[0])}</td></tr>`).join('')+'</table>';
+  const groups=[...new Set(TABLES.map(t=>t[1]))];
+  $('#tables').innerHTML=groups.map(g=>`<div class="mu" style="font-size:12px">${esc(g)}</div><div class="chips">`+TABLES.filter(t=>t[1]===g).map(t=>`<a href="#" class="chip" data-k="table" data-i="${t[0]}" data-f="${esc(t[0])}">${esc(t[0])}</a>`).join('')+'</div>').join('');
+  const layers=[...new Set(STRUCTS.map(t=>t[1]))];
+  $('#structs').innerHTML=layers.map(g=>`<div class="mu" style="font-size:12px">${esc(g)}</div><div class="chips">`+STRUCTS.filter(t=>t[1]===g).map(t=>`<a href="#" class="chip" data-k="struct" data-i="${t[0]}" data-f="${esc(t[0])}">${esc(t[0])}</a>`).join('')+'</div>').join('');
+  ['web','cc'].forEach(app=>$('#ui-'+app).innerHTML=UIS.filter(u=>u.app===app).map(u=>`<div class="card" data-k="ui" data-i="${u.id}"><b>${esc(u.title)}</b> <span class="tag">${esc(u.route)}</span><div class="wf">${u.wf.map(r=>'<div class="r">'+r.map(b=>`<div style="flex:${b[1]}"${b[2]?` data-k="${b[2].split(':')[0]}" data-i="${b[2].split(':')[1]}"`:''}>${esc(b[0])}</div>`).join('')+'</div>').join('')}</div><span class="mu">Click a dashed block to jump to what it uses.</span></div>`).join(''));
+}
+function filt(inp,sel){inp.addEventListener('input',()=>{const q=inp.value.toLowerCase();document.querySelectorAll(sel).forEach(e=>e.style.display=!q||e.dataset.f.toLowerCase().includes(q)?'':'none')})}
+
+/* ---------- use cases ---------- */
+let cur=0,si=0,timer=null;
+function showCase(i){cur=i;si=0;stop();$('#caseTabs').innerHTML=CASES.map((c,j)=>`<a href="#" class="chip${j===i?' on':''}" data-k="case" data-i="${j}">${esc(c.title)}</a>`).join('');
+  $('#intro').innerHTML=CASES[i].intro;
+  $('#steps').innerHTML=CASES[i].steps.map((s,j)=>`<li data-k="step" data-i="${j}"><b>${esc(nl(s.f))} &rarr; ${esc(nl(s.t))}</b>${s.topic?` <code>${esc(s.topic)}</code>`:s.proto?` <code>${esc(s.proto)}</code>`:''}<br>${s.short}</li>`).join('');
+  step(0)}
+function step(j){const c=CASES[cur],s=c.steps[j];si=j;
+  document.querySelectorAll('#steps li').forEach((e,k)=>{e.classList.toggle('on',k===j);e.classList.toggle('done',k<j)});
+  $('#pos').textContent=`step ${j+1} of ${c.steps.length}`;drawStep(s);
+  set(`<h2>Step ${j+1} of ${c.steps.length}</h2><p class="sub">${esc(c.title)}</p><p>${s.text}</p>`+kv([['From',L('node',s.f,nl(s.f))],['To',L('node',s.t,nl(s.t))+(s.topic&&s.f!=='kafka'&&s.t!=='kafka'?' (through Kafka)':'')],['Topic',s.topic?L('topic',s.topic):''],['Message',s.msg?L('msg',s.msg):''],['Protocol',s.proto?esc(s.proto):''],['UI page',s.ui?L('ui',s.ui,U[s.ui].title):'']])+(s.data?`<h3>Payload</h3><pre>${esc(JSON.stringify(s.data,null,2))}</pre>`:''))}
+function stop(){if(timer){clearInterval(timer);timer=null}$('#play').textContent='Play'}
+
+function go(k,i){
+  if(k==='node'){show('map');selNode(i);set(nodeDetail(i))}
+  else if(k==='topic'){show('kafka');mark(k,i);set(topicDetail(i))}
+  else if(k==='msg'){show('kafka');mark(k,i);set(msgDetail(i))}
+  else if(k==='table'){show('data');mark(k,i);set(tableDetail(i))}
+  else if(k==='struct'){show('data');mark(k,i);set(structDetail(i))}
+  else if(k==='ui'){show('ui');mark(k,i);set(uiDetail(i))}
+  else if(k==='case'){show('cases');showCase(+i)}
+  else if(k==='step'){stop();step(+i)}
+}
+document.addEventListener('click',e=>{const t=e.target.closest('[data-k]');if(!t)return;e.preventDefault();go(t.dataset.k,t.dataset.i)});
+$('#nav').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;show(b.dataset.v);if(b.dataset.v==='cases')showCase(cur)});
+$('#prev').onclick=()=>{stop();step(Math.max(0,si-1))};
+$('#next').onclick=()=>{stop();step(Math.min(CASES[cur].steps.length-1,si+1))};
+$('#play').onclick=()=>{if(timer){stop();return}$('#play').textContent='Pause';if(si>=CASES[cur].steps.length-1)step(0);timer=setInterval(()=>{if(si>=CASES[cur].steps.length-1){stop();return}step(si+1)},2600)};
+
+$('#msvg').innerHTML=build('m',true);
+$('#csvg').innerHTML=build('c',false);
+renderLists();filt($('#fk'),'#topics .chip,#msgs tr.m');filt($('#fd'),'#tables .chip,#structs .chip');
+show('map');
+set(`<h2>How to read this map</h2><p>Everything here reflects the code and docs at <code>origin/main</code> (release 0.7).</p><ul><li><b>Building blocks</b>: containers and who talks to whom. Click a box.</li><li><b>Kafka topics &amp; messages</b>: every topic, producer, consumer and message type.</li><li><b>Data structures</b>: database tables and Go structs.</li><li><b>UI</b>: the pages of <code>web</code> and <code>command-center</code>, with the messages they send.</li><li><b>Use cases</b>: step-by-step walk-throughs. Use Next or Play, or click a step.</li></ul><p>Every name in the right panel is a link.</p>`);
+</script>
+</body>
+</html>
