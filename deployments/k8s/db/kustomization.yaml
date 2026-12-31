@@ -22,3 +22,4 @@ configMapGenerator:
       - 20-grants.sql=../../docker/db/20-grants.sql
       - 30-mock-data.sql=../../docker/db/30-mock-data.sql
       - 31-mock-cohorts.sql=../../docker/db/31-mock-cohorts.sql
+      - 32-connection-categories.sql=../../../migrations/0006_connection_categories.sql

@@ -129,7 +129,7 @@ services:
       start_period: 10s
     restart: unless-stopped
 
-  agents:                                  # the agents (concierge, researcher, resolver); the ONLY container with internet and the LLM key (spec agents)
+  agents:                                  # the agents (concierge, researcher, resolver, connector); the ONLY container with internet and the LLM key (spec agents)
     build: { context: ../.., dockerfile: cmd/agents/Dockerfile }
     image: chronomap-agents:0.7
     container_name: timeline-agents
@@ -141,7 +141,7 @@ services:
       LLM_BASE_URL: ${LLM_BASE_URL:-}        # empty = https://generativelanguage.googleapis.com; set for a proxy or a test double
       LLM_TEMPERATURE: ${LLM_TEMPERATURE:-0.2}
       MAX_TOKENS_PER_DAY: ${MAX_TOKENS_PER_DAY:-500000}   # 0 = no limit
-      AGENT_TYPES: ${AGENT_TYPES:-}          # empty = concierge,researcher,resolver
+      AGENT_TYPES: ${AGENT_TYPES:-}          # empty = concierge,researcher,resolver,connector
     depends_on:
       kafka: { condition: service_healthy }
     networks:
@@ -178,6 +178,7 @@ services:
       - ./db/20-grants.sql:/docker-entrypoint-initdb.d/20-grants.sql:ro
       - ./db/30-mock-data.sql:/docker-entrypoint-initdb.d/30-mock-data.sql:ro
       - ./db/31-mock-cohorts.sql:/docker-entrypoint-initdb.d/31-mock-cohorts.sql:ro
+      - ../../migrations/0006_connection_categories.sql:/docker-entrypoint-initdb.d/32-connection-categories.sql:ro   # after the mock data (it uses ids 1-5)
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U chronomap -d chronomap"]
       interval: 5s

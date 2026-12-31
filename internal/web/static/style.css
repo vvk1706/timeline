@@ -265,6 +265,21 @@ textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); bor
 .dict li a { flex-direction: row; gap: 8px; align-items: baseline; }
 .connlist li a:hover, .dict li a:hover { background: #e9edf2; text-decoration: none; }
 .connlist li.sel a, .dict li.sel a { background: #dbe8f8; }
+/* connection lines (v0.7) */
+.connbar { margin: 4px 0; }
+.results .connlist li { display: flex; align-items: stretch; }
+.results .connlist li > a:first-child { flex: 1; min-width: 0; }
+.results .connlist li > a.connhide { flex: none; flex-direction: row; align-items: center; color: var(--accent); font-size: 12px; }
+.connlist li[data-hidden] > a:first-child { opacity: .5; }
+.ln .conn { transition: stroke-width .1s; }
+.ln:hover .conn { stroke-width: 4; }
+.connreview { border-top: 1px solid var(--border); overflow-y: auto; }
+.findconn { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; }
+.findconn select { width: 100%; }
+.connreview label.check { display: flex; gap: 4px; align-items: center; }
+.newcat { margin-top: 8px; }
+.newcat form { display: flex; flex-direction: column; gap: 4px; margin-top: 4px; }
+.cand.needs_review { border-left: 4px dashed var(--muted); }
 .list .ed { color: var(--accent); font-size: 12px; }
 .list .flag { font-size: 11px; color: var(--muted); border: 1px solid var(--border); border-radius: 8px; padding: 0 6px; white-space: nowrap; }
 .dfind { display: flex; gap: 6px; margin-bottom: 4px; }

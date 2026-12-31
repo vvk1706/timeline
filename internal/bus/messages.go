@@ -34,6 +34,16 @@ type CategoryEdit struct {
 	MergeInto   string  `json:"merge_into,omitempty"`
 }
 
+// ConnCategoryNew adds a connection category (v0.7). The slug is stable and used by the
+// connection builder; the description is shown to it in its prompt.
+type ConnCategoryNew struct {
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"`
+	Colour      string `json:"colour,omitempty"` // #rrggbb, default grey
+	IsDirected  bool   `json:"is_directed,omitempty"`
+}
+
 // NameVariant is an alternative name with a validity period (D5).
 type NameVariant struct {
 	Name      string `json:"name"`
@@ -414,10 +424,11 @@ type LocationView struct {
 
 // ConnectionCategoryView is one connection category.
 type ConnectionCategoryView struct {
-	Slug       string `json:"slug"`
-	Name       string `json:"name"`
-	Colour     string `json:"colour"`
-	IsDirected bool   `json:"is_directed"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Description string `json:"description,omitempty"` // shown to the connection builder (v0.7)
+	Colour      string `json:"colour"`
+	IsDirected  bool   `json:"is_directed"`
 }
 
 // UsageView answers the usage query: Cohorts that use the row (entity,
@@ -651,6 +662,19 @@ type ResearchParams struct {
 	ConversationID string `json:"conversation_id,omitempty"` // where the agents report back
 	RequestedBy    string `json:"requested_by,omitempty"`
 	MaxItems       int    `json:"max_items,omitempty"` // 0 = the researcher's default
+}
+
+// JobBuildConnections is the JobRequested.Type the connection builder agent handles (v0.7).
+const JobBuildConnections = "build_connections"
+
+// ConnectionParams are the Params of a job.requested.v1 of type build_connections: find
+// connections between the cohorts in CohortIDs, or between all cohorts when All is set.
+type ConnectionParams struct {
+	CohortIDs      []int64 `json:"cohort_ids,omitempty"`
+	All            bool    `json:"all,omitempty"`
+	ConversationID string  `json:"conversation_id,omitempty"` // where the agents report back
+	RequestedBy    string  `json:"requested_by,omitempty"`
+	MaxItems       int     `json:"max_items,omitempty"` // most connections proposed by the job; 0 = the agent's default
 }
 
 // JobEvent is the payload of job.progress.v1, job.warning.v1 and

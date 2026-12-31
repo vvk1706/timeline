@@ -103,7 +103,67 @@ type Marker struct {
 	Href     string // optional link
 	Pending  bool   // candidate awaiting review: hollow, dashed
 	Selected bool
+	EditID   int     // non-zero: a double-click opens the edit window of this cohort
 	Size     float64 // radius; 0 = default
+}
+
+// Line is one connection drawn between two cohorts (v0.7): a slightly curved arc
+// from the first point to the second, with an arrowhead in the middle when the
+// connection is one-way.
+type Line struct {
+	Lon1, Lat1 float64 // the from cohort
+	Lon2, Lat2 float64 // the to cohort
+	Colour     string
+	Title      string // native tooltip
+	Href       string // optional link
+	Both       bool   // two-way: no arrowhead
+	Pending    bool   // waits for review: dashed
+	Selected   bool
+}
+
+// lineSVG draws one connection. The arc bends by 18% of its length, so two lines between
+// the same pair in opposite directions do not hide each other. The arrowhead is a "pt"
+// group like a marker: static/map.js keeps it the same size on screen when zooming.
+func lineSVG(l Line) string {
+	x1, y1 := Project(l.Lon1, l.Lat1)
+	x2, y2 := Project(l.Lon2, l.Lat2)
+	dx, dy := x2-x1, y2-y1
+	if math.Hypot(dx, dy) < 1 {
+		return "" // both ends at one point: nothing to draw
+	}
+	cx, cy := (x1+x2)/2-dy*0.18, (y1+y2)/2+dx*0.18
+	d := fmt.Sprintf("M%.1f %.1fQ%.1f %.1f %.1f %.1f", x1, y1, cx, cy, x2, y2)
+	width, extra := 2.0, ""
+	if l.Selected {
+		width = 3.5
+	}
+	if l.Pending {
+		extra = ` stroke-dasharray="6 4"`
+	}
+	var b strings.Builder
+	b.WriteString(`<`)
+	if l.Href != "" {
+		fmt.Fprintf(&b, `a class="ln" href="%s"`, html.EscapeString(l.Href))
+	} else {
+		b.WriteString(`g class="ln"`)
+	}
+	b.WriteString(`>`)
+	fmt.Fprintf(&b, `<title>%s</title>`, html.EscapeString(l.Title))
+	fmt.Fprintf(&b, `<path d="%s" fill="none" stroke="transparent" stroke-width="10" vector-effect="non-scaling-stroke"/>`, d)
+	fmt.Fprintf(&b, `<path class="conn" d="%s" fill="none" stroke="%s" stroke-width="%.1f" vector-effect="non-scaling-stroke"%s/>`,
+		d, html.EscapeString(l.Colour), width, extra)
+	if !l.Both {
+		mx, my := 0.25*x1+0.5*cx+0.25*x2, 0.25*y1+0.5*cy+0.25*y2
+		angle := math.Atan2(dy, dx) * 180 / math.Pi
+		fmt.Fprintf(&b, `<g class="pt arrow" data-x="%.1f" data-y="%.1f" transform="translate(%.1f %.1f)"><g transform="rotate(%.1f)"><polygon points="5,0 -4,-3.6 -4,3.6" fill="%s" stroke="#ffffff" stroke-width=".8"/></g></g>`,
+			mx, my, mx, my, angle, html.EscapeString(l.Colour))
+	}
+	if l.Href != "" {
+		b.WriteString(`</a>`)
+	} else {
+		b.WriteString(`</g>`)
+	}
+	return b.String()
 }
 
 // Shape returns the SVG element of a glyph centred on (x, y) with radius r.
@@ -157,9 +217,22 @@ func Swatch(glyph, colour string) string {
 		Shape(glyph, 8, 8, 5, colour, "#ffffff", `stroke-width="1"`) + `</svg>`
 }
 
+// LineSwatch is a small inline legend icon for a connection category: a short line with an arrowhead.
+func LineSwatch(colour string) string {
+	c := html.EscapeString(colour)
+	return `<svg class="swatch" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">` +
+		`<path d="M1 12Q8 4 13 6" fill="none" stroke="` + c + `" stroke-width="2"/>` +
+		`<polygon points="15,6.5 10.5,3.5 10,8.5" fill="` + c + `"/></svg>`
+}
+
 // Render draws the base map and the markers as one inline SVG document.
 // Zooming and panning are progressive enhancement (static/map.js).
 func Render(basePath string, markers []Marker, label string) string {
+	return RenderLines(basePath, nil, markers, label)
+}
+
+// RenderLines is Render with connection lines drawn between the land and the markers.
+func RenderLines(basePath string, lines []Line, markers []Marker, label string) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, `<svg class="map" viewBox="0 0 %.0f %.0f" role="img" aria-label="%s" xmlns="http://www.w3.org/2000/svg">`,
 		Width, Height, html.EscapeString(label))
@@ -168,6 +241,9 @@ func Render(basePath string, markers []Marker, label string) string {
 	// the origin of its own group so the script can keep it a constant size.
 	b.WriteString(`<g class="view">`)
 	fmt.Fprintf(&b, `<path class="land" d="%s"/>`, basePath)
+	for _, l := range lines {
+		b.WriteString(lineSVG(l))
+	}
 	for _, m := range markers {
 		x, y := Project(m.Lon, m.Lat)
 		r := m.Size
@@ -186,6 +262,9 @@ func Render(basePath string, markers []Marker, label string) string {
 		}
 		el = "<title>" + html.EscapeString(m.Title) + "</title>" + el
 		pos := fmt.Sprintf(`class="pt" data-x="%.1f" data-y="%.1f" transform="translate(%.1f %.1f)"`, x, y, x, y)
+		if m.EditID != 0 {
+			pos += fmt.Sprintf(` data-edit="cohort" data-key="%d"`, m.EditID)
+		}
 		if m.Href != "" {
 			el = fmt.Sprintf(`<a %s href="%s">%s</a>`, pos, html.EscapeString(m.Href), el)
 		} else {

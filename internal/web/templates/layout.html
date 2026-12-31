@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 {{if .Refresh}}<meta http-equiv="refresh" content="{{.Refresh}};url={{.RefreshURL}}">
-{{end}}<title>Chronomap - {{if eq .Tab "map"}}Map{{else if eq .Tab "edit"}}Edit{{else}}Agents{{end}}</title>
+{{end}}<title>Chronomap - {{if eq .Tab "map"}}Map{{else}}Agents{{end}}</title>
 <link rel="icon" href="data:,">
 <link rel="stylesheet" href="/static/style.css">
 <script src="/static/app.js" defer></script>
@@ -16,7 +16,6 @@
   <h1>Chronomap</h1>
   <nav class="tabs" aria-label="Main">
     <a href="/map"{{if eq .Tab "map"}} class="active" aria-current="page"{{end}}>Map</a>
-    <a href="/edit"{{if eq .Tab "edit"}} class="active" aria-current="page"{{end}}>Edit</a>
     <a href="/agents"{{if eq .Tab "agents"}} class="active" aria-current="page"{{end}}>Agents{{if .Pending}} <span class="badge">{{.Pending}}</span>{{end}}</a>
   </nav>
 </header>

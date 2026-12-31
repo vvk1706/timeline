@@ -44,13 +44,21 @@ type Backend interface {
 	ResolveDuplicate(id int, replace bool) error
 	ApproveAbove(min float64) int
 
-	// Edit tab (v0.5). Every write carries the id of the person (by); the store
+	// Manual edits (v0.5/v0.7). Every write carries the id of the person (by); the store
 	// tags the row with it and the time. A refused write returns the reason.
 	AllCohorts() []model.Cohort
 	Entities() []model.Entity
 	Locations() []model.Location
 	ConnCategories() []model.ConnCategory
 	Connections(cohortID int) []model.Connection
+	// Connection candidates (v0.7). AllConnections lists every connection of every
+	// status; ReviewConnection accepts or rejects a candidate; FindConnections asks the
+	// connection builder agent to look for connections among the cohorts ids, or among
+	// all published cohorts; SaveConnCategory adds a connection category.
+	AllConnections() []model.Connection
+	ReviewConnection(id int, approve bool) error
+	FindConnections(conv, by string, ids []int, all bool) error
+	SaveConnCategory(by string, c model.ConnCategory) error
 	Usage(target string, id int) model.Usage
 	SaveEntity(by string, e model.Entity) (int, error)
 	SaveLocation(by string, l model.Location) (int, error)
@@ -79,7 +87,7 @@ type Server struct {
 // DefaultEditor is the user id on manual edits when none is configured.
 const DefaultEditor = "local-editor"
 
-// SetEditor sets the user id that the Edit tab stamps on what it changes.
+// SetEditor sets the user id stamped on manual edits.
 func (s *Server) SetEditor(id string) {
 	if id = strings.TrimSpace(id); id != "" {
 		s.editor = id
@@ -110,13 +118,13 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	s.mux.HandleFunc("GET /agents", s.agentsPage)
 	s.mux.HandleFunc("POST /agents/chat", s.chat)
 	s.mux.HandleFunc("POST /agents/review", s.review)
+	s.mux.HandleFunc("POST /agents/connections", s.findConnections)
+	s.mux.HandleFunc("POST /agents/connection-review", s.reviewConnection)
+	s.mux.HandleFunc("POST /agents/connection-category", s.connCategory)
 	s.mux.HandleFunc("POST /agents/complete", s.completeDialog)
 	s.mux.HandleFunc("GET /map/edit", s.mapEditForm)
 	s.mux.HandleFunc("POST /map/edit/{kind}/save", s.mapEditSave)
 	s.mux.HandleFunc("POST /map/edit/{kind}/delete", s.mapEditDelete)
-	s.mux.HandleFunc("GET /edit", s.editPage)
-	s.mux.HandleFunc("POST /edit/{kind}/save", s.editSave)
-	s.mux.HandleFunc("POST /edit/{kind}/delete", s.editDelete)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
@@ -132,7 +140,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/map" || strings.HasPrefix(r.URL.Path, "/map/edit") || r.URL.Path == "/agents" || strings.HasPrefix(r.URL.Path, "/edit") {
+		if r.URL.Path == "/map" || strings.HasPrefix(r.URL.Path, "/map/edit") || r.URL.Path == "/agents" {
 			h.Set("Cache-Control", "no-store")
 		}
 		s.mux.ServeHTTP(w, r)
@@ -184,7 +192,7 @@ type cohortRow struct {
 	Swatch  template.HTML
 	Href    string
 	Sel     bool
-	Flag    string // status of a cohort that is not published (Edit tab)
+	Flag    string // status of a cohort that is not published
 }
 
 type candRow struct {
@@ -198,8 +206,19 @@ type candRow struct {
 
 type connRow struct {
 	model.Connection
-	Href string
-	Sel  bool
+	Href       string
+	Sel        bool
+	Hidden     bool   // its line is hidden on the map
+	Drawn      bool   // it can be drawn: published, both cohorts on the map
+	ToggleHref string // hides or shows its line
+	CatName    string
+	Swatch     template.HTML // colour of its line
+}
+
+// pickRow is one cohort in the chooser of the Find connections form.
+type pickRow struct {
+	ID    int
+	Label string
 }
 
 type pageData struct {
@@ -223,6 +242,14 @@ type pageData struct {
 	SelectedConn *connRow
 	Legend       []legendItem
 	Years        string
+	// connection lines (v0.7)
+	LinesShown, LinesTotal int
+	HideAllHref            string
+	ShowAllHref            string
+	// agents tab: connection candidates, the chooser and the categories of the Find connections form
+	ConnCands []connRow
+	Pick      []pickRow
+	ConnCats  []model.ConnCategory
 	// agents tab
 	Chat       []model.ChatMsg
 	Refresh    int // seconds until the page reloads itself, 0 = never
@@ -230,13 +257,11 @@ type pageData struct {
 	Cands      []candRow
 	Pending    int
 	Notice     string
+	ConnNotice string // result of the last Find connections / review of a connection candidate
 	EditOn     bool   // editing is switched on in the Command Centre (v0.7)
 	DialogNote string // result of Complete dialog, shown in the dialog panel
 	QueryRaw   string
-	// shared by the Map and Edit tabs
-	Base string // path of the page; the query form and its links use it
-	// Edit tab
-	Ed *editView
+	Base       string // path of the page; the query form and its links use it
 }
 
 // cat finds a category by slug in the backend's current list.
@@ -283,7 +308,31 @@ func (s *Server) legend() []legendItem {
 	for _, c := range s.be.Categories() {
 		out = append(out, legendItem{c.Name, template.HTML(mapsvg.Swatch(c.Glyph, c.Colour))})
 	}
+	for _, c := range s.be.ConnCategories() {
+		out = append(out, legendItem{c.Name + " (connection)", template.HTML(mapsvg.LineSwatch(connColour(c)))})
+	}
 	return out
+}
+
+// connColour is the colour of the lines of a connection category.
+func connColour(c model.ConnCategory) string {
+	if c.Colour == "" {
+		return "#888888"
+	}
+	return c.Colour
+}
+
+// connLine is the line of connection k between its two cohorts.
+func connLine(k model.Connection, from, to model.Cohort, colour, href string, pending, selected bool) mapsvg.Line {
+	arrow := "\u2192"
+	if k.Direction == "both" {
+		arrow = "\u2194"
+	}
+	return mapsvg.Line{
+		Lon1: from.Lon, Lat1: from.Lat, Lon2: to.Lon, Lat2: to.Lat, Colour: colour,
+		Title: fmt.Sprintf("%s %s %s (%s)", from.Title, arrow, to.Title, k.Category),
+		Href:  href, Both: k.Direction == "both", Pending: pending, Selected: selected,
+	}
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, d pageData) {
@@ -325,9 +374,46 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	byDraw := append([]model.Cohort(nil), matches...)
 	sort.SliceStable(byDraw, func(i, j int) bool { return byDraw[i].Significance > byDraw[j].Significance })
 	for _, c := range byDraw {
-		markers = append(markers, s.marker(c, q.Link(c.ID), false, c.ID == sel))
+		href := q.Link(c.ID)
+		if c.ID == sel {
+			href = q.Link(0) // a second click on the selected marker clears the selection
+		}
+		m := s.marker(c, href, false, c.ID == sel)
+		if d.EditOn {
+			m.EditID = c.ID
+		}
+		markers = append(markers, m)
 	}
-	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with %d cohorts", len(matches))))
+	conns := s.be.AllConnections()
+	connCats := map[string]model.ConnCategory{}
+	for _, c := range s.be.ConnCategories() {
+		connCats[c.Slug] = c
+	}
+	onMap := make(map[int]model.Cohort, len(matches))
+	for _, c := range matches {
+		onMap[c.ID] = c
+	}
+	var lines []mapsvg.Line
+	for _, k := range conns {
+		from, ok1 := onMap[k.From]
+		to, ok2 := onMap[k.To]
+		if k.Status != "published" || !ok1 || !ok2 {
+			continue
+		}
+		d.LinesTotal++
+		if q.ConnHidden(k.ID) {
+			continue
+		}
+		d.LinesShown++
+		href := q.LinkConn(d.Base, sel, k.ID)
+		if k.ID == csel {
+			href = q.LinkConn(d.Base, sel, 0)
+		}
+		lines = append(lines, connLine(k, from, to, connColour(connCats[k.Category]), href, false, k.ID == csel))
+	}
+	d.HideAllHref = q.WithAllHidden(true).LinkConn(d.Base, sel, csel)
+	d.ShowAllHref = q.WithAllHidden(false).LinkConn(d.Base, sel, csel)
+	d.Map = template.HTML(mapsvg.RenderLines(s.base, lines, markers, fmt.Sprintf("Map with %d cohorts and %d connections", len(matches), d.LinesShown)))
 
 	d.Chips = s.chips(d.Base, r.URL.Query(), q)
 	for i, c := range matches {
@@ -350,22 +436,43 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 			d.Selected = &cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: q.Link(0), Sel: true}
 		}
 	}
+	// The Connections list: the connections of the selected cohort, or every published
+	// connection while no cohort is selected.
+	var list []model.Connection
 	if d.Selected != nil {
-		for _, k := range s.be.Connections(d.Selected.ID) {
-			href := q.LinkConn(d.Base, d.Selected.ID, k.ID)
-			if k.ID == csel {
-				href = q.LinkConn(d.Base, d.Selected.ID, 0)
+		list = s.be.Connections(d.Selected.ID)
+	} else {
+		for _, k := range conns {
+			if k.Status == "published" {
+				list = append(list, k)
 			}
-			row := connRow{
-				Connection: k,
-				Href:       href,
-				Sel:        k.ID == csel,
-			}
-			d.Conns = append(d.Conns, row)
-			if row.Sel {
-				rc := row
-				d.SelectedConn = &rc
-			}
+		}
+	}
+	for _, k := range list {
+		href := q.LinkConn(d.Base, sel, k.ID)
+		if k.ID == csel {
+			href = q.LinkConn(d.Base, sel, 0)
+		}
+		_, ok1 := onMap[k.From]
+		_, ok2 := onMap[k.To]
+		cat, known := connCats[k.Category]
+		row := connRow{
+			Connection: k,
+			Href:       href,
+			Sel:        k.ID == csel,
+			Hidden:     q.ConnHidden(k.ID),
+			Drawn:      k.Status == "published" && ok1 && ok2,
+			CatName:    k.Category,
+			Swatch:     template.HTML(mapsvg.LineSwatch(connColour(cat))),
+		}
+		if known {
+			row.CatName = cat.Name
+		}
+		row.ToggleHref = q.WithHidden(k.ID, !row.Hidden).LinkConn(d.Base, sel, csel)
+		d.Conns = append(d.Conns, row)
+		if row.Sel {
+			rc := row
+			d.SelectedConn = &rc
 		}
 	}
 	s.render(w, "map", d)
@@ -637,8 +744,37 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Cands = append(d.Cands, row)
 	}
-	d.Map = template.HTML(mapsvg.Render(s.base, markers, fmt.Sprintf("Map with published cohorts and %d pending candidates", d.Pending)))
+	// connection candidates: dashed lines between published cohorts, and the review list
+	connCats := map[string]model.ConnCategory{}
+	d.ConnCats = s.be.ConnCategories()
+	for _, c := range d.ConnCats {
+		connCats[c.Slug] = c
+	}
+	onMap := map[int]model.Cohort{}
+	for _, c := range s.be.Cohorts() {
+		onMap[c.ID] = c
+		d.Pick = append(d.Pick, pickRow{ID: c.ID, Label: fmt.Sprintf("%s - %s", c.Title, model.FormatYear(c.Year))})
+	}
+	var lines []mapsvg.Line
+	for _, k := range s.be.AllConnections() {
+		if k.Status != "needs_review" {
+			continue
+		}
+		cat, known := connCats[k.Category]
+		row := connRow{Connection: k, CatName: k.Category, Swatch: template.HTML(mapsvg.LineSwatch(connColour(cat)))}
+		if known {
+			row.CatName = cat.Name
+		}
+		d.ConnCands = append(d.ConnCands, row)
+		from, ok1 := onMap[k.From]
+		to, ok2 := onMap[k.To]
+		if ok1 && ok2 && q.Match(from, 0) && q.Match(to, 0) {
+			lines = append(lines, connLine(k, from, to, connColour(cat), "", true, false))
+		}
+	}
+	d.Map = template.HTML(mapsvg.RenderLines(s.base, lines, markers, fmt.Sprintf("Map with published cohorts, %d pending candidates and %d pending connections", d.Pending, len(d.ConnCands))))
 	d.Notice = r.URL.Query().Get("notice")
+	d.ConnNotice = r.URL.Query().Get("cnotice")
 	d.DialogNote = r.URL.Query().Get("dnotice")
 	s.render(w, "agents", d)
 }
@@ -794,4 +930,87 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		target += "?notice=" + url.QueryEscape(notice)
 	}
 	http.Redirect(w, r, target+"#review", http.StatusSeeOther)
+}
+
+// connRedirect sends the browser back to the connection part of the Agents tab.
+func connRedirect(w http.ResponseWriter, r *http.Request, notice, anchor string) {
+	target := "/agents"
+	if notice != "" {
+		target += "?cnotice=" + url.QueryEscape(notice)
+	}
+	http.Redirect(w, r, target+anchor, http.StatusSeeOther)
+}
+
+// findConnections asks the connection builder to look for connections among the
+// chosen cohorts, or among all of them.
+func (s *Server) findConnections(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	all := r.PostFormValue("all") == "1"
+	var ids []int
+	for _, v := range r.PostForm["cohort"] {
+		if id, err := strconv.Atoi(v); err == nil && id > 0 {
+			ids = append(ids, id)
+		}
+	}
+	if !all && len(ids) < 2 {
+		connRedirect(w, r, "Choose at least two cohorts, or tick \"All cohorts\".", "#connections")
+		return
+	}
+	if err := s.be.FindConnections(s.conversation(w, r), s.editor, ids, all); err != nil {
+		connRedirect(w, r, "Could not start the search for connections: "+err.Error(), "#connections")
+		return
+	}
+	http.Redirect(w, r, "/agents#chat-end", http.StatusSeeOther)
+}
+
+// reviewConnection accepts or rejects one connection candidate.
+func (s *Server) reviewConnection(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id, err := strconv.Atoi(r.PostFormValue("id"))
+	if err != nil {
+		http.Error(w, "bad id", http.StatusBadRequest)
+		return
+	}
+	action := r.PostFormValue("action")
+	if action != "approve" && action != "reject" {
+		http.Error(w, "unknown action", http.StatusBadRequest)
+		return
+	}
+	notice := "Connection accepted - it is drawn on the Map tab."
+	if action == "reject" {
+		notice = "Connection rejected."
+	}
+	if err := s.be.ReviewConnection(id, action == "approve"); err != nil {
+		notice = "Could not " + action + " the connection: " + err.Error()
+	}
+	connRedirect(w, r, notice, "#connections")
+}
+
+// connCategory adds a connection category.
+func (s *Server) connCategory(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 8<<10)
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	c := model.ConnCategory{
+		Slug:        strings.TrimSpace(r.PostFormValue("slug")),
+		Name:        strings.TrimSpace(r.PostFormValue("name")),
+		Description: strings.TrimSpace(r.PostFormValue("description")),
+		Colour:      strings.TrimSpace(r.PostFormValue("colour")),
+		Directed:    r.PostFormValue("directed") == "1",
+	}
+	notice := "Connection category \"" + c.Name + "\" added."
+	if err := s.be.SaveConnCategory(s.editor, c); err != nil {
+		notice = "Could not add the category: " + err.Error()
+	}
+	connRedirect(w, r, notice, "#connections")
 }

@@ -40,7 +40,7 @@ newest 500 are kept; they are lost when the container restarts.
 
 | Part | Source |
 |---|---|
-| Agent indicators (concierge, researcher, resolver) | Name, health (Online / Offline), time of the last heartbeat, tokens (all time and today) |
+| Agent indicators (concierge, researcher, resolver, connector) | Name, health (Online / Offline), time of the last heartbeat, tokens (all time and today) |
 | Dialogs | Query `dialogs`: completed conversations that have messages, newest completion first. `?sel=<id>` opens the whole dialog (query `conversation`) |
 | Conversations | Query `conversations`: every column of the `conversation` table |
 | Conversations messages | Query `conversation_messages`: every column of `conversation_message` |

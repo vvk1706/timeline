@@ -197,3 +197,37 @@ func TestLinkToKeepsTheQueryOnAnotherPage(t *testing.T) {
 		t.Errorf("%s", got)
 	}
 }
+
+func TestHiddenConnectionsRoundTripAndToggle(t *testing.T) {
+	q := ParseQuery(url.Values{})
+	if q.ConnHidden(5) {
+		t.Fatal("every line is shown by default")
+	}
+	q = q.WithHidden(5, true).WithHidden(3, true)
+	if !q.ConnHidden(5) || !q.ConnHidden(3) || q.ConnHidden(4) {
+		t.Fatalf("%+v", q.HideConns)
+	}
+	back := ParseQuery(q.Values())
+	if !back.ConnHidden(3) || !back.ConnHidden(5) || back.HideAll {
+		t.Fatalf("hc must survive the URL: %v", q.Values())
+	}
+	if ids := back.HideIDs(); len(ids) != 2 || ids[0] != 3 || ids[1] != 5 {
+		t.Fatalf("%v", ids)
+	}
+	if q.WithHidden(5, false).ConnHidden(5) {
+		t.Fatal("show again")
+	}
+	all := q.WithAllHidden(true)
+	if !all.ConnHidden(4) || len(all.HideConns) != 0 || !ParseQuery(all.Values()).HideAll {
+		t.Fatalf("hide all: %+v %v", all, all.Values())
+	}
+	if all.WithHidden(4, false).ConnHidden(4) || !all.WithHidden(4, false).ConnHidden(2) {
+		t.Fatal("one line shown while all others stay hidden")
+	}
+	if q.WithAllHidden(false).ConnHidden(5) {
+		t.Fatal("show all drops the single choices")
+	}
+	if q.WithHidden(9, true); q.ConnHidden(9) {
+		t.Fatal("WithHidden must not change the receiver")
+	}
+}

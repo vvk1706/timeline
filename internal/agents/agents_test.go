@@ -47,6 +47,9 @@ type rig struct {
 	locs     []bus.LocationView
 	cats     []bus.CategoryView
 	history  []bus.ConversationMessageView
+	cohorts  []bus.CohortView
+	connCats []bus.ConnectionCategoryView
+	conns    []bus.ConnectionView
 	commands []pub
 	nextID   int64
 	refuse   string // command type the store refuses as invalid
@@ -102,6 +105,12 @@ func (r *rig) Publish(_ context.Context, topic, key string, env bus.Envelope) er
 			rows = r.cats
 		case bus.KindConversation:
 			rows = r.history
+		case bus.KindCohorts:
+			rows = r.cohorts
+		case bus.KindConnCats:
+			rows = r.connCats
+		case bus.KindConnectionsAll:
+			rows = r.conns
 		}
 		items, _ := json.Marshal(rows)
 		rep, _ := env.Reply("store", bus.TypeQueryReply, bus.QueryReply{Kind: q.Kind, OK: true, Items: items})
@@ -518,7 +527,7 @@ func TestResolverSkipsRefusedProposalsAndRetriesWhenStoreIsDown(t *testing.T) {
 func TestRosterAndLog(t *testing.T) {
 	_, e := newRig(&fakeLLM{})
 	all, err := Roster(e, nil)
-	if err != nil || len(all) != 3 {
+	if err != nil || len(all) != 4 {
 		t.Fatalf("%v %d", err, len(all))
 	}
 	one, err := Roster(e, []string{" Researcher ", "researcher"})

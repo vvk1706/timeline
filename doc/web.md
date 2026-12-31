@@ -27,6 +27,9 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `POST /agents/complete` | `completeDialog` | Complete dialog (v0.7): `Backend.CompleteDialog(conversation, editor)`; on success the cookie gets a new conversation id. Redirects to `/agents?dnotice=...#chat-end` |
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
+| `POST /agents/connections` | `findConnections` | Find connections (v0.7): `cohort` (repeated, at least two) or `all=1`. Calls `Backend.FindConnections`, which publishes a `build_connections` job on `jobs.manual` and a hand-off line in the dialog. Fewer than two cohorts redirects to `/agents?cnotice=...#connections` |
+| `POST /agents/connection-review` | `reviewConnection` | `id` and `action` = `approve` or `reject` of a connection candidate (`Backend.ReviewConnection`; the store refuses to accept while a cohort is not published, and the notice says so). Bad id or action gives 400. Redirects to `/agents?cnotice=...#connections` |
+| `POST /agents/connection-category` | `connCategory` | `slug`, `name`, `description`, `colour`, `directed`: adds a connection category (`Backend.SaveConnCategory`) |
 | `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete`, `replace` or `merge` (all with `id`) or `approve_all` (with `min`). `delete` calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database (v0.7). `replace` and `merge` (v0.7) call `Backend.ResolveDuplicate(id, replace)` for a candidate that repeats a cohort; the store refuses `approve` for such a candidate. A bad id gives 400, an unknown action 400. Redirects to `/agents#review` with a notice. Body limit 8 KB |
 | `GET /map/edit` | `mapEditForm` | Edit window of the Map tab (v0.7): the form of one row, `kind` = `category`, `entity`, `location`, `cohort` or `connection` (+ `sel` = cohort), `id` (slug for a category). 403 while editing is off |
 | `POST /map/edit/{kind}/save` | `mapEditSave` | Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off. Same `saveRow` as the Edit tab; `category` calls `Backend.SaveCategory` |
@@ -52,6 +55,9 @@ Query parameters (`model.ParseQuery`):
 | `from`, `to` | Year range, signed integers |
 | `q` | Free text; every word must occur in title, entity, place or summary |
 | `sel` | Id of the selected cohort (shows its card) |
+| `csel` | Id of the selected connection |
+| `hall=1` | Hide the lines of all connections (v0.7) |
+| `hc` (repeated) | Connections whose state differs from `hall`: with `hall` absent they are hidden, with `hall=1` they are shown |
 
 Page content (`pageData`):
 
@@ -62,7 +68,9 @@ Page content (`pageData`):
 * **Chips** for the active filters; each is a link that removes one filter.
 * **Result list**: the first 200 matches ordered by year then significance.
 * **Selected card**: if `sel` is not in the matches, `Backend.Cohort(id)` looks it up whatever its status.
-* **Legend**: category swatches plus the dashed "Candidate (awaiting review)" swatch.
+* **Connection lines** (v0.7): every published connection whose two cohorts are on the map is drawn as a curved line in the colour of its category, with an arrowhead in the middle when it is one-way. A click on a line selects the connection. The state "hidden" lives in the URL (`hall`, `hc`), so it works without JavaScript and survives clicks on markers and rows.
+* **Connections list** (v0.7): the connections of the selected cohort, or every published connection while none is selected. Each row has a colour swatch, the category and a **Hide** / **Show** link for its line; the bar above the list has **Hide all** and **Show all** and the count of lines shown.
+* **Legend**: category swatches, the connection categories as short coloured lines, plus the dashed "Candidate (awaiting review)" swatch.
 
 ## Agents tab (`/agents`)
 
@@ -85,6 +93,7 @@ Page content (`pageData`):
   A candidate that repeats a published cohort (v0.7) is marked **already existed**, has a brown dashed border and a link
   "view the existing cohort #N" (the card on the Map tab), and offers Replace, Merge, Reject and Delete instead of Accept.
   The bulk approval skips it. Replace and Merge cannot be undone.
+* **Connections** (v0.7), under the review list: a form that asks the **connection builder** to search for connections among the cohorts chosen in a multi-select, or among all cohorts (`all`); the proposals come back as candidates listed with their category, confidence, description and effect, each with Accept and Reject. Candidates are also drawn on the Agents map as dashed lines between published cohorts. Accepted connections are drawn on the Map tab; rejected ones are dropped. A small form adds a connection category (slug, name, description, colour, directed).
 * **Complete dialog** (v0.7): a button in the dialog header. The store marks the conversation as completed (its messages
   stay in the database) and the browser starts a new, empty conversation with the greeting. A completed dialog cannot be
   reopened from `web`; it can be read on the Agents tab of the [Command Centre](command-center.md).
@@ -132,6 +141,7 @@ Categories are not cleared by events (no category event exists); they expire aft
 * **Markers**: `Shape` draws `circle` (default), `square`, `diamond`, `triangle`, `cross`, `star`. Radius = `4 + significance/25`.
   Published markers are filled with a white outline; pending candidates are white with a dashed coloured outline; the selected one gets a ring.
   The glyph names `swords`, `arrow` and `book` are allowed by the store but fall back to a circle.
+* **Lines** (v0.7): `RenderLines` draws each connection as a quadratic arc bent by 18% of its length (so two lines between the same pair do not hide each other) with `vector-effect: non-scaling-stroke`, a wide transparent path as the click target, dashes while the connection waits for review, and a width of 3.5 when selected. A one-way line has an arrowhead, `<g class="pt arrow">`, which the script keeps the same size while zooming. Lines are drawn under the markers.
 * Each marker is a `<g class="pt" data-x data-y transform=translate(...)>` so the script can keep it a constant size while zooming.
   The map has an `aria-label` and per-marker `<title>` tooltips.
 

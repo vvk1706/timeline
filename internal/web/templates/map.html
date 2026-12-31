@@ -5,6 +5,8 @@
 
     <form id="qform" method="get" action="{{.Base}}" class="query map-query">
       <input type="hidden" name="f" value="1">
+      {{if .Q.HideAll}}<input type="hidden" name="hall" value="1">{{end}}
+      {{range .Q.HideIDs}}<input type="hidden" name="hc" value="{{.}}">{{end}}
       <div class="panelhead">
         <h2>Query</h2>
         <a href="{{.Base}}" class="btn link">Clear all</a>
@@ -159,18 +161,21 @@
       </div>
 
       <div class="panel-block">
-        <h2>Connections{{if .Selected}} ({{len .Conns}}){{end}}</h2>
-        {{if not .Selected}}
-          <div class="connlist empty-box"><p class="empty">Select a cohort to see its connections.</p></div>
-        {{else if not .Conns}}
-          <div class="connlist empty-box"><p class="empty">This cohort has no connections.</p></div>
+        <h2>Connections ({{len .Conns}})</h2>
+        <p class="connbar meta">
+          Lines on the map: {{.LinesShown}} of {{.LinesTotal}} shown &middot;
+          <a href="{{.HideAllHref}}" data-conn="hide-all">Hide all</a> &middot;
+          <a href="{{.ShowAllHref}}" data-conn="show-all">Show all</a>
+        </p>
+        {{if not .Conns}}
+          <div class="connlist empty-box"><p class="empty">{{if .Selected}}This cohort has no connections.{{else}}There are no connections yet. Ask the connection builder on the <a href="/agents">Agents</a> tab.{{end}}</p></div>
         {{else}}
         <ul class="connlist">
           {{range .Conns}}
-          <li{{if .Sel}} class="sel"{{end}}{{if $.EditOn}} data-edit="connection" data-key="{{.ID}}" data-sel="{{$.Selected.ID}}"{{end}}><a href="{{.Href}}">
-            <span class="t">{{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
-            <span class="meta">{{.Category}}{{if ne .Status "published"}} &middot; {{.Status}}{{end}}</span>
-          </a></li>
+          <li{{if .Sel}} class="sel"{{end}}{{if .Hidden}} data-hidden{{end}}{{if $.EditOn}} data-edit="connection" data-key="{{.ID}}"{{if $.Selected}} data-sel="{{$.Selected.ID}}"{{end}}{{end}}><a href="{{.Href}}">
+            <span class="t">{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
+            <span class="meta">{{.CatName}}{{if ne .Status "published"}} &middot; {{.Status}}{{end}}{{if and (eq .Status "published") (not .Drawn)}} &middot; not on the map{{end}}</span>
+          </a>{{if .Drawn}}<a class="connhide" href="{{.ToggleHref}}" data-conn="toggle" title="{{if .Hidden}}Show this line on the map{{else}}Hide this line on the map{{end}}">{{if .Hidden}}Show{{else}}Hide{{end}}</a>{{end}}</li>
           {{end}}
         </ul>
         {{end}}

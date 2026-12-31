@@ -109,15 +109,19 @@ type Connection struct {
 	Effect        string
 	EffectReverse string
 	Status        string
+	Confidence    float64 // v0.7: how sure the agent was; 0 for a connection typed by a person
+	Generated     bool    // v0.7: proposed by an agent
 	EditedBy      string
 	EditedAt      time.Time
 }
 
-// ConnCategory is a class of connections (cause, parallel, ...).
+// ConnCategory is a class of connections (cause, response, influence, following, ...).
 type ConnCategory struct {
-	Slug     string
-	Name     string
-	Directed bool
+	Slug        string
+	Name        string
+	Description string // shown to the connection builder agent
+	Colour      string // #rrggbb, the colour of the line on the map
+	Directed    bool
 }
 
 // Usage counts what still points at a row: the numbers a delete is checked
@@ -186,6 +190,48 @@ type Query struct {
 	HasFrom   bool
 	HasTo     bool
 	Text      string
+
+	// Connection lines (v0.7). HideAll hides every line. HideConns holds the
+	// connections whose state is the opposite of HideAll: hidden while HideAll
+	// is off, shown while it is on. The state lives in the URL (hall, hc) so it
+	// works without JavaScript and survives clicks on markers and rows.
+	HideAll   bool
+	HideConns map[int]bool
+}
+
+// ConnHidden reports whether the line of connection id is hidden.
+func (q Query) ConnHidden(id int) bool { return q.HideAll != q.HideConns[id] }
+
+// HideIDs lists the connections whose state differs from HideAll, in order. The query
+// form carries them as hidden inputs so that "Show me" keeps the hidden lines.
+func (q Query) HideIDs() []int {
+	ids := make([]int, 0, len(q.HideConns))
+	for id, on := range q.HideConns {
+		if on {
+			ids = append(ids, id)
+		}
+	}
+	sort.Ints(ids)
+	return ids
+}
+
+// WithHidden returns the query with the line of connection id hidden (hide) or shown.
+func (q Query) WithHidden(id int, hide bool) Query {
+	c := q.Clone()
+	if hide == c.HideAll {
+		delete(c.HideConns, id) // the default state of every line
+	} else {
+		c.HideConns[id] = true
+	}
+	return c
+}
+
+// WithAllHidden returns the query with every line hidden (hide) or shown; the single
+// choices made before are dropped.
+func (q Query) WithAllHidden(hide bool) Query {
+	c := q.Clone()
+	c.HideAll, c.HideConns = hide, map[int]bool{}
+	return c
 }
 
 // Skip names filters that Match leaves out. Facet counts of a list must ignore
@@ -207,6 +253,13 @@ func ParseQuery(v url.Values) Query {
 		EntSearch: strings.TrimSpace(v.Get("es")),
 		LocSearch: strings.TrimSpace(v.Get("ls"))}
 	q.Submitted = v.Get("f") == "1"
+	q.HideAll = v.Get("hall") == "1"
+	q.HideConns = map[int]bool{}
+	for _, s := range v["hc"] {
+		if id, err := strconv.Atoi(strings.TrimSpace(s)); err == nil && id > 0 {
+			q.HideConns[id] = true
+		}
+	}
 	for _, c := range v["cat"] {
 		q.Cats[c] = true
 	}
@@ -278,6 +331,10 @@ func (q Query) Clone() Query {
 	c.Locs = make(map[string]bool, len(q.Locs))
 	for k, v := range q.Locs {
 		c.Locs[k] = v
+	}
+	c.HideConns = make(map[int]bool, len(q.HideConns))
+	for k, v := range q.HideConns {
+		c.HideConns[k] = v
 	}
 	return c
 }
@@ -408,6 +465,19 @@ func (q Query) Values() url.Values {
 	}
 	if q.Text != "" {
 		v.Set("q", q.Text)
+	}
+	if q.HideAll {
+		v.Set("hall", "1")
+	}
+	ids := make([]int, 0, len(q.HideConns))
+	for id, on := range q.HideConns {
+		if on {
+			ids = append(ids, id)
+		}
+	}
+	sort.Ints(ids)
+	for _, id := range ids {
+		v.Add("hc", strconv.Itoa(id))
 	}
 	return v
 }

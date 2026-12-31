@@ -117,7 +117,7 @@
 {{define "results"}}<section class="results" aria-label="Cohorts">
       <h2>Cohorts ({{.Total}})</h2>
       {{if not .Rows}}
-        <p class="empty">Nothing matches this selection. Loosen a filter, or {{if eq .Tab "edit"}}create a new cohort{{else}}<a href="/agents">ask the agents</a>{{end}}.</p>
+        <p class="empty">Nothing matches this selection. Loosen a filter, or <a href="/agents">ask the agents</a>.</p>
       {{else}}
       <ol class="list">
         {{range .Rows}}

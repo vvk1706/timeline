@@ -30,7 +30,7 @@ KAFKA_BROKERS=127.0.0.1:9094 HTTP_ADDR=:8087 go run ./cmd/command-center
 ```
 
 `web` logs which backend it chose. With the mock, the chat on the Agents tab simulates an agent (keywords such as "Silk Road", "Black Death", "Roman Empire").
-With Kafka, the chat talks to the real agents (concierge, researcher, resolver) of the agents container; without a Gemini key they answer that the LLM is not configured.
+With Kafka, the chat talks to the real agents (concierge, researcher, resolver, connector) of the agents container; without a Gemini key they answer that the LLM is not configured.
 
 ## Tests
 
@@ -82,13 +82,13 @@ Environment: `MERMAID_JS` (path to `mermaid.min.js`, default: looked up in `doc/
 | Kafka message set for the store (12 commands, 17 query kinds, 3 event types) | done |
 | Store: idempotency, outbox, retry tiers, dead letters, pruning, health, manual edit & delete rules | done |
 | Web over Kafka with caching and event invalidation (`cohort.published`, `dictionary.changed`) | done |
-| Database schema (`0001_init.sql` to `0005_duplicate_candidates.sql`), roles, mock data, pgAdmin | done |
+| Database schema (`0001_init.sql` to `0006_connection_categories.sql`), roles, mock data, pgAdmin | done |
 | Docker Compose stack | done (web, store, agents, command-center) |
 | Kubernetes: Kafka, web (with `KAFKA_BROKERS`), store, agents, command-center, Kafka UI, database, `make db-migrate` | done |
 | Connections: command, delete, query, review, Edit tab UI | done; no map visualization or connection-category UI |
 | Entity and location dictionaries: commands, deletes, queries, Edit tab UI | done |
 | Categories & connection categories: Edit tab forms | not started (command only) |
-| Agents | partly done: concierge, researcher and resolver call Gemini (checked live on Docker and Kubernetes in v0.7; candidates come back in the language of the person's message with at least 100 words); extraction, connection builder and scheduler not started |
+| Agents | partly done: concierge, researcher, resolver and connector call Gemini (checked live on Docker and Kubernetes in v0.7; candidates come back in the language of the person's message with at least 100 words); extraction and scheduler not started; the connection builder (v0.7) proposes connections that a person accepts or rejects on the Agents tab |
 | Duplicate candidates (v0.7) | done: a proposal that repeats a published cohort becomes a candidate with `duplicate_of`; Replace, Merge, Reject, Delete in the review list |
 | Complete dialog (v0.7) | done: `conversation.complete.v1`, `conversation.completed_at`, Dialogs table in the Command Centre |
 | Command Centre (v0.7) | Data, Events and Agents tabs done (listener on ten topics, agent health, dialogs and database tables); Controls tab is a mock with disabled buttons. See [Command Centre](command-center.md) |

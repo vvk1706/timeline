@@ -75,3 +75,28 @@ func TestShapesAllGlyphs(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderLinesDrawsArcsArrowsAndDashes(t *testing.T) {
+	one := Line{Lon1: 0, Lat1: 0, Lon2: 40, Lat2: 20, Colour: "#aa0000", Title: "A → B", Href: "/map?hc=1"}
+	two := Line{Lon1: 0, Lat1: 0, Lon2: 40, Lat2: 20, Colour: "#00aa00", Both: true, Pending: true}
+	same := Line{Lon1: 5, Lat1: 5, Lon2: 5, Lat2: 5, Colour: "#000000"}
+	out := RenderLines("", []Line{one, two, same}, nil, "map")
+	if n := strings.Count(out, `class="conn"`); n != 2 {
+		t.Fatalf("a line between two points of one place is not drawn; got %d", n)
+	}
+	if !strings.Contains(out, `<a class="ln" href="/map?hc=1">`) || !strings.Contains(out, `<g class="ln">`) {
+		t.Fatal("a line with a link is an anchor")
+	}
+	if n := strings.Count(out, `class="pt arrow"`); n != 1 {
+		t.Fatalf("only the one-way line has an arrowhead; got %d", n)
+	}
+	if n := strings.Count(out, `stroke-dasharray`); n != 1 {
+		t.Fatalf("only the pending line is dashed; got %d", n)
+	}
+	if !strings.Contains(out, "<title>A → B</title>") || !strings.Contains(out, `vector-effect="non-scaling-stroke"`) {
+		t.Fatal("tooltip and stroke")
+	}
+	if !strings.Contains(LineSwatch("#123456"), "#123456") {
+		t.Fatal("swatch colour")
+	}
+}

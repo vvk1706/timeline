@@ -21,7 +21,109 @@ func (b *Backend) initDictionary() {
 	for i := range b.cohorts {
 		b.linkByName(&b.cohorts[i])
 	}
-	b.conCats = []model.ConnCategory{{Slug: "cause", Name: "Cause", Directed: true}, {Slug: "parallel", Name: "Parallel", Directed: false}}
+	b.conCats = []model.ConnCategory{
+		{Slug: "cause", Name: "Cause", Colour: "#d62728", Directed: true,
+			Description: "The from-cohort is a reason the to-cohort happened."},
+		{Slug: "response", Name: "Response", Colour: "#17a2a2", Directed: true,
+			Description: "The to-cohort is a reaction to the from-cohort."},
+		{Slug: "influence", Name: "Influence", Colour: "#1f77b4", Directed: true,
+			Description: "The from-cohort shaped ideas or work in the to-cohort."},
+		{Slug: "following", Name: "Following", Colour: "#8d6e63", Directed: true,
+			Description: "The to-cohort follows the from-cohort on the same path."},
+		{Slug: "parallel", Name: "Parallel", Colour: "#2ca02c", Directed: false,
+			Description: "Two cohorts that belong together or happened side by side."},
+	}
+}
+
+// AllConnections returns every connection of every status.
+func (b *Backend) AllConnections() []model.Connection {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]model.Connection(nil), b.conns...)
+}
+
+// ReviewConnection accepts or rejects a connection candidate. Like the store, it
+// accepts only when both cohorts are published.
+func (b *Backend) ReviewConnection(id int, approve bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.conns {
+		if b.conns[i].ID != id {
+			continue
+		}
+		if approve {
+			if b.cohortIdx(b.conns[i].From) < 0 || b.cohortIdx(b.conns[i].To) < 0 {
+				return errors.New("a connection is published only when both cohorts are published")
+			}
+			b.conns[i].Status = "published"
+		} else {
+			b.conns[i].Status = "rejected"
+		}
+		return nil
+	}
+	return fmt.Errorf("connection %d does not exist", id)
+}
+
+// FindConnections stands in for the connection builder agent: it proposes one
+// "following" candidate between each two neighbours in time of the chosen cohorts
+// (all cohorts when all is set), skipping pairs that already have a connection.
+func (b *Backend) FindConnections(_, by string, ids []int, all bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	var pick []model.Cohort
+	for _, c := range b.cohorts {
+		if all {
+			pick = append(pick, c)
+			continue
+		}
+		for _, id := range ids {
+			if c.ID == id {
+				pick = append(pick, c)
+			}
+		}
+	}
+	if len(pick) < 2 {
+		return errors.New("choose at least two cohorts on the map, or all of them")
+	}
+	sort.SliceStable(pick, func(i, j int) bool { return pick[i].Year < pick[j].Year })
+	if len(pick) > 11 {
+		pick = pick[:11]
+	}
+	for i := 0; i+1 < len(pick); i++ {
+		from, to := pick[i], pick[i+1]
+		exists := false
+		for _, k := range b.conns {
+			exists = exists || (k.From == from.ID && k.To == to.ID) || (k.From == to.ID && k.To == from.ID)
+		}
+		if exists {
+			continue
+		}
+		b.nextConn++
+		b.conns = append(b.conns, model.Connection{ID: b.nextConn, From: from.ID, To: to.ID, FromTitle: from.Title, ToTitle: to.Title,
+			Direction: "forward", Category: "following", Status: "needs_review", Generated: true, Confidence: 0.6,
+			Description: from.Title + " comes before " + to.Title + " on the same path of history.",
+			Effect:      "What happened in " + from.Title + " set the stage for " + to.Title + "."})
+	}
+	return nil
+}
+
+// SaveConnCategory adds a connection category.
+func (b *Backend) SaveConnCategory(_ string, c model.ConnCategory) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if strings.TrimSpace(c.Slug) == "" || strings.TrimSpace(c.Name) == "" {
+		return errors.New("a category needs a slug and a name")
+	}
+	for _, o := range b.conCats {
+		if o.Slug == c.Slug {
+			return fmt.Errorf("connection category %q already exists", c.Slug)
+		}
+	}
+	if c.Colour == "" {
+		c.Colour = "#888888"
+	}
+	b.conCats = append(b.conCats, c)
+	return nil
 }
 
 // linkByName links a cohort that only has an entity and a place name (seed

@@ -111,6 +111,8 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 			return bus.QueryReply{}, invalid("cohort query needs params {\"id\": n}")
 		}
 		total, rows, err = s.queryCohorts(ctx, fmt.Sprintf("c.id = %d", p.ID), q.Offset, limit)
+	case bus.KindConnectionsAll:
+		total, rows, err = s.connectionRows(ctx, "true", nil, q.Offset, limit)
 	case bus.KindConnections:
 		var p bus.ConnectionsParams
 		if err := json.Unmarshal(q.Params, &p); err != nil || p.CohortID == 0 {
@@ -283,17 +285,23 @@ func (s *Store) cohortLinks(ctx context.Context, v *bus.CohortView) error {
 }
 
 func (s *Store) queryConnections(ctx context.Context, p bus.ConnectionsParams, offset, limit int) (int, []json.RawMessage, error) {
-	const where = `(k.from_cohort_id = $1 OR k.to_cohort_id = $1) AND ($2 = false OR k.status = 'published')`
+	return s.connectionRows(ctx, `(k.from_cohort_id = $1 OR k.to_cohort_id = $1) AND ($2 = false OR k.status = 'published')`,
+		[]any{p.CohortID, p.PublishedOnly}, offset, limit)
+}
+
+// connectionRows lists the connections that match where (args are $1..), one page.
+func (s *Store) connectionRows(ctx context.Context, where string, args []any, offset, limit int) (int, []json.RawMessage, error) {
 	var total int
-	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM connection k WHERE `+where, p.CohortID, p.PublishedOnly).Scan(&total); err != nil {
+	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM connection k WHERE `+where, args...).Scan(&total); err != nil {
 		return 0, nil, err
 	}
+	n := len(args)
 	rows, err := s.DB.Query(ctx, `
 		SELECT k.id, k.from_cohort_id, k.to_cohort_id, fc.title, tc.title, k.direction::text, cc.slug, k.description, k.effect,
 		       COALESCE(k.effect_reverse, ''), k.status::text, k.confidence, k.generated, COALESCE(k.edited_by, ''), k.edited_at
 		FROM connection k JOIN connection_category cc ON cc.id = k.category_id
 		JOIN cohort fc ON fc.id = k.from_cohort_id JOIN cohort tc ON tc.id = k.to_cohort_id
-		WHERE `+where+` ORDER BY k.id OFFSET $3 LIMIT $4`, p.CohortID, p.PublishedOnly, offset, limit)
+		WHERE `+where+fmt.Sprintf(` ORDER BY k.id OFFSET $%d LIMIT $%d`, n+1, n+2), append(args, offset, limit)...)
 	if err != nil {
 		return 0, nil, err
 	}
@@ -376,7 +384,7 @@ func (s *Store) queryConnCats(ctx context.Context, offset, limit int) (int, []js
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM connection_category WHERE is_active`).Scan(&total); err != nil {
 		return 0, nil, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT slug, name, colour, is_directed FROM connection_category WHERE is_active
+	rows, err := s.DB.Query(ctx, `SELECT slug, name, COALESCE(description, ''), colour, is_directed FROM connection_category WHERE is_active
 		ORDER BY sort_order, id OFFSET $1 LIMIT $2`, offset, limit)
 	if err != nil {
 		return 0, nil, err
@@ -385,7 +393,7 @@ func (s *Store) queryConnCats(ctx context.Context, offset, limit int) (int, []js
 	var out []json.RawMessage
 	for rows.Next() {
 		var v bus.ConnectionCategoryView
-		if err := rows.Scan(&v.Slug, &v.Name, &v.Colour, &v.IsDirected); err != nil {
+		if err := rows.Scan(&v.Slug, &v.Name, &v.Description, &v.Colour, &v.IsDirected); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(v)

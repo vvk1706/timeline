@@ -39,7 +39,7 @@ Networks: `busnet` (Kafka), `dbnet` (internal, database), `uinet` (published por
 | `make secrets` | Generate random passwords once, plus the pgpass file for pgAdmin |
 | `make db` | Generate secrets, build and start `db` and `db-companion` (http://127.0.0.1:8082; login `admin@example.org` and `secrets/pgadmin_password`) |
 | `make db-psql` | psql as the owner inside the db container |
-| `make db-migrate` | Apply `migrations/0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql` and `0005_duplicate_candidates.sql` to an existing database (idempotent; also in `deployments/k8s`) |
+| `make db-migrate` | Apply `migrations/0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql`, `0005_duplicate_candidates.sql` and `0006_connection_categories.sql` to an existing database (idempotent; also in `deployments/k8s`) |
 | `make gemini-key KEY=...` | Store the Gemini API key in `secrets/gemini_api_key` (a file, never an environment value) |
 | `make agents` | Build and (re)start the `agents` container (run after `gemini-key`) |
 | `make db-reset` | Remove `db`, `db-companion` and their volumes; schema and mock data are re-applied on the next `make db` |
@@ -70,8 +70,8 @@ Set `WEB_KAFKA_BROKERS=` (empty) to run `web` on the in-memory mock without Kafk
 `agent_log`) and `make topics` (adds `chat.messages`, `agent.log` and their retry and dead-letter topics), then recreate
 `store` and `web` and start `agents`.
 
-**Upgrading an existing installation to v0.7**: run `make db-migrate` (migrations `0004_dialog_complete.sql` and
-`0005_duplicate_candidates.sql`) and `make topics`, then recreate `store`, `web` and `agents` and start `command-center`.
+**Upgrading an existing installation to v0.7**: run `make db-migrate` (migrations `0004_dialog_complete.sql`,
+`0005_duplicate_candidates.sql` and `0006_connection_categories.sql`) and `make topics`, then recreate `store`, `web` and `agents` and start `command-center`.
 The images keep the tag `0.7` after a rebuild; Docker Compose recreates the container with `--force-recreate`, and
 a Kubernetes Deployment with `imagePullPolicy: IfNotPresent` needs `kubectl rollout restart deployment/<name>` to pick up an image
 loaded under the same tag.
@@ -122,7 +122,7 @@ An invalid duration or a missing `DB_URL` stops the process with exit code 2.
 | `LLM_TEMPERATURE` | `0.2` | |
 | `LLM_MAX_OUTPUT_TOKENS` | `8192` | |
 | `MAX_TOKENS_PER_DAY` | `0` in the binary, `500000` in compose | Daily token budget; 0 = no limit |
-| `AGENT_TYPES` | empty | Comma list of agents to run; empty = `concierge,researcher,resolver` |
+| `AGENT_TYPES` | empty | Comma list of agents to run; empty = `concierge,researcher,resolver,connector` |
 | `AGENT_ID` | `agents-<hostname>` | Instance name in logs and heartbeats |
 
 The agents container has no database credentials and no inbound port. The key is never placed in an environment
@@ -165,7 +165,7 @@ and renders with `--load-restrictor LoadRestrictionsNone` because the topic scri
 | `db/db.yaml` | Headless Service `db`, StatefulSet `db` (PostGIS, 5 Gi PVC, secrets mounted at `/run/secrets`, init scripts from ConfigMap `db-initdb`) |
 | `db/db-companion.yaml` | pgAdmin, NodePort 31082 |
 | `db/networkpolicy.yaml` | `db-clients-only`: only pods labelled `timeline/db-client=true` may reach `db:5432` |
-| `db/kustomization.yaml` | Generates `db-initdb` from the same files as the compose init mounts (including `0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql` and `0005_duplicate_candidates.sql`) |
+| `db/kustomization.yaml` | Generates `db-initdb` from the same files as the compose init mounts (including `0002_manual_edit.sql`, `0003_conversations.sql`, `0004_dialog_complete.sql`, `0005_duplicate_candidates.sql` and `0006_connection_categories.sql`) |
 
 Make targets (`deployments/k8s/Makefile`): `image` (builds `web`, `store`, `agents`, `command-center` and Kafka images), `gemini-secret KEY=...` (stores the key as Secret `gemini-secrets`; restart the pod afterwards), `up` (requires `make db` and `make image` first), `topics`, `debug`, `ui`, `web`, `command-center`, `down`, `logs`, `ps`, `reset`, `render`, and for the
 database `db-image`, `db-secrets`, `db`, `db-migrate`, `db-ui`, `db-psql`, `db-down`, `db-reset`. `make web` port-forwards to `http://127.0.0.1:8086` and `make command-center` to `http://127.0.0.1:8087`.
@@ -197,7 +197,7 @@ flowchart LR
 
 * Run `make db` before `make up` so Secret `db-secrets` and `db` exist when `store` starts.
 * The NetworkPolicies (`kafka-bus-only` and `db-clients-only`) are enforced only if the cluster CNI supports them.
-* `make db-migrate` applies migrations 0002 to 0005 to an existing PVC (idempotent), like the Compose target.
+* `make db-migrate` applies migrations 0002 to 0006 to an existing PVC (idempotent), like the Compose target.
 * The Makefile default `CONTEXT=orbstack` may not exist on your machine; pass your own, for example `CONTEXT=kind-mk`.
 
 ## Operating notes

@@ -11,7 +11,7 @@ The system is a set of containers that talk only through Kafka. Each container h
 |---|---|---|---|---|
 | web | Presentation: pages, SVG map, query panel, Agent Console, SSE. | long-running | **built**; runs on the store over Kafka, or on a mock without `KAFKA_BROKERS` | [web](web), [web UI](web-ui) |
 | command-center | Control plane: agents, settings, budgets, jobs, dead letters, audit. | long-running | planned (D24) | [command-center](command-center) |
-| agents | The only component that calls the internet and the LLM (Gemini). Three agents: concierge, researcher, resolver; the connection builder is planned. | long-running | **partly built** (0.6: no fetching or scheduler) | [agents](agents) |
+| agents | The only component that calls the internet and the LLM (Gemini). Four agents: concierge, researcher, resolver and (0.7) the connection builder. | long-running | **partly built** (0.6: no fetching or scheduler) | [agents](agents) |
 | agents-companion | Read-only view of the agents for the operator (D23). | long-running | planned | [agents-companion](agents-companion) |
 | store | The only database client: commands, projections, queries, outbox. | long-running | **partly built** (commands, queries, outbox; no projections or lookups yet; Compose only, no Kubernetes manifest) | [store](store) |
 | kafka | Single KRaft broker, the log of all commands and events. | long-running | **built** | [kafka](kafka) |

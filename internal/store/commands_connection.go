@@ -9,6 +9,39 @@ import (
 	"chronomap/internal/bus"
 )
 
+// connCategoryNew adds a connection category (v0.7). The slug must be new.
+func (s *Store) connCategoryNew(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.CommandResult, error) {
+	var c bus.ConnCategoryNew
+	if err := decode(env, &c); err != nil {
+		return bus.CommandResult{}, err
+	}
+	c.Name = strings.TrimSpace(c.Name)
+	if !slugRe.MatchString(c.Slug) {
+		return bus.CommandResult{}, invalid("slug %q must be lower-case letters, digits, - or _", c.Slug)
+	}
+	if c.Name == "" {
+		return bus.CommandResult{}, invalid("name must not be empty")
+	}
+	if c.Colour == "" {
+		c.Colour = "#888888"
+	}
+	if !colourRe.MatchString(c.Colour) {
+		return bus.CommandResult{}, invalid("colour %q must be #rrggbb", c.Colour)
+	}
+	id, err := findID(ctx, tx, `SELECT id FROM connection_category WHERE slug = $1`, c.Slug)
+	if err != nil {
+		return bus.CommandResult{}, err
+	}
+	if id != 0 {
+		return bus.CommandResult{}, conflict("connection category %q already exists", c.Slug)
+	}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO connection_category (slug, name, description, is_directed, colour, sort_order)
+		VALUES ($1, $2, $3, $4, $5, COALESCE((SELECT max(sort_order) FROM connection_category), 0) + 1)
+		RETURNING id`, c.Slug, c.Name, nilIfEmpty(c.Description), c.IsDirected, c.Colour).Scan(&id)
+	return bus.CommandResult{ID: id, Created: true}, err
+}
+
 // connectionUpsert creates or updates a connection (data model, 5.2 rules 1-3).
 func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.CommandResult, error) {
 	var c bus.ConnectionUpsert

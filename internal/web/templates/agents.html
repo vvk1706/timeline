@@ -103,6 +103,59 @@
       </ul>
       {{end}}
     </section>
+
+    <section class="review connreview" id="connections" aria-label="Connections between cohorts">
+      <div class="panelhead">
+        <h2>Connections{{if .ConnCands}} ({{len .ConnCands}} to review){{end}}</h2>
+      </div>
+      {{if .ConnNotice}}<p class="notice" role="status">{{.ConnNotice}}</p>{{end}}
+      <form method="post" action="/agents/connections" class="findconn">
+        <p class="meta">The connection builder proposes links between cohorts: {{range $i, $c := .ConnCats}}{{if $i}}, {{end}}{{$c.Name}}{{end}}. You accept or reject every proposal below.</p>
+        <label for="cohort">Search within these cohorts (Ctrl/Cmd-click to choose several)</label>
+        <select id="cohort" name="cohort" multiple size="6">
+          {{range .Pick}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
+        </select>
+        <label class="check"><input type="checkbox" name="all" value="1"> All cohorts in the database</label>
+        <button type="submit" class="btn primary">Find connections</button>
+      </form>
+      {{if not .ConnCands}}
+        <p class="empty">No connections to review.</p>
+      {{else}}
+      <ul class="cands">
+        {{range .ConnCands}}
+        <li class="cand needs_review">
+          <div class="ctitle">
+            <span>{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
+            {{if .Confidence}}<span class="conf" title="Confidence">{{pct .Confidence}}%</span>{{end}}
+          </div>
+          <p class="meta">{{.CatName}}</p>
+          <p>{{.Description}}</p>
+          {{if .Effect}}<p class="meta">Effect: {{.Effect}}</p>{{end}}
+          <form method="post" action="/agents/connection-review" class="inline">
+            <input type="hidden" name="id" value="{{.ID}}">
+            <button type="submit" name="action" value="approve" class="btn ok">Accept</button>
+            <button type="submit" name="action" value="reject" class="btn warn">Reject</button>
+          </form>
+        </li>
+        {{end}}
+      </ul>
+      {{end}}
+      <details class="newcat">
+        <summary>Add a connection category</summary>
+        <form method="post" action="/agents/connection-category">
+          <label for="cc-slug">Slug (a-z, 0-9, -)</label>
+          <input id="cc-slug" name="slug" required pattern="[a-z][a-z0-9-]*" maxlength="40">
+          <label for="cc-name">Name</label>
+          <input id="cc-name" name="name" required maxlength="60">
+          <label for="cc-desc">What it means (the agent reads this)</label>
+          <input id="cc-desc" name="description" maxlength="300">
+          <label for="cc-colour">Line colour</label>
+          <input id="cc-colour" type="color" name="colour" value="#888888">
+          <label class="check"><input type="checkbox" name="directed" value="1" checked> Directed (an arrow)</label>
+          <button type="submit" class="btn">Add category</button>
+        </form>
+      </details>
+    </section>
   </aside>
 </main>
 {{template "foot" .}}{{end}}

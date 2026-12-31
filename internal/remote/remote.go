@@ -45,7 +45,8 @@ type Backend struct {
 	ents       cache[[]model.Entity]
 	locs       cache[[]model.Location]
 	connCats   cache[[]model.ConnCategory]
-	editOff    cache[bool] // v0.7: the Command Centre switch "web.edit_enabled", stored inverted so that the zero value means on
+	allConns   cache[[]model.Connection] // v0.7: every connection, for the map lines and the review list
+	editOff    cache[bool]               // v0.7: the Command Centre switch "web.edit_enabled", stored inverted so that the zero value means on
 
 	started time.Time // when this backend began; the time of the greeting
 
@@ -130,6 +131,7 @@ func (b *Backend) invalidateCohorts() {
 	b.cohort.clear()
 	b.cands.clear()
 	b.allCohorts.clear()
+	b.allConns.clear()
 }
 
 // invalidateDictionary drops the entity and location lists (and the cohort

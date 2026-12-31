@@ -65,7 +65,7 @@ automatic topic creation disabled.
 | `query.replies` | reply | retention 1 day | store | web, agents, command-center (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
 | `cohort.published` | event | default | store (outbox) | web, command-center (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
 | `dictionary.changed` | event | **compacted**, key = dictionary row id | store (outbox) | web, command-center (`Listener`) | `dictionary.changed.v1` |
-| `jobs.manual` | command | default | agents (concierge) | agents (researcher); command-center (`Listener`) | `job.requested.v1` |
+| `jobs.manual` | command | default | agents (concierge); web (`build_connections`, v0.7) | agents (researcher, connector); command-center (`Listener`) | `job.requested.v1` |
 | `jobs.scheduled` | command | default | planned | planned; command-center (`Listener`) | job requests from a scheduler |
 | `job.control` | command | default | planned | planned; command-center (`Listener`) | job control (cancel, ...) |
 | `job.events` | event | default | agents (researcher, resolver) | command-center (`Listener`, display only); store projection planned | `job.progress/warning/finished.v1` |
@@ -288,6 +288,12 @@ Behaviour:
 
 Event for each changed cohort: `cohort.published.v1` with `change = reviewed`.
 
+### `connection.category.new.v1` (v0.7)
+
+Payload `ConnCategoryNew`: `slug` (lower-case letters, digits, `-`, `_`), `name`, `description` (what the connection builder reads), `colour` (`#rrggbb`, default `#888888`), `is_directed`. Adds a connection category; a slug that exists is a `conflict`. Sent by `web` from the Agents tab.
+
+A connection proposed by the connection builder is an ordinary `connection.upsert.v1` with `generated = true`, `confidence` and `status = needs_review`: it is never published by an agent. A person accepts or rejects it with `review.decide.v1` (`target = connection`); accepting needs both cohorts published.
+
 ### `entity.delete.v1`, `location.delete.v1`, `cohort.delete.v1`, `connection.delete.v1`
 
 Payload `RowDelete` (v0.5). Removes one row on request of a person.
@@ -395,6 +401,7 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `cohorts_all` | none | `CohortView[]` | Cohorts of every status, with or without a place (v0.5) |
 | `candidates` | none | `CohortView[]` | Cohorts with `generated = true`, any status; `duplicate_of` is set for a candidate that repeats a cohort (v0.7) |
 | `cohort` | `IDParams {id}` | `CohortView[]` (0 or 1) | One cohort of any status, including `entities` and `locations` links with roles |
+| `connections_all` | none | `ConnectionView[]` | Every connection of every status, with `confidence` and `generated` (v0.7): the map lines and the review list |
 | `connections` | `ConnectionsParams {cohort_id, published_only}` | `ConnectionView[]` | Connections touching the cohort (with `from_title`, `to_title`) |
 | `entities` | none | `EntityView[]` | Unmerged entity rows with cohort usage counts (v0.5) |
 | `locations` | none | `LocationView[]` | Unmerged location rows with geometry flag and cohort usage counts (v0.5) |
@@ -528,12 +535,12 @@ If Kafka cannot be reached the log line goes to stderr instead.
 ### `job.requested.v1`
 
 Topic `jobs.manual`, key = job id, `envelope.job_id` = `message_id`. Payload `JobRequested`. Produced by the
-concierge when the person asks for research; consumed by the researcher.
+concierge when the person asks for research (consumed by the researcher), and by `web` when the person asks for connections on the Agents tab (consumed by the connector). Each agent ignores the other type.
 
 | Field | Type | Values |
 |---|---|---|
-| `type` | string | `research_topic` |
-| `params` | JSON | `ResearchParams`: `topic`, `message` (the person's own message, at most 1000 characters; proposals are written in its language), `conversation_id`, `requested_by`, `max_items` |
+| `type` | string | `research_topic`, `build_connections` (v0.7) |
+| `params` | JSON | `ResearchParams`: `topic`, `message` (the person's own message, at most 1000 characters; proposals are written in its language), `conversation_id`, `requested_by`, `max_items`; for `build_connections` `ConnectionParams`: `cohort_ids`, `all`, `conversation_id`, `requested_by`, `max_items` (default 10, at most 30) |
 | `origin` | string | `manual`, `scheduled`, `follow_up` |
 
 ### `cohort.candidates.v1`
@@ -598,6 +605,7 @@ to show an agent as Online (a beat younger than 90 s); nothing stores it.
 | `agent-concierge` | `chat.messages` | no (the store group owns the tiers) | `concierge.handle` |
 | `agent-researcher` (+ `-retry-*`) | `jobs.manual` | yes | `researcher.handle` |
 | `agent-resolver` (+ `-retry-*`) | `cohort.candidates` | yes | `resolver.handle` |
+| `agent-connector` (+ `-retry-*`) | `jobs.manual` | yes | `connector.handle` (v0.7) |
 | `store-query` | `query.requests` | no | `Store.HandleQuery` |
 | (none, from end) | `query.replies` | no | `web`: `Requester.Deliver` |
 | (none, from end) | `cohort.published` | no | `web`: cohort cache invalidation |

@@ -63,6 +63,7 @@
     }, { passive: false });
     svg.addEventListener('dblclick', function (e) {
       e.preventDefault();
+      if (e.target.closest('a[data-edit]')) return; // a marker: the edit window opens, the map stays
       zoomAt(e.shiftKey ? 0.5 : 2, local(e.clientX, e.clientY));
     });
     svg.addEventListener('pointerdown', function (e) {
@@ -112,6 +113,14 @@
     if (nconn) nconn.scrollTop = connScroll;
     if (side) side.scrollTop = sideScroll;
 
+    // the hidden connection lines are part of the URL state: keep the form's copy in step
+    if (form) {
+      form.querySelectorAll('input[name=hall], input[name=hc]').forEach(function (i) { i.remove(); });
+      doc.querySelectorAll('form.query input[name=hall], form.query input[name=hc]').forEach(function (i) {
+        form.appendChild(document.importNode(i, true));
+      });
+    }
+
     // active-filter chips live inside the form: replace them, leave the inputs alone
     var chips = form && form.querySelector('.chips'), nchips = doc.querySelector('form.query .chips');
     if (chips && nchips) chips.innerHTML = nchips.innerHTML;
@@ -135,6 +144,9 @@
     if (focus) {
       var ring = cur && cur.svg.querySelector('.ring');
       if (ring) focusOn(ring.parentNode);
+      // a marker was clicked: bring its row in the Cohorts list into view
+      var row = document.querySelector('.list li.sel');
+      if (row) row.scrollIntoView({ block: 'center' });
     }
     return true;
   }
@@ -201,17 +213,16 @@
       moved = false;
       if (e.target.closest && e.target.closest('svg.map')) { e.preventDefault(); e.stopPropagation(); return; }
     }
-    // a row that opens the edit window on a double-click: selecting it swaps the list, which would
-    // break the double-click, so the selection waits a moment and the second click cancels it
-    var editRow = e.target.closest && e.target.closest('[data-edit] a');
+    // a row or marker that opens the edit window on a double-click: selecting it swaps the list, which
+    // would break the double-click, so the selection waits a moment and the second click cancels it
+    var editRow = e.target.closest && e.target.closest('[data-edit] a, a[data-edit]');
     if (editRow && e.detail > 1) { clearTimeout(selTimer); e.preventDefault(); return; }
-    // the Edit tab keeps its form outside .mapcol: a click there is a normal page load that opens the row
-    if (!live || document.querySelector('.editor') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    var a = e.target.closest && e.target.closest('.pt[href], .list a, .connlist a');
+    if (!live || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    var a = e.target.closest && e.target.closest('.pt[href], a.ln, .list a, .connlist a, .connbar a');
     if (!a) return;
     e.preventDefault();
     clearTimeout(selTimer);
-    if (editRow) { selTimer = setTimeout(function () { go(a.getAttribute('href'), { focus: false }); }, 300); return; }
+    if (editRow) { selTimer = setTimeout(function () { go(a.getAttribute('href'), { focus: a.classList.contains('pt') }); }, 300); return; }
     go(a.getAttribute('href'), { focus: a.classList.contains('pt') });
   }, true);
 

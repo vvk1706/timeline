@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 
 	"chronomap/internal/bus"
@@ -78,10 +79,17 @@ func (b *Backend) ConnCategories() []model.ConnCategory {
 		}
 		out := make([]model.ConnCategory, len(rows))
 		for i, r := range rows {
-			out[i] = model.ConnCategory{Slug: r.Slug, Name: r.Name, Directed: r.IsDirected}
+			out[i] = model.ConnCategory{Slug: r.Slug, Name: r.Name, Description: r.Description, Colour: r.Colour, Directed: r.IsDirected}
 		}
 		return out, nil
 	})
+}
+
+func toConnection(r bus.ConnectionView) model.Connection {
+	return model.Connection{ID: int(r.ID), From: int(r.FromCohortID), To: int(r.ToCohortID),
+		FromTitle: r.FromTitle, ToTitle: r.ToTitle, Direction: r.Direction, Category: r.Category,
+		Description: r.Description, Effect: r.Effect, EffectReverse: r.EffectReverse, Status: r.Status,
+		Confidence: r.Confidence, Generated: r.Generated, EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
 }
 
 // Connections returns every connection that touches a cohort, whatever its status.
@@ -94,12 +102,89 @@ func (b *Backend) Connections(cohortID int) []model.Connection {
 	}
 	out := make([]model.Connection, len(rows))
 	for i, r := range rows {
-		out[i] = model.Connection{ID: int(r.ID), From: int(r.FromCohortID), To: int(r.ToCohortID),
-			FromTitle: r.FromTitle, ToTitle: r.ToTitle, Direction: r.Direction, Category: r.Category,
-			Description: r.Description, Effect: r.Effect, EffectReverse: r.EffectReverse, Status: r.Status,
-			EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+		out[i] = toConnection(r)
 	}
 	return out
+}
+
+// AllConnections returns every connection of every status (v0.7): the map draws the
+// published ones, the Agents tab lists the ones that wait for review.
+func (b *Backend) AllConnections() []model.Connection {
+	return b.allConns.get(cohortTTL, b.log, "all connections", func() ([]model.Connection, error) {
+		var rows []bus.ConnectionView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindConnectionsAll}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Connection, len(rows))
+		for i, r := range rows {
+			out[i] = toConnection(r)
+		}
+		return out, nil
+	})
+}
+
+// ReviewConnection accepts or rejects a connection candidate through the store. The
+// store refuses to accept a connection whose cohorts are not both published.
+func (b *Backend) ReviewConnection(id int, approve bool) error {
+	d := bus.DecisionReject
+	if approve {
+		d = bus.DecisionApprove
+	}
+	_, err := b.req.Command(context.Background(), bus.TypeReviewDecide, bus.ReviewDecide{Target: bus.TargetConnection, ID: int64(id), Decision: d}, commandTimeout)
+	if err != nil {
+		b.log.Warn("review.decide connection "+d, "id", id, "err", err)
+		return err
+	}
+	b.invalidateCohorts()
+	return nil
+}
+
+// FindConnections asks the connection builder agent to look for connections between the
+// cohorts in ids, or between all published cohorts, and to propose them as candidates.
+// The job goes on jobs.manual; the agent reports in conversation conv.
+func (b *Backend) FindConnections(conv, by string, ids []int, all bool) error {
+	p := bus.ConnectionParams{All: all, ConversationID: conv, RequestedBy: by}
+	for _, id := range ids {
+		p.CohortIDs = append(p.CohortIDs, int64(id))
+	}
+	params, _ := json.Marshal(p)
+	job, err := bus.NewEnvelope(b.name, bus.TypeJobRequested, bus.JobRequested{Type: bus.JobBuildConnections, Params: params, Origin: "manual"})
+	if err != nil {
+		return err
+	}
+	job.CorrelationID = job.MessageID
+	job.JobID = job.MessageID
+	ctx, cancel := context.WithTimeout(context.Background(), commandTimeout)
+	defer cancel()
+	if err := b.pub.Publish(ctx, bus.TopicJobsManual, job.JobID, job); err != nil {
+		b.log.Error("publish build_connections job", "err", err)
+		return err
+	}
+	// the dialog shows the hand-over, and the Agents page keeps reloading while the agent works
+	what := "all cohorts on the map"
+	if !all {
+		what = fmt.Sprintf("%d chosen cohorts", len(ids))
+	}
+	msg, err := bus.NewEnvelope(b.name, bus.TypeChatMessage, bus.ChatMessage{
+		ConversationID: conv, SenderKind: bus.SenderAgent, Sender: b.name, Recipient: "connector", Kind: bus.ChatHandoff,
+		JobID: job.JobID, Content: "Find connections among " + what,
+	})
+	if err == nil {
+		ctx2, cancel2 := context.WithTimeout(context.Background(), commandTimeout)
+		defer cancel2()
+		if err := b.pub.Publish(ctx2, bus.TopicChatMessages, conv, msg); err != nil {
+			b.log.Warn("publish connections hand-over", "err", err)
+		}
+	}
+	return nil
+}
+
+// SaveConnCategory adds a connection category.
+func (b *Backend) SaveConnCategory(by string, c model.ConnCategory) error {
+	_, err := b.command(bus.TypeConnCategoryNew, bus.ConnCategoryNew{Slug: c.Slug, Name: c.Name,
+		Description: c.Description, Colour: c.Colour, IsDirected: c.Directed})
+	b.connCats.clear()
+	return err
 }
 
 // Usage asks the store what still points at a row.

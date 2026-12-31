@@ -1,9 +1,10 @@
 DAY 08 REPORT - 2026-12-31
 Project: timeline
-Release: v0.7 (draft), commit v07.04. Working tree of the previous days committed: edit window
-         of the Map tab, Edit Enabled switch in the Command Centre, category delete, setting
-         table in use. Specifications and documents brought up to date, new use case in the
-         application map.
+Release: v0.7 (draft), commits v07.04 and v07.05. v07.04: edit window of the Map tab, Edit
+         Enabled switch in the Command Centre, category delete, setting table in use,
+         specifications and documents brought up to date, use case 6 in the application map.
+         v07.05: connector agent and connection review committed as work in progress; the
+         connections design is NOT satisfactory and must be re-thought (see below).
 
 SUMMARY
 Committed the code that had been waiting in the working tree: the edit window of the Map tab
@@ -76,8 +77,35 @@ ACTIVITIES
      images of day 07, so the Edit Enabled control and the Map edit window are not live yet
      on Docker or Kubernetes.
 
+7. Connections: search and review (v07.05) - DESIGN NOT SATISFACTORY, TO BE ADDRESSED
+   - Committed as it stands, so the work is not lost, not because it is finished: connector
+     agent (internal/agents/connector.go, job build_connections on jobs.manual), the Connections
+     box on the Agents tab (pick cohorts or all, Find connections, Accept / Reject, add a
+     connection category), commands connection.category.new.v1 and review.decide.v1 for a
+     connection, query kind connections_all, migration 0006 (categories response, following),
+     dashed lines for pending connections on the map, and use case 7 in doc/app-map.html.
+   - The design of connections is not satisfactory. The connections design has to be re-thought
+     before this goes any further, and nothing built on it should be treated as settled:
+       * Finding connections is a one-shot LLM pass over windows of 40 cohorts in time order
+         (at most 6 calls). Links between cohorts far apart in time or order are never seen,
+         and with "All cohorts" only the first part of the list is looked at.
+       * The model proposes pairs of cohorts only; a link has no entity, place or evidence
+         behind it, and the review shows a description the person cannot check.
+       * One flat list of candidates to accept or reject does not scale and gives the person
+         little to decide with.
+       * The categories (cause, consequence, influence, parallel, continuation, response,
+         following) overlap and are partly mock data; direction and category rules are unclear.
+       * A connection can be accepted only when both cohorts are published, so review order
+         between cohorts and connections is awkward.
+   - Because of this, treat v07.05 as a snapshot. The app map use case 7 describes the code as
+     it is, not a design to keep.
+   - Checks: "go vet ./..." and "go test ./... -count=1" pass. "gofmt -l" lists
+     internal/web/edit.go (formatting only, not fixed here). The connector was tested against
+     a mock model only: no live run with Gemini, no database tests (TEST_DB_URL), containers
+     not rebuilt. Migration 0006 must be applied to an existing database ("make db-migrate").
+
 CURRENT STATE
-   - main holds v07.01 to v07.03 from origin plus v07.04 (this commit), pushed to origin.
+   - main holds v07.01 to v07.03 from origin plus v07.04 and v07.05 (this commit), pushed to origin.
    - Docker and kind-mk run the images of day 07 (chronomap-*:0.7, built before this code).
      Rebuild with "docker compose up -d --build --force-recreate web store command-center"
      and, for Kubernetes, "make CONTEXT=kind-mk image" then "make CONTEXT=kind-mk up" and a
@@ -85,6 +113,9 @@ CURRENT STATE
    - No database migration is needed for this change.
 
 OPEN POINTS
+   - CONNECTIONS DESIGN: not satisfactory, to be addressed first (see item 7). Re-think how
+     connections are found, what evidence they carry, how a person reviews them and which
+     categories exist, before more code is written on top of connector and the review list.
    - The Edit Enabled flow was verified by unit tests and the build scripts only, not by a live
      run: click Disable editing on http://127.0.0.1:8087/controls after redeploying and check
      that http://127.0.0.1:8086/map loses its edit hooks within about 3 s.

@@ -1,4 +1,4 @@
-# agents container (spec agents): concierge, researcher and resolver in one pod.
+# agents container (spec agents): concierge, researcher, resolver and connector in one pod.
 # Equivalent of the "agents" service in deployments/docker/docker-compose.yml.
 # It has no database credentials and no Service: only Kafka (label
 # timeline/bus-client=true) and outbound HTTPS to the Gemini API. The API key is

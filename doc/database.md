@@ -1,7 +1,7 @@
 # Database
 
 PostgreSQL 16 with PostGIS 3.4 (`postgis/postgis:16-3.4`), database `chronomap`. The schema is
-`migrations/0001_init.sql`, `migrations/0002_manual_edit.sql` (v0.5), `migrations/0003_conversations.sql` (v0.6), `migrations/0004_dialog_complete.sql` (v0.7) and `migrations/0005_duplicate_candidates.sql` (v0.7). It is owned and written by the `store` container only (G12); `web` has no connection.
+`migrations/0001_init.sql`, `migrations/0002_manual_edit.sql` (v0.5), `migrations/0003_conversations.sql` (v0.6), `migrations/0004_dialog_complete.sql` (v0.7) and `migrations/0005_duplicate_candidates.sql` and `migrations/0006_connection_categories.sql` (v0.7). It is owned and written by the `store` container only (G12); `web` has no connection.
 
 Extensions: `postgis` (geometry) and `pg_trgm` (trigram indexes for name search).
 
@@ -189,6 +189,10 @@ In v0.7, `cohort` gained one nullable column, with an index on the non-null valu
 |---|---|---|
 | `duplicate_of` | bigint FK `cohort(id)` `ON DELETE SET NULL` | The published cohort that this candidate repeats (same title ignoring case, start year within 1). Set by the store when an agent proposes a cohort that matches a published one; `NULL` for every other cohort. A candidate with it set cannot be accepted: a person replaces or merges it into that cohort, rejects it or deletes it. When the cohort it repeats is deleted, the column goes back to `NULL` and the candidate is an ordinary one. |
 
+### Connection categories (`0006_connection_categories.sql`)
+
+In v0.7 the migration adds the connection categories `response` ("Response", a reaction to the other cohort) and `following` ("Following", the other cohort continues the same path) next to the mock data's `cause`, `influence` and `parallel` (`ON CONFLICT (slug) DO NOTHING`, so it can run twice). More categories are added on the Agents tab (`connection.category.new.v1`); each has a `description` that the connection builder reads and a `colour` that is the colour of its lines on the map.
+
 ### Job projections (reserved for agents)
 
 No Go code reads or writes these yet.
@@ -278,6 +282,7 @@ On the **first start of an empty data volume** the postgres image runs, in order
 | `12-conversations.sql` | `migrations/0003_conversations.sql` (v0.6; `make db-migrate` applies it to an existing database) |
 | `13-dialog-complete.sql` | `migrations/0004_dialog_complete.sql` (v0.7; `make db-migrate` applies it to an existing database) |
 | `14-duplicate-candidates.sql` | `migrations/0005_duplicate_candidates.sql` (v0.7; `make db-migrate` applies it to an existing database) |
+| `32-connection-categories.sql` | `migrations/0006_connection_categories.sql` (v0.7; mounted after the mock data, which inserts categories with fixed ids; `make db-migrate` applies it to an existing database) |
 | `20-grants.sql` | Grants and role settings |
 | `30-mock-data.sql` | 19 locations (with aliases), 25 entities (with aliases and authority ids) |
 | `31-mock-cohorts.sql` | 18 cohorts with links, sources and raw documents, entity relations, location control, 5 connection categories, 6 connections, 4 jobs with events and results, an agent status, outbox and processed-message rows, authority lookups, settings, 2 saved views; then resets all sequences |

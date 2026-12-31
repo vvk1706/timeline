@@ -35,7 +35,7 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | [web](web) | Presentation server, backend seam (store over Kafka or mock), security, process. | **built** |
 | [Web UI](web-ui) | Pages (Map, Agents, Edit), map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
 | [command-center](command-center) | Control plane: agents, settings, budgets, jobs, dead letters, audit. | planned (D24) |
-| [agents](agents) | Agents (0.6: concierge, researcher, resolver; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour. | **partial** (no fetching, scheduler or connection builder) |
+| [agents](agents) | Agents (0.6: concierge, researcher, resolver; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour. | **partial** (no fetching or scheduler; the connection builder is a first stage) |
 | [agents-companion](agents-companion) | Read-only view of the agents. | planned (D23) |
 | [store](store) | Command handlers, projections, query executor, outbox. | **partial** (no projections, lookups or AST compiler) |
 | [kafka](kafka) | Broker image, listeners, per-deployment settings, topic script, build. | **built** |

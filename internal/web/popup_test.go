@@ -3,6 +3,7 @@ package web
 import (
 	"chronomap/internal/model"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -195,8 +196,6 @@ func TestEditingOffRefusesEveryWrite(t *testing.T) {
 		"/map/edit/category/save":     {"slug": {"war"}, "name": {"x"}},
 		"/map/edit/entity/delete":     {"id": {"1"}},
 		"/map/edit/cohort/save":       {"id": {"1"}},
-		"/edit/cohort/save":           {"id": {"1"}},
-		"/edit/entity/delete":         {"id": {"1"}},
 		"/map/edit/connection/delete": {"id": {"1"}},
 	}
 	for target, form := range posts {
@@ -227,3 +226,7 @@ func TestPopupScriptDoubleClicksListLines(t *testing.T) {
 }
 
 func modelEntity(name string) model.Entity { return model.Entity{Kind: "person", Name: name} }
+func itoa(n int) string                    { return strconv.Itoa(n) }
+func connOf(from, to int) model.Connection {
+	return model.Connection{From: from, To: to, Category: "cause", Description: "d", Effect: "e"}
+}

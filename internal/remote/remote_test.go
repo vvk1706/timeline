@@ -21,6 +21,7 @@ type fakeBus struct {
 	cohorts  []bus.CohortView
 	cats     []bus.CategoryView
 	cands    []bus.CohortView
+	conns    []bus.ConnectionView
 	queries  int
 	commands []bus.Envelope
 	jobs     []bus.Envelope
@@ -66,6 +67,8 @@ func (f *fakeBus) Publish(_ context.Context, topic, key string, env bus.Envelope
 			rows = f.cands
 		case bus.KindConversation:
 			rows = f.convRows
+		case bus.KindConnectionsAll:
+			rows = f.conns
 		case bus.KindCohort:
 			var p bus.IDParams
 			_ = json.Unmarshal(q.Params, &p)
@@ -394,5 +397,80 @@ func TestManualDeleteSendsRowDeleteAndReturnsTheStoresWords(t *testing.T) {
 	err := b.Delete("alice", "entity", 1, false)
 	if err == nil || err.Error() != "rejected" {
 		t.Fatalf("the store's own text must come back: %v", err)
+	}
+}
+
+func TestConnectionCandidatesAreReadReviewedAndSearched(t *testing.T) {
+	b, f := newBackend()
+	f.conns = []bus.ConnectionView{
+		{ID: 3, FromCohortID: 1, ToCohortID: 2, Category: "cause", Direction: "forward", Status: "needs_review", Confidence: 0.7, Generated: true},
+		{ID: 4, FromCohortID: 2, ToCohortID: 1, Category: "response", Status: "published"},
+	}
+	all := b.AllConnections()
+	if len(all) != 2 || all[0].Status != "needs_review" || !all[0].Generated || all[0].Confidence != 0.7 || all[0].From != 1 {
+		t.Fatalf("%+v", all)
+	}
+
+	if err := b.ReviewConnection(3, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.ReviewConnection(3, false); err != nil {
+		t.Fatal(err)
+	}
+	var r bus.ReviewDecide
+	_ = f.commands[0].Decode(&r)
+	if r.Target != bus.TargetConnection || r.ID != 3 || r.Decision != bus.DecisionApprove {
+		t.Fatalf("%+v", r)
+	}
+	_ = f.commands[1].Decode(&r)
+	if r.Decision != bus.DecisionReject {
+		t.Fatalf("%+v", r)
+	}
+	before := f.queries
+	b.AllConnections()
+	if f.queries != before+1 {
+		t.Fatal("a decision must clear the connections cache")
+	}
+	f.failNext = true
+	if err := b.ReviewConnection(3, true); err == nil {
+		t.Fatal("a refusal of the store must reach the page")
+	}
+	f.failNext = false
+
+	if err := b.FindConnections(testConv, "alice", []int{1, 2}, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.jobs) != 1 || len(f.chats) != 1 {
+		t.Fatalf("%d jobs %d chats", len(f.jobs), len(f.chats))
+	}
+	var jr bus.JobRequested
+	_ = f.jobs[0].Decode(&jr)
+	var p bus.ConnectionParams
+	_ = json.Unmarshal(jr.Params, &p)
+	if jr.Type != bus.JobBuildConnections || p.All || len(p.CohortIDs) != 2 || p.CohortIDs[1] != 2 || p.ConversationID != testConv || p.RequestedBy != "alice" {
+		t.Fatalf("%+v %+v", jr, p)
+	}
+	var m bus.ChatMessage
+	_ = f.chats[0].Decode(&m)
+	if m.Kind != bus.ChatHandoff || m.ConversationID != testConv {
+		t.Fatalf("%+v", m)
+	}
+	if err := b.FindConnections(testConv, "alice", nil, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = f.jobs[1].Decode(&jr)
+	_ = json.Unmarshal(jr.Params, &p)
+	if !p.All {
+		t.Fatalf("%+v", p)
+	}
+
+	if err := b.SaveConnCategory("alice", model.ConnCategory{Slug: "trade", Name: "Trade", Colour: "#112233", Directed: true}); err != nil {
+		t.Fatal(err)
+	}
+	last := f.commands[len(f.commands)-1]
+	var cn bus.ConnCategoryNew
+	_ = last.Decode(&cn)
+	if last.Type != bus.TypeConnCategoryNew || cn.Slug != "trade" || !cn.IsDirected || cn.Colour != "#112233" {
+		t.Fatalf("%+v %+v", last, cn)
 	}
 }

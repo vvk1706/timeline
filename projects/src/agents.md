@@ -1,7 +1,7 @@
 title: Container: agents
 group: container
 order: 20
-status: partial Since 0.6 the container is built with three agents (concierge, researcher, resolver) on the Gemini API, a conversation and agent log in the database, and a dialog in web. Not built: fetching and extraction from web pages, the scheduler, the connection builder, pause and cancel.
+status: partial Since 0.6 the container is built with three agents (concierge, researcher, resolver) on the Gemini API, a conversation and agent log in the database, and a dialog in web. Since 0.7 a fourth agent, the connection builder, proposes connections. Not built: fetching and extraction from web pages, the scheduler, pause and cancel.
 summary: The only container that calls the internet and the LLM. A Go worker process with three agents today (concierge, researcher, resolver) on the Gemini API, and the target research pipeline (seed, discover, fetch, extract, resolve, geocode, validate, dedupe), the connection builder, the publishing policy, scheduling, LLM configuration, the conversation log, reliability and safety. It has no database connection.
 ---
 ## Role {#role}
@@ -151,6 +151,8 @@ It computes `confidence = f(source count, source type, extractor certainty, reso
 Merges duplicates by the keys in [data model](data-model#indexes) and unions their sources.
 
 ### Connection builder {#connections}
+
+**Built (0.7, first stage).** The `connector` agent handles the job `build_connections` on `jobs.manual`. A person asks on the Agents tab for connections among chosen cohorts or among all cohorts. The agent reads the published cohorts, the connection categories (with their descriptions) and the existing connections from the store, asks the model in windows of 40 cohorts in time order, and sends each valid pair as `connection.upsert` with `generated = true`, `status = needs_review` and the model's confidence. It drops an id that was not in the input, a pair of one cohort, an unknown category, an empty description or effect, and a pair that already has a connection of any status. At most 10 proposals per job by default (30 at most). Not built yet: evidence from sources and authorities, scopes other than a list of cohorts, and the quote check.
 
 D26. A separate agent type that works on **stored cohorts**, not on web pages. It looks for links between cohorts and proposes them as **candidate connections** ([data model](data-model#connections)); a person approves them. It does not fetch the internet by default and never publishes on its own. Architecture and technology are decided later (Q19 to Q21); this section fixes only what it must do.
 

@@ -9,6 +9,7 @@
 //	concierge   chat.messages        answers a person, or hands research to the researcher
 //	researcher  jobs.manual          asks the model for dated proposals (names, never ids)
 //	resolver    cohort.candidates    turns names into dictionary rows and proposes cohorts to the store
+//	connector   jobs.manual          proposes connections between published cohorts (build_connections jobs, v0.7)
 package agents
 
 import (
@@ -29,6 +30,7 @@ const (
 	Concierge  = "concierge"
 	Researcher = "researcher"
 	Resolver   = "resolver"
+	Connector  = "connector"
 )
 
 // Env is what every agent shares.
@@ -60,7 +62,7 @@ type Agent struct {
 }
 
 // Names lists every agent of the roster.
-func Names() []string { return []string{Concierge, Researcher, Resolver} }
+func Names() []string { return []string{Concierge, Researcher, Resolver, Connector} }
 
 // Roster returns the agents named in names (empty = all of them).
 func Roster(env *Env, names []string) ([]Agent, error) {
@@ -84,6 +86,8 @@ func Roster(env *Env, names []string) ([]Agent, error) {
 			out = append(out, Agent{Name: n, Topic: bus.TopicJobsManual, Retry: true, Handle: (&researcher{env}).handle})
 		case Resolver:
 			out = append(out, Agent{Name: n, Topic: bus.TopicCohortCandidates, Retry: true, Handle: (&resolver{env}).handle})
+		case Connector:
+			out = append(out, Agent{Name: n, Topic: bus.TopicJobsManual, Retry: true, Handle: (&connector{env}).handle})
 		default:
 			return nil, fmt.Errorf("unknown agent %q (known: %s)", n, strings.Join(Names(), ", "))
 		}

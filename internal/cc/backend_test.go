@@ -20,7 +20,7 @@ func TestAgentStatusesJoinHeartbeatAndTokens(t *testing.T) {
 		got[s.Name] = s
 		order = append(order, s.Name)
 	}
-	if len(order) != 3 || order[0] != "concierge" || order[1] != "researcher" || order[2] != "resolver" {
+	if len(order) != 4 || order[0] != "concierge" || order[1] != "researcher" || order[2] != "resolver" || order[3] != "connector" {
 		t.Fatalf("roster order: %v", order)
 	}
 	if s := got["concierge"]; !s.Online || s.Instance != "agents-1" || s.Tokens != 0 {

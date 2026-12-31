@@ -86,7 +86,7 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 | `db` | `postgis/postgis:16-3.4` | PostgreSQL + PostGIS, schema applied by init scripts | - |
 | `kafka-companion` | `kafka/companion/Dockerfile` (Provectus Kafka UI v0.7.2) | Operator UI for topics and messages | Kafka |
 | `db-companion` | `db/companion/Dockerfile` (pgAdmin 4) | Operator UI with a read-only database role | PostgreSQL |
-| `agents` | `cmd/agents/Dockerfile` (`chronomap-agents:0.7`) | Three agents (concierge, researcher, resolver) that talk to people and call the Gemini API; the only container with internet and the API key | Kafka, Gemini API |
+| `agents` | `cmd/agents/Dockerfile` (`chronomap-agents:0.7`) | Four agents (concierge, researcher, resolver, connector) that talk to people and call the Gemini API; the only container with internet and the API key | Kafka, Gemini API |
 | `migrate` | not built | Will apply schema migrations | PostgreSQL (planned) |
 
 ## Go package architecture
