@@ -58,6 +58,18 @@ func TestQueryText(t *testing.T) {
 	if got := q.Filter(sample); len(got) != 1 || got[0].ID != 3 {
 		t.Fatalf("got %+v", got)
 	}
+	// Test text search across all available fields
+	c := Cohort{
+		ID: 10, Title: "Magna Carta", Category: "politics",
+		Source: "https://example.org/source-10", Status: "published",
+		EditedBy: "charlie", Year: 1215, Significance: 95,
+	}
+	for _, term := range []string{"example.org", "politics", "charlie", "1215", "95", "published"} {
+		qt := ParseQuery(url.Values{"q": {term}})
+		if !qt.Match(c, 0) {
+			t.Errorf("term %q should match cohort across all fields", term)
+		}
+	}
 }
 
 func TestMatchIgnoreCatForFacets(t *testing.T) {

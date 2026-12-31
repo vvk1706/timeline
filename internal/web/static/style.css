@@ -55,7 +55,7 @@ h2 { font-size: 15px; }
 .gauge .ticks span.first { transform: none; }
 .gauge .ticks span.last { transform: translateX(-100%); }
 
-.split { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 380px; }
+.split { flex: 1; min-height: 0; display: grid; grid-template-columns: calc(0.9 * (100vw - 450px) + 32px) minmax(0, 1fr); }
 .mapcol { padding: 12px 16px; overflow: auto; min-width: 0; }
 .mapbox { position: relative; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; background: #fff; }
 svg.map { display: block; width: 100%; height: auto; touch-action: none; }
@@ -114,6 +114,16 @@ legend { font-weight: 600; padding: 0 4px; font-size: 13px; }
 .bulk { margin: 0 0 4px; font-size: 12px; color: var(--muted); }
 .count { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 .row { display: flex; gap: 6px; }
+.years-snippet { padding: 10px 14px 0; }
+.years-snippet fieldset { margin: 0; }
+.map-query { margin-top: 12px; padding: 0; border-bottom: none; }
+.bottom-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; margin-top: 8px; }
+@media (max-width: 1200px) {
+  .bottom-filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 700px) {
+  .bottom-filters { grid-template-columns: 1fr; }
+}
 .timefilter { margin-top: 12px; max-width: 420px; }
 .timefilter fieldset { margin: 0; }
 .timefilter .btn { flex: none; padding: 4px 12px; }
@@ -143,14 +153,19 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .chips li { background: #e4eefb; border: 1px solid #c4d9f3; border-radius: 12px; padding: 1px 4px 1px 10px; font-size: 13px; }
 .chips a { padding: 0 6px; font-weight: 700; }
 
-/* Results: exactly as tall as its rows while there are few; with many rows it is
-   capped and scrolls on its own. The cap follows the window height (what is
-   left under the query form), but never drops below ~6 rows. */
-.results { padding: 10px 14px 12px; flex: none; }
-.results h2 { margin-bottom: 6px; }
+/* Results: 7 lines scrollable lists and cards for cohorts & connections */
+.results { padding: 10px 14px 12px; display: flex; flex-direction: column; gap: 12px; border-bottom: 1px solid var(--border); flex: none; }
+.results h2 { margin-bottom: 6px; font-size: 14px; font-weight: 600; }
+.panel-block { display: flex; flex-direction: column; }
+.panel-block h2 { margin: 0 0 6px; font-size: 14px; font-weight: 600; }
+
+.scroll10, .scroll7 {
+  height: 203px; max-height: 203px; overflow-y: auto; overscroll-behavior: contain;
+}
+
 .list {
   list-style: none; margin: 0; padding: 0;
-  max-height: clamp(190px, calc(100vh - 760px), 340px); overflow-y: auto; overscroll-behavior: contain;
+  height: 203px; max-height: 203px; overflow-y: auto; overscroll-behavior: contain;
   border: 1px solid var(--border); border-radius: 6px; background: var(--bg);
 }
 .list li a { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; color: var(--text); }
@@ -158,6 +173,22 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
 .list li.sel a { background: #dbe8f8; }
 .list .t { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .list .y { color: var(--muted); font-size: 12px; white-space: nowrap; }
+
+.results .card {
+  height: 203px; max-height: 203px; overflow-y: auto; overscroll-behavior: contain;
+  padding: 10px 12px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; margin: 0;
+}
+.results .card h3, .results .card h2 { margin: 0 0 4px; font-size: 15px; }
+.results .card p { margin: 6px 0 0; }
+.results .card p:first-of-type { margin-top: 2px; }
+
+.results .connlist {
+  height: 203px; max-height: 203px; overflow-y: auto; overscroll-behavior: contain;
+}
+
+.empty-box {
+  display: flex; align-items: center; justify-content: center; text-align: center; padding: 12px;
+}
 .empty { color: var(--muted); }
 
 /* Agents tab */
@@ -200,6 +231,7 @@ input:focus-visible, button:focus-visible, a:focus-visible, select:focus-visible
   body { height: auto; display: block; }
   html { height: auto; }
   .split { display: block; }
+  .mapbox { width: 90%; }
   .side { border-left: none; border-top: 1px solid var(--border); }
   .side.agents { overflow: visible; }
   .list { max-height: 50vh; }
@@ -227,8 +259,8 @@ textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); bor
 .editform.danger { border: 1px solid #e6c4c4; border-radius: 6px; padding: 8px 10px; background: #fff7f7; }
 .error { background: #fdecec; border: 1px solid #f0bcbc; border-radius: 5px; padding: 6px 10px; margin: 8px 0; color: var(--bad); }
 .tag { font-size: 13px; color: var(--muted); margin: 2px 0 6px; }
-.picks { list-style: none; margin: 4px 0; padding: 4px 6px; max-height: 140px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
-.connlist, .dict { list-style: none; margin: 4px 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
+.picks { list-style: none; margin: 4px 0; padding: 4px 6px; max-height: 154px; overflow-y: auto; border: 1px solid var(--border); border-radius: 5px; background: #fff; }
+.connlist, .dict { list-style: none; margin: 4px 0; padding: 0; max-height: 242px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); }
 .connlist li a, .dict li a { display: flex; flex-direction: column; padding: 4px 8px; color: var(--text); }
 .dict li a { flex-direction: row; gap: 8px; align-items: baseline; }
 .connlist li a:hover, .dict li a:hover { background: #e9edf2; text-decoration: none; }
@@ -248,3 +280,16 @@ textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); bor
 .editor .notice { font-weight: 600; }
 .editform input:focus, .editform textarea:focus, .editform select:focus { border-color: var(--accent); }
 .editform input:user-invalid, .editform textarea:user-invalid, .editform select:user-invalid { border-color: var(--bad); }
+
+/* edit window of the Map tab (v0.7) */
+.editwin { width: min(640px, 94vw); max-height: 90vh; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.editwin::backdrop { background: rgba(0, 0, 0, .35); }
+.popform { margin: 0; padding: 14px 16px 0; max-height: 90vh; overflow-y: auto; }
+.popform h2 { margin: 0 0 4px; font-size: 17px; }
+.popform .popactions { justify-content: flex-start; gap: 8px; margin: 0 -16px; padding: 10px 16px; }
+.popform .popactions .bad { margin-left: auto; }
+.popform .error[hidden] { display: none; }
+.popform fieldset { border: 1px solid var(--border); border-radius: 5px; padding: 6px 8px; }
+.popform input[type=color] { height: 30px; padding: 2px; }
+[data-edit] { cursor: pointer; }
+.edithint { text-align: center; padding: 4px 0 8px; }

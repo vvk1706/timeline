@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"os"
 	"testing"
 	"time"
@@ -453,4 +454,49 @@ func TestDBQueries(t *testing.T) {
 func sha(s string) string {
 	sum := sha256.Sum256([]byte(s))
 	return hex.EncodeToString(sum[:])
+}
+
+func TestDBCategoryDelete(t *testing.T) {
+	s, tx, ctx := testStore(t)
+	do(t, s, tx, ctx, bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionCreate, Slug: "doomed", Name: ptr("Doomed")})
+	do(t, s, tx, ctx, bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: "doomed"})
+	var n int
+	tx.QueryRow(ctx, `SELECT count(*) FROM category WHERE slug = 'doomed'`).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Fatal("category not deleted")
+	}
+	if code := reject(t, s, tx, ctx, bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: "doomed"}); code != bus.ResultCodeNotFound {
+		t.Fatal(code)
+	}
+	if code := reject(t, s, tx, ctx, bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: "other"}); code != bus.ResultCodeInvalid {
+		t.Fatal(code)
+	}
+	// a category that a cohort uses is refused
+	ent, loc := seed(t, s, tx, ctx)
+	c := newCohort(ent, loc)
+	do(t, s, tx, ctx, bus.TypeCohortUpsert, c)
+	if code := reject(t, s, tx, ctx, bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: c.Category}); code != bus.ResultCodeConflict {
+		t.Fatal(code)
+	}
+}
+
+func TestDBSettingSet(t *testing.T) {
+	s, tx, ctx := testStore(t)
+	off, on := json.RawMessage(`false`), json.RawMessage(`true`)
+	do(t, s, tx, ctx, bus.TypeSettingSet, bus.SettingSet{Key: bus.SettingEditEnabled, Value: off, EditedBy: "command-center"})
+	do(t, s, tx, ctx, bus.TypeSettingSet, bus.SettingSet{Key: bus.SettingEditEnabled, Value: on, EditedBy: "command-center"})
+	do(t, s, tx, ctx, bus.TypeSettingSet, bus.SettingSet{Key: bus.SettingEditEnabled, Value: off, EditedBy: "command-center"})
+	var v, by string
+	tx.QueryRow(ctx, `SELECT value::text, updated_by FROM setting WHERE key = $1`, bus.SettingEditEnabled).Scan(&v, &by) //nolint:errcheck
+	if v != "false" || by != "command-center" {
+		t.Fatalf("%s %s", v, by)
+	}
+	for _, bad := range []bus.SettingSet{
+		{Key: "no.such.key", Value: on},
+		{Key: bus.SettingEditEnabled, Value: json.RawMessage(`"yes"`)},
+	} {
+		if code := reject(t, s, tx, ctx, bus.TypeSettingSet, bad); code != bus.ResultCodeInvalid {
+			t.Errorf("%+v: %q", bad, code)
+		}
+	}
 }

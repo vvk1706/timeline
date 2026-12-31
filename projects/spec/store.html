@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: store</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-27</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
 <p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
 <p><span class="st partial">partial</span>Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -119,7 +119,7 @@
 <tr><td><code>review.decide</code> (built)</td><td>Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (<code>cohorts_above</code>). Approved cohorts become <code>published</code>. Since 0.7 the decisions <code>replace</code> and <code>merge</code> settle a candidate that repeats a published cohort: <code>replace</code> copies the candidate's text, dates and links onto that cohort, <code>merge</code> only adds its links and sources; either way the cohort keeps its id, status and connections and the candidate is removed. A candidate that repeats a cohort cannot be approved (<code>conflict</code>), and the batch skips it. Pick is planned.</td></tr>
 <tr><td><code>category.edit</code> (built)</td><td>Create, update (rename, recolour, reorder), archive, restore or merge a category. <code>other</code> cannot be archived or merged away.</td></tr>
 <tr><td><code>connection.upsert</code> (built), <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
-<tr><td><code>setting.set</code> (planned)</td><td>Validate and write a runtime setting and an audit row from the <a href="command-center.html#settings">command-center</a>; emits <code>settings.changed</code>.</td></tr>
+<tr><td><code>setting.set</code> (built, 0.7)</td><td>Validate and upsert one row of <code>setting</code> (<code>key</code>, JSON <code>value</code>, <code>updated_at</code>, <code>updated_by</code>) on the request of the <a href="command-center.html#settings">command-center</a>. Today only <code>web.edit_enabled</code> with a boolean value is accepted; anything else is <code>invalid</code>. Emits no event: web and the Command Centre read the value with the query <code>settings</code>. The audit row and <code>settings.changed</code> are planned.</td></tr>
 <tr><td><code>entity.merge</code> and relation edits</td><td>Admin merge with redirects; state relations (D8). Not built.</td></tr>
 <tr><td><code>conversation.complete</code> (built, 0.7)</td><td>Marks a conversation completed by a person (D30): sets <code>completed_at</code> and <code>completed_by</code> once, creates the <code>conversation</code> row if it does not exist yet, deletes nothing and emits no event. Needs <code>conversation_id</code> (at most 100 characters) and <code>completed_by</code>.</td></tr>
 <tr><td><code>entity.delete</code>, <code>location.delete</code>, <code>cohort.delete</code>, <code>connection.delete</code> (built, 0.5)</td><td>Remove one row by id on the request of a person (G3, D7): payload <code>{id, edited_by, with_connections?}</code>; <code>edited_by</code> is required. Refused with <code>conflict</code> while something points at the row (<a href="data-model.html#manual-edit">rules</a>); <code>cohort.delete</code> with <code>with_connections</code> removes the cohort's connections in the same transaction. Emits <code>dictionary.changed</code> or <code>cohort.published</code> (and <code>connection.changed</code> for each removed connection) with change <code>deleted</code>.</td></tr>
@@ -150,6 +150,8 @@
 <li><strong><code>HandleAgentLog</code></strong> does the same for <code>agent.log.v1</code> into <code>agent_log</code> (level one of debug, info, warn, error; an agent, an event and a message are required).
 </li>
 <li><strong>Query <code>conversation</code></strong> (params <code>{id, limit}</code>) returns the last <code>limit</code> messages (default 200, at most 1000) of a conversation, oldest first, with the model, tokens and latency of model calls. Unknown conversations return an empty list.
+</li>
+<li><strong>Query <code>settings</code></strong> (0.7) returns every row of the <code>setting</code> table, ordered by key. Web reads <code>web.edit_enabled</code> from it (cached 3 s); no row means editing is on.
 </li>
 <li><strong>Query <code>dialogs</code></strong> (0.7) lists the completed conversations that have at least one message, newest completion first, each with the count of its messages and the first 200 characters of the first message of the person. The Command Centre reads it; the messages of one dialog are read with the query <code>conversation</code>.
 </li>

@@ -26,7 +26,7 @@ based on confidence and number of sources lets them through. A proposal that rep
 | In-memory mock backend | built | Used by `web` when `KAFKA_BROKERS` is not set |
 | `agents` container | **built (v0.6)** | Concierge, researcher and resolver call the Gemini API (the only container with internet and the LLM key). People talk to them on the Agents tab; proposals arrive as `needs_review` candidates, written in the language of the person's message with summaries of at least 100 words. The dialog and the agents' log travel on Kafka and are stored by the `store` (`conversation`, `conversation_message`, `agent_log`). Real Gemini calls need a key (`make gemini-key`); they were checked live on Docker and Kubernetes in v0.7. More agents (extraction, connection builder, scheduler) are planned |
 | `migrate` container | **planned** | Today the schema is applied by the database image as an init script |
-| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them; the agents publish `job.events` and `agent.heartbeat`, and only the Command Centre observes them (in memory, nothing is stored) |
+| Job, agent and settings projections | **planned** | Tables exist (`job`, `job_event`, `job_result`, `agent_status`, `setting`) but no Go code reads or writes them, except `setting`, which holds the Edit Enabled switch (v0.7); the agents publish `job.events` and `agent.heartbeat`, and only the Command Centre observes them (in memory, nothing is stored) |
 
 ## How the pieces talk (short version)
 

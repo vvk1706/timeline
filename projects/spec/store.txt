@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: STORE
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The only container with a database connection. It consumes commands, keeps the
@@ -215,10 +215,18 @@ see event-driven design [event-driven-design.txt, section 3]):
   |                                     | needs_review when proposed by an    |
   |                                     | agent.                              |
   +-------------------------------------+-------------------------------------+
-  | setting.set (planned)               | Validate and write a runtime        |
-  |                                     | setting and an audit row from the   |
-  |                                     | command-center [command-center.txt, |
-  |                                     | section 4]; emits settings.changed. |
+  | setting.set (built, 0.7)            | Validate and upsert one row of      |
+  |                                     | setting (key, JSON value,           |
+  |                                     | updated_at, updated_by) on the      |
+  |                                     | request of the command-center       |
+  |                                     | [command-center.txt, section 4].    |
+  |                                     | Today only web.edit_enabled with a  |
+  |                                     | boolean value is accepted; anything |
+  |                                     | else is invalid. Emits no event:    |
+  |                                     | web and the Command Centre read the |
+  |                                     | value with the query settings. The  |
+  |                                     | audit row and settings.changed are  |
+  |                                     | planned.                            |
   +-------------------------------------+-------------------------------------+
   | entity.merge and relation edits     | Admin merge with redirects; state   |
   |                                     | relations (D8). Not built.          |
@@ -311,6 +319,9 @@ only writer; web and the agents never touch these tables.
     (default 200, at most 1000) of a conversation, oldest first, with the
     model, tokens and latency of model calls. Unknown conversations return an
     empty list.
+  - Query settings (0.7) returns every row of the setting table, ordered by
+    key. Web reads web.edit_enabled from it (cached 3 s); no row means editing
+    is on.
   - Query dialogs (0.7) lists the completed conversations that have at least
     one message, newest completion first, each with the count of its messages
     and the first 200 characters of the first message of the person. The

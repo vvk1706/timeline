@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: AGENTS
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The only container that calls the internet and the LLM. A Go worker process
@@ -109,7 +109,7 @@ Console (jobs.manual, see the console [section 10]).
   | the roster [section 2], the Gemini client (internal/llm), the agent log,
   | the heartbeat, retry and dead letter handling, and the Dockerfile, Compose
   | service and Kubernetes Deployment. The dialog in the Agents tab of web
-  | talks to them over Kafka (web UI [web-ui.txt, section 7]). Not built: the
+  | talks to them over Kafka (web UI [web-ui.txt, section 8]). Not built: the
   | fetch pipeline below (seeder, discovery, fetcher, extractor with source
   | quotes, geocoder, validator, deduplicator), the scheduler, the connection
   | builder and job.control. Until the fetch pipeline exists, the researcher
@@ -684,7 +684,7 @@ D9: the LLM is configuration, not code.
 
 Purpose: the user asks the agents for information from the browser, sees what
 they do, and decides what goes into the database. The pages belong to web (web
-UI [web-ui.txt, section 7]); the behaviour below is what agents and store
+UI [web-ui.txt, section 8]); the behaviour below is what agents and store
 provide.
 
 

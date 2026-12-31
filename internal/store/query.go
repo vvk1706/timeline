@@ -93,6 +93,8 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 		total, rows, err = s.queryConversation(ctx, p, q.Offset, limit)
 	case bus.KindDialogs:
 		total, rows, err = s.queryDialogs(ctx, q.Offset, limit)
+	case bus.KindSettings:
+		total, rows, err = s.querySettings(ctx)
 	case bus.KindConversations:
 		total, rows, err = s.queryConversations(ctx, q.Offset, limit)
 	case bus.KindMessages:
@@ -149,7 +151,7 @@ func (s *Store) queryCategories(ctx context.Context, offset, limit int) (int, []
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM category WHERE is_active`).Scan(&total); err != nil {
 		return 0, nil, err
 	}
-	rows, err := s.DB.Query(ctx, `SELECT slug, name, colour, glyph FROM category WHERE is_active
+	rows, err := s.DB.Query(ctx, `SELECT slug, name, colour, glyph, COALESCE(description, ''), sort_order FROM category WHERE is_active
 		ORDER BY sort_order, id OFFSET $1 LIMIT $2`, offset, limit)
 	if err != nil {
 		return 0, nil, err
@@ -158,13 +160,34 @@ func (s *Store) queryCategories(ctx context.Context, offset, limit int) (int, []
 	var out []json.RawMessage
 	for rows.Next() {
 		var c bus.CategoryView
-		if err := rows.Scan(&c.Slug, &c.Name, &c.Colour, &c.Glyph); err != nil {
+		if err := rows.Scan(&c.Slug, &c.Name, &c.Colour, &c.Glyph, &c.Description, &c.SortOrder); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(c)
 		out = append(out, b)
 	}
 	return total, out, rows.Err()
+}
+
+// querySettings returns every row of the setting table.
+func (s *Store) querySettings(ctx context.Context) (int, []json.RawMessage, error) {
+	rows, err := s.DB.Query(ctx, `SELECT key, value::text, updated_at, COALESCE(updated_by, '') FROM setting ORDER BY key`)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer rows.Close()
+	var out []json.RawMessage
+	for rows.Next() {
+		var v bus.SettingView
+		var val string
+		if err := rows.Scan(&v.Key, &val, &v.UpdatedAt, &v.UpdatedBy); err != nil {
+			return 0, nil, err
+		}
+		v.Value = json.RawMessage(val)
+		b, _ := json.Marshal(v)
+		out = append(out, b)
+	}
+	return len(out), out, rows.Err()
 }
 
 // cohortSelect shows a cohort the way the map needs it: its first entity, its

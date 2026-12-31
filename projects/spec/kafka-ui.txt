@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: KAFKA-COMPANION (KAFKA UI)
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The operator's window on the bus: Provectus Kafka UI in a thin image of our

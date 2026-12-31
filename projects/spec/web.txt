@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: WEB
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The presentation container. Server-rendered HTML pages with an inline SVG Earth

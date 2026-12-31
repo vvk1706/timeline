@@ -96,7 +96,8 @@ Environment: `MERMAID_JS` (path to `mermaid.min.js`, default: looked up in `doc/
 | Job, job event, agent status projections | tables only |
 | `migrate` container | not started; schema applied by init scripts / `make db-migrate` |
 | Authentication and authorisation | none (single local user, `EDITOR_ID` label, ports bound to loopback) |
-| Settings and saved views | tables only |
+| Settings | done for one key (v0.7): `setting.set.v1` writes `web.edit_enabled`, query `settings` reads it |
+| Saved views | table only |
 
 ## Known gaps and observations
 
@@ -127,7 +128,7 @@ These come from reading the code; they are not necessarily bugs, but anyone exte
 17. **Command Centre limits.** Its tables show the newest 200 rows with no paging or filter (the Dialogs table is not paged, store limit 5000). Agent health is held in memory, so after a restart of the Command Centre every agent is Offline for up to 30 s, and an agent that never called the model (the resolver) shows 0 tokens. Connections are fetched with one query per cohort.
 18. **Gemini failures.** A `429 RESOURCE_EXHAUSTED` (quota) can stop a research job, and the concierge JSON is occasionally cut off at the token limit; the person then sees "the language model did not answer" and asks again.
 19. **Image tag reuse.** Rebuilt images keep the tag `0.7`; Kubernetes (`imagePullPolicy: IfNotPresent`) needs a manual `kubectl rollout restart`. The k8s Makefile default `CONTEXT=orbstack` may not exist; pass `CONTEXT=kind-mk` or your own.
-20. **Controls are not wired.** The Controls tab of the Command Centre is a mock; agent controls (`agent.control`), settings and DLQ inspection and replay are planned.
+20. **Controls are mostly not wired.** Only **Edit Enabled** works (v0.7, setting `web.edit_enabled`). The rest of the Controls tab of the Command Centre is a mock; agent controls (`agent.control`), other settings, the `settings.changed` topic and DLQ inspection and replay are planned. Web sees a change of the switch within about 3 s (its cache), not at once.
 
 ## Conventions used in the code
 

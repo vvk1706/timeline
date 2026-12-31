@@ -135,4 +135,36 @@ func TestCommandCentreRoutes(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Stage 1 Mock") || !strings.Contains(rec.Body.String(), "System &amp; Pipeline Controls") {
 		t.Errorf("GET /controls: mock not rendered properly")
 	}
+
+	// 9. Controls tab: the Edit Enabled switch
+	if !strings.Contains(rec.Body.String(), "Edit Enabled") || !strings.Contains(rec.Body.String(), "Disable editing") || !strings.Contains(rec.Body.String(), "Enabled</span>") {
+		t.Errorf("GET /controls: switch missing or not on by default")
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/controls/edit", strings.NewReader("enabled=off"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusSeeOther || be.EditEnabled() {
+		t.Errorf("POST /controls/edit off: %d, enabled=%v", rec.Code, be.EditEnabled())
+	}
+	rec = httptest.NewRecorder()
+	handler.ServeHTTP(rec, httptest.NewRequest("GET", "/controls?notice=Editing+in+web+is+now+disabled.", nil))
+	if !strings.Contains(rec.Body.String(), "Enable editing") || !strings.Contains(rec.Body.String(), "Disabled</span>") || !strings.Contains(rec.Body.String(), "now disabled") {
+		t.Errorf("GET /controls after disabling: %s", rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/controls/edit", strings.NewReader("enabled=on"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	handler.ServeHTTP(rec, req)
+	if !be.EditEnabled() {
+		t.Error("POST /controls/edit on did not enable editing")
+	}
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest("POST", "/controls/edit", strings.NewReader("enabled=off"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Origin", "http://evil.example")
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusForbidden || !be.EditEnabled() {
+		t.Errorf("cross-site POST must be refused: %d", rec.Code)
+	}
 }

@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - DATA MODEL
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The dictionaries, the cohort, connections between cohorts, time and calendar

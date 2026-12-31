@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - JOB: TOPICS
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The one-shot job that creates all Kafka topics. It reuses the broker image and

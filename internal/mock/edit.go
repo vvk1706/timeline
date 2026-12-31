@@ -442,3 +442,60 @@ func (b *Backend) Delete(by, target string, id int, withConnections bool) error 
 	}
 	return nil
 }
+
+// EditEnabled reports whether editing is switched on (v0.7).
+func (b *Backend) EditEnabled() bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return !b.editOff
+}
+
+// SetEditEnabled switches editing on or off (the Command Centre does it on the real system).
+func (b *Backend) SetEditEnabled(on bool) {
+	b.mu.Lock()
+	b.editOff = !on
+	b.mu.Unlock()
+}
+
+// SaveCategory changes the name, description, colour, glyph and order of a category (v0.7).
+func (b *Backend) SaveCategory(by string, c model.Category) error {
+	if by == "" {
+		return errors.New("a change needs the person who makes it")
+	}
+	if strings.TrimSpace(c.Name) == "" {
+		return errors.New("name must not be empty")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.cats {
+		if b.cats[i].Slug == c.Slug {
+			b.cats[i] = c
+			return nil
+		}
+	}
+	return fmt.Errorf("category %q does not exist", c.Slug)
+}
+
+// DeleteCategory removes a category that no cohort uses (v0.7).
+func (b *Backend) DeleteCategory(by, slug string) error {
+	if by == "" {
+		return errors.New("a delete needs the person who makes it")
+	}
+	if slug == "other" {
+		return errors.New(`category "other" is the fallback and cannot be deleted`)
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for _, c := range b.cohorts {
+		if c.Category == slug {
+			return fmt.Errorf("category %q is used by cohorts: change or delete those first", slug)
+		}
+	}
+	for i := range b.cats {
+		if b.cats[i].Slug == slug {
+			b.cats = append(b.cats[:i], b.cats[i+1:]...)
+			return nil
+		}
+	}
+	return fmt.Errorf("category %q does not exist", slug)
+}

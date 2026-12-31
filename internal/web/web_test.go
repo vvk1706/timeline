@@ -1,6 +1,7 @@
 package web
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -54,7 +55,7 @@ func TestMapTabTwoTabsMapAndQueryPanel(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	for _, want := range []string{`href="/map"`, `href="/agents"`, `<svg class="map"`, "Query", "Show me",
-		`name="cat" value="war"`, "Matching cohorts (75)"} {
+		`name="cat" value="war"`, "Cohorts (75)"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
@@ -105,7 +106,7 @@ func TestMapHasThreeQueryLists(t *testing.T) {
 func TestEntityMultiSelect(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map?ent=Leonardo+da+Vinci&ent=Isaac+Newton", nil)
-	if !strings.Contains(body, "Matching cohorts (2)") {
+	if !strings.Contains(body, "Cohorts (2)") {
 		t.Error("two entities must give two cohorts")
 	}
 	if !strings.Contains(body, `value="Leonardo da Vinci" checked`) || !strings.Contains(body, `value="Isaac Newton" checked`) {
@@ -114,7 +115,7 @@ func TestEntityMultiSelect(t *testing.T) {
 	if !strings.Contains(body, "entities: Isaac Newton, Leonardo da Vinci") || !strings.Contains(body, "<span data-selected>2</span> of 73 selected") {
 		t.Error("chip or selected count missing")
 	}
-	if strings.Contains(body, "Matching cohorts (75)") {
+	if strings.Contains(body, "Cohorts (75)") {
 		t.Error("entity filter ignored")
 	}
 }
@@ -122,11 +123,11 @@ func TestEntityMultiSelect(t *testing.T) {
 func TestEntityAndCategoryAreAND(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map?f=1&cat=war&ent=Leonardo+da+Vinci", nil)
-	if !strings.Contains(body, "Matching cohorts (0)") {
+	if !strings.Contains(body, "Cohorts (0)") {
 		t.Error("Leonardo has no war cohort")
 	}
 	_, body = do(h, "GET", "/map?f=1&cat=art&ent=Leonardo+da+Vinci", nil)
-	if !strings.Contains(body, "Matching cohorts (1)") {
+	if !strings.Contains(body, "Cohorts (1)") {
 		t.Error("Leonardo has one art cohort")
 	}
 }
@@ -184,7 +185,7 @@ func TestBulkSelectLinks(t *testing.T) {
 func TestEntityCountsIgnoreOwnFilter(t *testing.T) {
 	_, h := newTestServer(t)
 	_, body := do(h, "GET", "/map?ent=Isaac+Newton", nil)
-	if !strings.Contains(body, `value="Leonardo da Vinci"`) || !strings.Contains(body, "Matching cohorts (1)") {
+	if !strings.Contains(body, `value="Leonardo da Vinci"`) || !strings.Contains(body, "Cohorts (1)") {
 		t.Error("other entities must stay selectable")
 	}
 }
@@ -197,7 +198,7 @@ func TestLocationListFiltersAndAnds(t *testing.T) {
 		}
 	}
 	_, body := do(h, "GET", "/map?loc=Rome&loc=Athens", nil)
-	if !strings.Contains(body, "Matching cohorts (4)") { // Rome 3 + Athens 1
+	if !strings.Contains(body, "Cohorts (4)") { // Rome 3 + Athens 1
 		t.Error("two places must give their cohorts")
 	}
 	if !strings.Contains(body, `value="Rome" checked`) || !strings.Contains(body, "locations: Athens, Rome") || !strings.Contains(body, "<span data-selected>2</span> of 57 selected") {
@@ -205,12 +206,12 @@ func TestLocationListFiltersAndAnds(t *testing.T) {
 	}
 	// AND with another field
 	_, body = do(h, "GET", "/map?loc=Rome&ent=Isaac+Newton", nil)
-	if !strings.Contains(body, "Matching cohorts (0)") {
+	if !strings.Contains(body, "Cohorts (0)") {
 		t.Error("place and entity must be AND")
 	}
 	// the other places keep their own counts while one is selected
 	_, body = do(h, "GET", "/map?loc=Rome", nil)
-	if !strings.Contains(body, `value="Athens"`) || !strings.Contains(body, "Matching cohorts (3)") {
+	if !strings.Contains(body, `value="Athens"`) || !strings.Contains(body, "Cohorts (3)") {
 		t.Error("other places must stay selectable")
 	}
 }
@@ -304,14 +305,17 @@ func TestAgentsTabChatAndReview(t *testing.T) {
 	}
 }
 
-func TestCandidateThatRepeatsACohortIsMarkedAndOffersReplaceMergeRejectDelete(t *testing.T) {
+func TestCandidateThatRepeatsACohortIsMarkedAndOffersReplaceRejectDelete(t *testing.T) {
 	be, h := newTestServer(t)
 	do(h, "POST", "/agents/chat", url.Values{"text": {"space"}})
 	_, body := do(h, "GET", "/agents", nil)
-	for _, want := range []string{"already existed", `href="/map?sel=54"`, `value="replace"`, `value="merge"`, `value="reject"`, `value="delete"`} {
+	for _, want := range []string{"already existed", `href="/map?sel=54"`, `value="replace"`, `value="reject"`, `value="delete"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
+	}
+	if strings.Contains(body, `value="merge"`) {
+		t.Error("the Merge button is gone")
 	}
 	// a candidate that does not repeat anything keeps Accept and has no marker or Replace
 	if strings.Count(body, "already existed") != 1 || strings.Count(body, `value="replace"`) != 1 || strings.Count(body, `value="approve"`) != 3 {
@@ -523,8 +527,8 @@ func TestListsHaveSameLookAndDynamicSearchHooks(t *testing.T) {
 		t.Error("all lists must share one structure")
 	}
 	// each row of the lists: checkbox + icon + name + count inside li[data-item]
-	if strings.Count(body, `<li data-item>`) != 15+73+57 {
-		t.Errorf("rows with data-item: %d", strings.Count(body, `<li data-item>`))
+	if strings.Count(body, `<li data-item`) != 15+73+57 {
+		t.Errorf("rows with data-item: %d", strings.Count(body, `<li data-item`))
 	}
 	if strings.Count(body, `class="empty noresult" hidden`) != 3 {
 		t.Error("client-side no-result rows missing")
@@ -594,8 +598,8 @@ func TestTimeGaugeSitsAtTopOfHeaderFullWidth(t *testing.T) {
 		t.Error("gauge must be a full-width first row of the header")
 	}
 	_, body := do(h, "GET", "/map", nil)
-	if strings.Index(body, `id="from"`) > strings.Index(body, `class="qlist"`) {
-		t.Error("Years must be the first block of the query panel")
+	if strings.Index(body, `id="from"`) > strings.Index(body, `Cohorts (`) {
+		t.Error("Years must be above Cohorts in the side panel")
 	}
 }
 
@@ -683,7 +687,7 @@ func TestRussianFilteringAndText(t *testing.T) {
 	_, h := newTestServer(t)
 	q := "/map?f=1&cat=literatura&ent=" + url.QueryEscape("Лев Толстой") + "&ent=" + url.QueryEscape("Александр Пушкин")
 	_, body := do(h, "GET", q, nil)
-	if !strings.Contains(body, "Matching cohorts (2)") || !strings.Contains(body, "Война и мир") ||
+	if !strings.Contains(body, "Cohorts (2)") || !strings.Contains(body, "Война и мир") ||
 		!strings.Contains(body, "Евгений Онегин") || strings.Contains(body, "Преступление и наказание</span>") {
 		t.Error("exactly the Pushkin and Tolstoy literature cohorts expected")
 	}
@@ -696,7 +700,7 @@ func TestRussianFilteringAndText(t *testing.T) {
 		t.Error("text search 'ПЕТР' must find Пётр I cohort")
 	}
 	_, body = do(h, "GET", "/map?q="+url.QueryEscape("бородино"), nil)
-	if !strings.Contains(body, "Matching cohorts (1)") || !strings.Contains(body, "Бородинская битва") {
+	if !strings.Contains(body, "Cohorts (1)") || !strings.Contains(body, "Бородинская битва") {
 		t.Error("text search by place failed")
 	}
 	// selecting a Russian cohort shows its card
@@ -796,6 +800,71 @@ func TestConversationCookieAndAgentLines(t *testing.T) {
 	}
 	if !strings.Contains(page.Body.String(), "resolver") {
 		t.Error("agent name missing")
+	}
+}
+
+func TestMapTabDesignRework(t *testing.T) {
+	be, h := newTestServer(t)
+	// Create a connection for cohort 1 to test connection listing and selection
+	c1, _ := be.Cohort(1)
+	c2, _ := be.Cohort(2)
+	_, err := be.SaveConnection("test-editor", model.Connection{
+		From:        c1.ID,
+		To:          c2.ID,
+		FromTitle:   c1.Title,
+		ToTitle:     c2.Title,
+		Direction:   "forward",
+		Category:    "cause",
+		Description: "Connection description between 1 and 2",
+		Effect:      "Cause and effect",
+		Status:      "published",
+	})
+	if err != nil {
+		t.Fatalf("SaveConnection error: %v", err)
+	}
+
+	rec, body := do(h, "GET", "/map", nil)
+	if rec.Code != 200 {
+		t.Fatalf("GET /map returned %d", rec.Code)
+	}
+	for _, want := range []string{
+		"Cohorts (75)",
+		"Selected cohort",
+		"Connections",
+		"Selected connection",
+		"Text Search",
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("missing section %q", want)
+		}
+	}
+
+	// Select cohort 1: should show selected cohort description and list its connections
+	_, body = do(h, "GET", "/map?sel=1", nil)
+	if !strings.Contains(body, "Selected cohort") || !strings.Contains(body, c1.Title) {
+		t.Errorf("selected cohort description missing")
+	}
+	if !strings.Contains(body, "Connections (1)") || !strings.Contains(body, "csel=") {
+		t.Errorf("connections list missing connection links")
+	}
+
+	// When cohort 1 is selected, its row link points to /map (deselect on second click)
+	if !strings.Contains(body, `<li class="sel" data-edit="cohort" data-key="1"><a href="/map">`) {
+		t.Errorf("selected cohort must link to /map to clear selection on second click")
+	}
+
+	// Select connection: should show chosen connection description
+	conns := be.Connections(1)
+	if len(conns) > 0 {
+		connID := conns[0].ID
+		_, body = do(h, "GET", fmt.Sprintf("/map?sel=1&csel=%d", connID), nil)
+		if !strings.Contains(body, "Selected connection") || !strings.Contains(body, "Connection description between 1 and 2") {
+			t.Errorf("selected connection description missing")
+		}
+		// Selected connection link points back to sel=1 without csel (deselect on second click)
+		if !strings.Contains(body, `<li class="sel" data-edit="connection" data-key="`+fmt.Sprint(connID)+`" data-sel="1"><a href="/map?sel=1">`) {
+			t.Errorf("selected connection must link back to /map?sel=1 to clear connection on second click")
+		}
 	}
 }
 

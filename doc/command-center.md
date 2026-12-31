@@ -17,7 +17,8 @@ It has **no database credentials**. It reads in two ways only:
 | `GET /data` (`sel_type`, `sel_id`) | Data | Four tables: Entities, Locations, Cohorts, Connections. A row opens a card below the table |
 | `GET /events` (`sel`) | Events | Kafka Events Stream: the last 500 messages seen, newest first. A row opens an event card with the payload as indented JSON |
 | `GET /agents` (`sel` = dialog id) | Agents | One indicator per agent, the Dialogs table (completed dialogs, a click opens the whole text), and the tables Conversations, Conversations messages and Agents Logs |
-| `GET /controls` | Controls | Stage 1 **mock**: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration. The buttons are disabled |
+| `GET /controls` | Controls | **Edit Enabled** (v0.7, working): shows whether editing in web is *Enabled* or *Disabled* and one button to switch it. The rest is a Stage 1 **mock**: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration (buttons disabled). `?notice=` and `?err=` show the result of the last change |
+| `POST /controls/edit` | Controls | `enabled=on` or `enabled=off`; the `Origin` must match the host; sends `setting.set.v1` to the store and redirects `303` to `/controls` |
 | `GET /healthz` | | `ok`, used by the health checks |
 | `GET /static/...` | | CSS and scripts embedded in the binary |
 
@@ -89,7 +90,7 @@ is published. See [Deployment and operations](deployment.md#command-center-v07).
 
 ## Limits
 
-* Read-only. The Controls tab has no effect yet; agent controls (`agent.control`), settings and DLQ inspection and
+* Read-only except for one control: **Edit Enabled** (v0.7) writes the setting `web.edit_enabled` through the store (`setting.set.v1`). The other controls of the Controls tab are mocks; agent controls (`agent.control`), other settings and DLQ inspection and
   replay are planned.
 * Tables show the newest 200 rows; there is no paging, search or filter.
 * Events and heartbeats are kept in memory only.

@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -96,8 +97,48 @@ func (s *Store) categoryEdit(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		}
 		_, err = tx.Exec(ctx, `UPDATE category SET is_active = false, merged_into_id = $2 WHERE id = $1`, id, target)
 		return bus.CommandResult{ID: target, Count: int(tag.RowsAffected())}, err
+	case bus.ActionDelete:
+		if id == 0 {
+			return bus.CommandResult{}, notFound("category %q does not exist", c.Slug)
+		}
+		if c.Slug == "other" {
+			return bus.CommandResult{}, invalid(`category "other" is the fallback and cannot be deleted`)
+		}
+		var cohorts, others int
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM cohort WHERE category_id = $1`, id).Scan(&cohorts); err != nil {
+			return bus.CommandResult{}, err
+		}
+		if err := tx.QueryRow(ctx, `SELECT count(*) FROM category WHERE parent_id = $1 OR merged_into_id = $1`, id).Scan(&others); err != nil {
+			return bus.CommandResult{}, err
+		}
+		if cohorts > 0 || others > 0 {
+			return bus.CommandResult{}, conflict("category %q is used by %d cohorts and %d other rows: change or delete those first", c.Slug, cohorts, others)
+		}
+		_, err := tx.Exec(ctx, `DELETE FROM category WHERE id = $1`, id)
+		return bus.CommandResult{ID: id}, err
 	}
 	return bus.CommandResult{}, invalid("unknown category action %q", c.Action)
+}
+
+// settingSet writes one runtime setting (v0.7). The key is checked against the
+// settings the system knows, so a typo cannot create a dead row.
+func (s *Store) settingSet(ctx context.Context, tx pgx.Tx, env bus.Envelope) (bus.CommandResult, error) {
+	var c bus.SettingSet
+	if err := decode(env, &c); err != nil {
+		return bus.CommandResult{}, err
+	}
+	if c.Key != bus.SettingEditEnabled {
+		return bus.CommandResult{}, invalid("unknown setting %q", c.Key)
+	}
+	var on bool
+	if err := json.Unmarshal(c.Value, &on); err != nil {
+		return bus.CommandResult{}, invalid("setting %q must be true or false", c.Key)
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO setting (key, value, updated_at, updated_by) VALUES ($1, $2::text::jsonb, now(), $3)
+		ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now(), updated_by = EXCLUDED.updated_by`,
+		c.Key, string(c.Value), nilIfEmpty(strings.TrimSpace(c.EditedBy)))
+	return bus.CommandResult{}, err
 }
 
 // nilIfEmpty lets an empty status mean "keep the stored one".

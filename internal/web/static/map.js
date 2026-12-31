@@ -49,7 +49,7 @@
     apply();
   }
 
-  var drag = null, moved = false;
+  var drag = null, moved = false, selTimer = null;
 
   function setup(box) {
     var svg = box.querySelector('svg.map');
@@ -94,22 +94,32 @@
   var pending = null; // AbortController of the request in flight
 
   function swap(doc, focus) {
-    var col = document.querySelector('.mapcol'), ncol = doc.querySelector('.mapcol');
+    var mbox = document.querySelector('.mapbox'), nbox = doc.querySelector('.mapbox');
     var res = document.querySelector('.results'), nres = doc.querySelector('.results');
-    if (!col || !ncol || !res || !nres) return false;
+    if (!mbox || !nbox || !res || !nres) return false;
 
-    var legend = col.querySelector('.legend');
-    var open = legend && legend.open;
-    col.innerHTML = ncol.innerHTML;
-    if (open && col.querySelector('.legend')) col.querySelector('.legend').open = true;
-    setup(col.querySelector('.mapbox'));
+    var side = document.querySelector('.side'), sideScroll = side ? side.scrollTop : 0;
+    var list = document.querySelector('.list'), listScroll = list ? list.scrollTop : 0;
+    var connlist = document.querySelector('.connlist'), connScroll = connlist ? connlist.scrollTop : 0;
+
+    mbox.innerHTML = nbox.innerHTML;
+    setup(mbox);
     res.innerHTML = nres.innerHTML;
 
+    var nlist = document.querySelector('.list');
+    if (nlist) nlist.scrollTop = listScroll;
+    var nconn = document.querySelector('.connlist');
+    if (nconn) nconn.scrollTop = connScroll;
+    if (side) side.scrollTop = sideScroll;
+
     // active-filter chips live inside the form: replace them, leave the inputs alone
-    var chips = form.querySelector('.chips'), nchips = doc.querySelector('form.query .chips');
+    var chips = form && form.querySelector('.chips'), nchips = doc.querySelector('form.query .chips');
     if (chips && nchips) chips.innerHTML = nchips.innerHTML;
     else if (chips) chips.remove();
-    else if (nchips) form.querySelector('fieldset.qlist').before(document.importNode(nchips, true));
+    else if (nchips && form) {
+      var target = form.querySelector('.bottom-filters') || form.querySelector('fieldset.qlist');
+      if (target) target.before(document.importNode(nchips, true));
+    }
 
     // facet counts follow the query; the lists and what is ticked stay as typed
     var counts = {};
@@ -191,13 +201,24 @@
       moved = false;
       if (e.target.closest && e.target.closest('svg.map')) { e.preventDefault(); e.stopPropagation(); return; }
     }
+    // a row that opens the edit window on a double-click: selecting it swaps the list, which would
+    // break the double-click, so the selection waits a moment and the second click cancels it
+    var editRow = e.target.closest && e.target.closest('[data-edit] a');
+    if (editRow && e.detail > 1) { clearTimeout(selTimer); e.preventDefault(); return; }
     // the Edit tab keeps its form outside .mapcol: a click there is a normal page load that opens the row
     if (!live || document.querySelector('.editor') || e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
-    var a = e.target.closest && e.target.closest('.pt[href], .list a');
+    var a = e.target.closest && e.target.closest('.pt[href], .list a, .connlist a');
     if (!a) return;
     e.preventDefault();
-    go(a.getAttribute('href'), { focus: !a.classList.contains('pt') });
+    clearTimeout(selTimer);
+    if (editRow) { selTimer = setTimeout(function () { go(a.getAttribute('href'), { focus: false }); }, 300); return; }
+    go(a.getAttribute('href'), { focus: a.classList.contains('pt') });
   }, true);
+
+  // a double-click on a row that opens the edit window ticks and unticks its checkbox: no query to run
+  document.addEventListener('dblclick', function (e) {
+    if (e.target.closest && e.target.closest('[data-edit]')) clearTimeout(timer);
+  });
 
   document.addEventListener('mouseover', function (e) { hover(e, true); });
   document.addEventListener('mouseout', function (e) { hover(e, false); });
@@ -215,7 +236,7 @@
       if (e.target.type === 'search' && e.target.closest('.qlist')) return;
       later();
     });
-    form.addEventListener('input', function (e) {
+    document.addEventListener('input', function (e) {
       if (e.target.matches('#from, #to, #q')) later();
     });
     form.addEventListener('click', function (e) {
@@ -223,4 +244,91 @@
     });
     window.addEventListener('popstate', function () { location.reload(); });
   }
+})();
+
+// The edit window (v0.7). Double-clicking a line of a list that carries
+// data-edit opens a window with the whole row: Save, Cancel and Delete. The
+// server renders the form (/map/edit) and does every check; this script only
+// fetches it, posts it and reloads the page when something changed. The lines
+// carry data-edit only while the Command Centre has editing switched on.
+(function () {
+  'use strict';
+  var win = document.getElementById('editwin');
+  if (!win || typeof win.showModal !== 'function') return;
+
+  // After saving a cohort the page comes back with that cohort selected and the
+  // Cohorts list scrolled to it, so the focus stays on the row that was edited.
+  var edited = null;
+  try { edited = sessionStorage.getItem('editedCohort'); sessionStorage.removeItem('editedCohort'); } catch (e) { /* storage off */ }
+  if (edited) {
+    var row = document.querySelector('.list li[data-key="' + edited + '"]');
+    if (row) row.scrollIntoView({ block: 'center' });
+  }
+
+  function saved(form) {
+    if (!/\/cohort\/save$/.test(form.getAttribute('action'))) { location.reload(); return; }
+    var id = form.querySelector('input[name=id]').value, u = new URL(location.href);
+    u.searchParams.set('sel', id);
+    u.searchParams.delete('csel');
+    try { sessionStorage.setItem('editedCohort', id); } catch (e) { /* storage off */ }
+    location.replace(u.toString());
+  }
+
+  function show(html) {
+    win.innerHTML = html;
+    if (!win.open) win.showModal();
+  }
+
+  function fail(form, text) {
+    var box = form.querySelector('.poperr');
+    if (!box) return;
+    box.textContent = text;
+    box.hidden = false;
+  }
+
+  function post(url, form) {
+    return fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams(new FormData(form))
+    });
+  }
+
+  function open(li) {
+    var q = new URLSearchParams({ kind: li.getAttribute('data-edit'), id: li.getAttribute('data-key') });
+    if (li.hasAttribute('data-sel')) q.set('sel', li.getAttribute('data-sel'));
+    fetch('/map/edit?' + q.toString(), { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.ok ? r.text() : r.text().then(function (t) { throw new Error(t || r.status); }); })
+      .then(show)
+      .catch(function (err) { window.alert('Cannot edit: ' + err.message); });
+  }
+
+  document.addEventListener('dblclick', function (e) {
+    var li = e.target.closest && e.target.closest('[data-edit]');
+    if (!li || e.target.closest('#editwin')) return;
+    e.preventDefault();
+    open(li);
+  });
+
+  win.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var form = e.target;
+    post(form.getAttribute('action'), form).then(function (r) {
+      if (r.status === 204) { win.close(); saved(form); return; }
+      if (r.status === 422) return r.text().then(show); // refused: the window again, with the reason
+      return r.text().then(function (t) { fail(form, t); });
+    }).catch(function () { fail(form, 'The server did not answer.'); });
+  });
+
+  win.addEventListener('click', function (e) {
+    var b = e.target.closest && e.target.closest('[data-act]');
+    if (!b) return;
+    var form = b.closest('form');
+    if (b.getAttribute('data-act') === 'cancel') { win.close(); return; }
+    if (!window.confirm(form.getAttribute('data-confirm') || 'Delete this row?')) return;
+    post(form.getAttribute('action').replace(/\/save$/, '/delete'), form).then(function (r) {
+      if (r.status === 204) { win.close(); location.reload(); return; }
+      return r.text().then(function (t) { fail(form, t); });
+    }).catch(function () { fail(form, 'The server did not answer.'); });
+  });
 })();

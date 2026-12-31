@@ -41,6 +41,7 @@ const (
 	TypeCohortDelete     = "cohort.delete.v1"         // v0.5, manual
 	TypeConnectionDelete = "connection.delete.v1"     // v0.5, manual
 	TypeConversationDone = "conversation.complete.v1" // v0.7: a person completes the dialog; web starts a new one
+	TypeSettingSet       = "setting.set.v1"           // v0.7: the Command Centre sets a runtime setting (web.edit_enabled)
 
 	// query.requests / query.replies
 	TypeQueryRun      = "query.run.v1"
@@ -82,6 +83,7 @@ const (
 	KindUsage         = "usage"                 // v0.5: what still points at a row
 	KindConversation  = "conversation"          // v0.6: the messages of one conversation
 	KindDialogs       = "dialogs"               // v0.7: every stored conversation, newest first (Command Centre)
+	KindSettings      = "settings"              // v0.7: the setting table (web reads web.edit_enabled)
 	KindConversations = "conversations"         // v0.7: the conversation table, newest activity first (Command Centre)
 	KindMessages      = "conversation_messages" // v0.7: the conversation_message table, newest first (Command Centre)
 	KindAgentLogs     = "agent_logs"            // v0.7: the agent_log table, newest first (Command Centre)

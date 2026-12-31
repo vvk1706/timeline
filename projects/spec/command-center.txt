@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: COMMAND-CENTER
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The control plane of the system. One container from which the operator commands
@@ -113,9 +113,11 @@ command-center is where the operator then acts.
   | queries dialogs, conversation, conversations, conversation_messages,
   | agent_logs and agent_usage; the Command Centre writes nothing. The mock
   | panel of Stage 1 (pause, restart, kill switch) is gone from this tab. -
-  | Controls tab: Mocks for settings, dead letter queues, and data
-  | administration. - Communication: The container interacts with other
-  | containers over Kafka only, without any database credentials.
+  | Controls tab: (0.7) the control Edit Enabled is built: it switches editing
+  | in web on and off (see settings flow [section 4]). Settings, dead letter
+  | queues, budgets and data administration are still mocks. - Communication:
+  | The container interacts with other containers over Kafka only, without any
+  | database credentials.
 
 
 -------------------------------------------------------------------------------
@@ -230,6 +232,19 @@ this document, is its own container.
      restart. They confirm through agent.heartbeat, which carries the settings
      version each instance runs.
 
+Built (0.7): Edit Enabled. The Controls tab shows the state of the setting
+web.edit_enabled (*Enabled* or *Disabled*; no row means enabled) and one
+button, *Disable editing* or *Enable editing*. The button posts to POST
+/controls/edit, which sends setting.set.v1 with key web.edit_enabled, a JSON
+true or false, and edited_by command-center; the store upserts the setting row
+(any other key or value is refused as invalid). The Command Centre reads the
+state back with the store query settings. Web reads the same query (cached 3
+s), so the switch works within seconds and no settings.changed topic is needed
+yet. While it is off, web shows no edit hooks, the edit window answers 403, and
+POST /edit/... and POST /map/edit/... answer 403 (web UI [web-ui.txt, section
+7]). If the store cannot be asked, the Command Centre shows *Enabled* and web
+keeps the last answer it had.
+
 Rules: settings never contain secrets; a value has a type and a validator; a
 change that cannot be applied (for example an unreachable LLM endpoint) is
 reported by the agent and shown in the command-center; there is always a
@@ -262,29 +277,36 @@ documented default.
 Server-rendered HTML like web [web.txt], same security headers (APIs [apis.txt,
 section 9]).
 
-  +---------------+-----------------------------------------------------------+
-  | Path          | Content                                                   |
-  +===============+===========================================================+
-  | GET /         | Redirects to /data.                                       |
-  +---------------+-----------------------------------------------------------+
-  | GET /data     | Data tab: Dictionaries (entities, locations), Cohorts,    |
-  |               | and Connections in scrollable tables (7 visible rows)     |
-  |               | with record full cards on click.                          |
-  +---------------+-----------------------------------------------------------+
-  | GET /events   | Events tab: List of Kafka events with timestamp,          |
-  |               | producer, and topic, with full event card on click.       |
-  +---------------+-----------------------------------------------------------+
-  | GET /agents   | Agents tab (0.7): agent indicators (name, health,         |
-  |               | tokens), the table of completed dialogs, then the tables  |
-  |               | Conversations, Conversations messages and Agents Logs.    |
-  |               | ?sel=<conversation id> opens one dialog; an id that is    |
-  |               | not a completed dialog shows no card.                     |
-  +---------------+-----------------------------------------------------------+
-  | GET /controls | Controls tab: Mock system controls (settings, DLQ, rate   |
-  |               | limits, administration).                                  |
-  +---------------+-----------------------------------------------------------+
-  | GET /healthz  | Health check (ok).                                        |
-  +---------------+-----------------------------------------------------------+
+  +---------------------+-----------------------------------------------------+
+  | Path                | Content                                             |
+  +=====================+=====================================================+
+  | GET /               | Redirects to /data.                                 |
+  +---------------------+-----------------------------------------------------+
+  | GET /data           | Data tab: Dictionaries (entities, locations),       |
+  |                     | Cohorts, and Connections in scrollable tables (7    |
+  |                     | visible rows) with record full cards on click.      |
+  +---------------------+-----------------------------------------------------+
+  | GET /events         | Events tab: List of Kafka events with timestamp,    |
+  |                     | producer, and topic, with full event card on click. |
+  +---------------------+-----------------------------------------------------+
+  | GET /agents         | Agents tab (0.7): agent indicators (name, health,   |
+  |                     | tokens), the table of completed dialogs, then the   |
+  |                     | tables Conversations, Conversations messages and    |
+  |                     | Agents Logs. ?sel=<conversation id> opens one       |
+  |                     | dialog; an id that is not a completed dialog shows  |
+  |                     | no card.                                            |
+  +---------------------+-----------------------------------------------------+
+  | GET /controls       | Controls tab: the Edit Enabled switch (0.7) and     |
+  |                     | mock system controls (settings, DLQ, rate limits,   |
+  |                     | administration). ?notice= and ?err= show the result |
+  |                     | of the last change.                                 |
+  +---------------------+-----------------------------------------------------+
+  | POST /controls/edit | Edit Enabled (0.7): enabled=on or enabled=off;      |
+  |                     | Origin must match the host; redirects 303 to        |
+  |                     | /controls?notice=....                               |
+  +---------------------+-----------------------------------------------------+
+  | GET /healthz        | Health check (ok).                                  |
+  +---------------------+-----------------------------------------------------+
 
 
 -------------------------------------------------------------------------------

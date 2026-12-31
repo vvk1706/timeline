@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: DB
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 PostgreSQL with PostGIS, the single source of truth for history data. Reachable

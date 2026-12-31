@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: KAFKA
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The message broker: one Apache Kafka node in KRaft mode, the durable log of all

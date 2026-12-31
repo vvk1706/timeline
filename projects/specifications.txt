@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CHRONOMAP SPECIFICATION (HUB)
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 Entry point of the specification set. Chronomap is a server-rendered Earth map
@@ -223,7 +223,7 @@ Command Centre. Built and tested.
   - Candidate buttons. Each candidate has Accept, Reject and Delete. Delete
     removes the cohort, its links and its connections from the database for
     good (the existing cohort.delete command); Reject still keeps the row (web
-    UI [spec/web-ui.txt, section 7]).
+    UI [spec/web-ui.txt, section 8]).
   - The dialog always shows its last record, without a script (CSS only).
   - Complete dialog. A button that completes the conversation and starts a new
     one. The messages were already stored, so the only new data is two columns
@@ -244,11 +244,17 @@ Command Centre. Built and tested.
     existing cohort is left alone and the candidate carries a link to it
     (duplicate_of, migration 0005_duplicate_candidates.sql, db [spec/db.txt,
     section 7]). Its choices are Replace (the cohort gets the candidate's text,
-    dates and links), Merge (the cohort keeps its text and gets the candidate's
-    links and sources), Reject and Delete; Accept and "Approve all" skip it.
-    Command review.decide gained the decisions replace and merge, cohort.upsert
-    answers duplicate_of (store [spec/store.txt, section 4], web UI
-    [spec/web-ui.txt, section 7]).
+    dates and links), Reject and Delete (the Merge button was removed later in
+    0.7; the store still accepts the merge decision); Accept and "Approve all"
+    skip it. Command review.decide gained the decisions replace and merge,
+    cohort.upsert answers duplicate_of (store [spec/store.txt, section 4], web
+    UI [spec/web-ui.txt, section 8]).
+  - Edit Enabled. The Controls tab of the Command Centre got its first working
+    control, a switch that allows or forbids editing in web. The command
+    setting.set.v1 writes the setting web.edit_enabled to the setting table;
+    web reads it with the new query kind settings and refuses edits while it is
+    off (command-center [spec/command-center.txt, section 4], web UI
+    [spec/web-ui.txt, section 7], APIs [spec/apis.txt, section 7]).
   - Decision D30 (principles [spec/principles-goals.txt, section 6]).
 
 
@@ -275,7 +281,7 @@ it is specified.
     shows each agent by name, the hand-offs and every model call with its
     tokens and time, and reloads itself while the agents work (no script, R1).
     One conversation per browser (cookie, D11: no login) (web UI
-    [spec/web-ui.txt, section 7], routes [spec/apis.txt, section 2]).
+    [spec/web-ui.txt, section 8], routes [spec/apis.txt, section 2]).
   - Logging over Kafka, stored in the database. Two new topics, chat.messages
     (the dialog, hand-offs and model calls) and agent.log (operational lines).
     The store consumes both and keeps them in the new tables conversation,

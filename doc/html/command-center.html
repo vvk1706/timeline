@@ -75,7 +75,12 @@ are doing. It changes nothing: every page is a <code>GET</code>.</p>
 <tr>
 <td><code>GET /controls</code></td>
 <td>Controls</td>
-<td>Stage 1 <strong>mock</strong>: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration. The buttons are disabled</td>
+<td><strong>Edit Enabled</strong> (v0.7, working): shows whether editing in web is <em>Enabled</em> or <em>Disabled</em> and one button to switch it. The rest is a Stage 1 <strong>mock</strong>: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration (buttons disabled). <code>?notice=</code> and <code>?err=</code> show the result of the last change</td>
+</tr>
+<tr>
+<td><code>POST /controls/edit</code></td>
+<td>Controls</td>
+<td><code>enabled=on</code> or <code>enabled=off</code>; the <code>Origin</code> must match the host; sends <code>setting.set.v1</code> to the store and redirects <code>303</code> to <code>/controls</code></td>
 </tr>
 <tr>
 <td><code>GET /healthz</code></td>
@@ -210,7 +215,7 @@ either (the store limit is 5000).</p>
 is published. See <a href="deployment.html#command-center-v07">Deployment and operations</a>.</p>
 <h2 id="limits">Limits</h2>
 <ul>
-<li>Read-only. The Controls tab has no effect yet; agent controls (<code>agent.control</code>), settings and DLQ inspection and
+<li>Read-only except for one control: <strong>Edit Enabled</strong> (v0.7) writes the setting <code>web.edit_enabled</code> through the store (<code>setting.set.v1</code>). The other controls of the Controls tab are mocks; agent controls (<code>agent.control</code>), other settings and DLQ inspection and
   replay are planned.</li>
 <li>Tables show the newest 200 rows; there is no paging, search or filter.</li>
 <li>Events and heartbeats are kept in memory only.</li>

@@ -57,6 +57,12 @@ type Backend interface {
 	SaveCohort(by string, c model.Cohort) (int, error)
 	SaveConnection(by string, k model.Connection) (int, error)
 	Delete(by, target string, id int, withConnections bool) error
+
+	// v0.7: the Command Centre switch that allows editing in web, and the
+	// category rows that the edit window of the Map tab changes.
+	EditEnabled() bool
+	SaveCategory(by string, c model.Category) error
+	DeleteCategory(by, slug string) error
 }
 
 // Server wires the pages to a backend.
@@ -105,6 +111,9 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	s.mux.HandleFunc("POST /agents/chat", s.chat)
 	s.mux.HandleFunc("POST /agents/review", s.review)
 	s.mux.HandleFunc("POST /agents/complete", s.completeDialog)
+	s.mux.HandleFunc("GET /map/edit", s.mapEditForm)
+	s.mux.HandleFunc("POST /map/edit/{kind}/save", s.mapEditSave)
+	s.mux.HandleFunc("POST /map/edit/{kind}/delete", s.mapEditDelete)
 	s.mux.HandleFunc("GET /edit", s.editPage)
 	s.mux.HandleFunc("POST /edit/{kind}/save", s.editSave)
 	s.mux.HandleFunc("POST /edit/{kind}/delete", s.editDelete)
@@ -123,7 +132,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/map" || r.URL.Path == "/agents" || strings.HasPrefix(r.URL.Path, "/edit") {
+		if r.URL.Path == "/map" || strings.HasPrefix(r.URL.Path, "/map/edit") || r.URL.Path == "/agents" || strings.HasPrefix(r.URL.Path, "/edit") {
 			h.Set("Cache-Control", "no-store")
 		}
 		s.mux.ServeHTTP(w, r)
@@ -144,6 +153,7 @@ type entFacet struct {
 	Name    string
 	Count   int
 	Checked bool
+	ID      int // dictionary row of the name, 0 when there is none; the edit window opens on it (v0.7)
 }
 
 // listView is one query list (categories or entities): the rows that pass the
@@ -186,25 +196,33 @@ type candRow struct {
 	Existing string // link to the cohort in the database that this candidate repeats ("" if none)
 }
 
+type connRow struct {
+	model.Connection
+	Href string
+	Sel  bool
+}
+
 type pageData struct {
-	Tab      string
-	Map      template.HTML
-	Q        model.Query
-	Facets   []facet
-	Ents     []entFacet
-	Locs     []entFacet
-	CatList  listView
-	EntList  listView
-	LocList  listView
-	HidCats  []string // selected categories hidden by the list search
-	HidEnts  []string // selected entities hidden by the list search
-	HidLocs  []string // selected locations hidden by the list search
-	Chips    []chip
-	Rows     []cohortRow
-	Total    int
-	Selected *cohortRow
-	Legend   []legendItem
-	Years    string
+	Tab          string
+	Map          template.HTML
+	Q            model.Query
+	Facets       []facet
+	Ents         []entFacet
+	Locs         []entFacet
+	CatList      listView
+	EntList      listView
+	LocList      listView
+	HidCats      []string // selected categories hidden by the list search
+	HidEnts      []string // selected entities hidden by the list search
+	HidLocs      []string // selected locations hidden by the list search
+	Chips        []chip
+	Rows         []cohortRow
+	Total        int
+	Selected     *cohortRow
+	Conns        []connRow
+	SelectedConn *connRow
+	Legend       []legendItem
+	Years        string
 	// agents tab
 	Chat       []model.ChatMsg
 	Refresh    int // seconds until the page reloads itself, 0 = never
@@ -212,6 +230,7 @@ type pageData struct {
 	Cands      []candRow
 	Pending    int
 	Notice     string
+	EditOn     bool   // editing is switched on in the Command Centre (v0.7)
 	DialogNote string // result of Complete dialog, shown in the dialog panel
 	QueryRaw   string
 	// shared by the Map and Edit tabs
@@ -284,6 +303,11 @@ func selID(r *http.Request) int {
 	return n
 }
 
+func cselID(r *http.Request) int {
+	n, _ := strconv.Atoi(r.URL.Query().Get("csel"))
+	return n
+}
+
 // ---------- Map tab ----------
 
 func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
@@ -291,8 +315,9 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	all := s.be.Cohorts()
 	matches := q.Filter(all)
 	sel := selID(r)
+	csel := cselID(r)
 
-	d := pageData{Tab: "map", Base: "/map", Q: q, Total: len(matches), Legend: s.legend()}
+	d := pageData{Tab: "map", Base: "/map", Q: q, Total: len(matches), Legend: s.legend(), EditOn: s.be.EditEnabled()}
 	s.buildLists(&d, q, all)
 
 	var markers []mapsvg.Marker
@@ -309,7 +334,11 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 		if i >= 200 {
 			break
 		}
-		row := cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: q.Link(c.ID), Sel: c.ID == sel}
+		href := q.Link(c.ID)
+		if c.ID == sel {
+			href = q.Link(0)
+		}
+		row := cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: href, Sel: c.ID == sel}
 		d.Rows = append(d.Rows, row)
 		if row.Sel {
 			rc := row
@@ -318,7 +347,25 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if d.Selected == nil && sel > 0 {
 		if c, ok := s.be.Cohort(sel); ok {
-			d.Selected = &cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Sel: true}
+			d.Selected = &cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: q.Link(0), Sel: true}
+		}
+	}
+	if d.Selected != nil {
+		for _, k := range s.be.Connections(d.Selected.ID) {
+			href := q.LinkConn(d.Base, d.Selected.ID, k.ID)
+			if k.ID == csel {
+				href = q.LinkConn(d.Base, d.Selected.ID, 0)
+			}
+			row := connRow{
+				Connection: k,
+				Href:       href,
+				Sel:        k.ID == csel,
+			}
+			d.Conns = append(d.Conns, row)
+			if row.Sel {
+				rc := row
+				d.SelectedConn = &rc
+			}
 		}
 	}
 	s.render(w, "map", d)
@@ -403,6 +450,26 @@ func (s *Server) buildLists(d *pageData, q model.Query, all []model.Cohort) {
 		}
 		return c.LinkTo(d.Base, 0)
 	})
+	if !s.be.EditEnabled() {
+		return
+	}
+	entID, locID := map[string]int{}, map[string]int{}
+	for _, e := range s.be.Entities() {
+		if entID[e.Name] == 0 {
+			entID[e.Name] = e.ID
+		}
+	}
+	for _, l := range s.be.Locations() {
+		if locID[l.Name] == 0 {
+			locID[l.Name] = l.ID
+		}
+	}
+	for i := range d.Ents {
+		d.Ents[i].ID = entID[d.Ents[i].Name]
+	}
+	for i := range d.Locs {
+		d.Locs[i].ID = locID[d.Locs[i].Name]
+	}
 }
 
 // nameList builds a list of free names (entities, places): most cohorts first,
@@ -430,7 +497,7 @@ func nameList(counts map[string]int, sel map[string]bool, search string, link fu
 		}
 		shown[n] = true
 		shownNames = append(shownNames, n)
-		rows = append(rows, entFacet{n, counts[n], sel[n]})
+		rows = append(rows, entFacet{Name: n, Count: counts[n], Checked: sel[n]})
 	}
 	lv.Shown = len(rows)
 	lv.AllHref, lv.NoneHref = link(true, shownNames), link(false, shownNames)

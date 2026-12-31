@@ -15,7 +15,7 @@ One page frame for the three tabs (`layout.html`):
 +------------------------------------------------------------------------------+
 | Chronomap   [ Map ] [ Edit ] [ Agents (n) ]                                   |  header
 +------------------------------------------+-----------------------------------+
-|                                          |  side panel (380 px)               |
+|                                          |  side panel (rest of the width)     |
 |   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
 |   zoom +  -  home                        |              cohorts               |
 |   Legend                                 |  Edit tab:   Query, Matching       |
@@ -25,7 +25,7 @@ One page frame for the three tabs (`layout.html`):
 ```
 
 - The gauge is the first row of the header and spans its whole width; the title and tabs sit below it. It exists on both tabs.
-- The body is two columns: the map column and a 380 px side panel. Both scroll on their own; the page itself does not.
+- The body is two columns: the map column and a side panel (0.7: the map is drawn 10% smaller than before and the side panel takes all the width the map leaves, about 418 px plus 10% of the map width; the results list and the editor lists are 10% taller). Both scroll on their own; the page itself does not.
 - Under 900 px wide the columns stack, the page scrolls normally, and the lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480 px).
 - The Agents tab shows a badge with the number of pending candidates. The tab order is Map, Edit, Agents.
 - System fonts, one stylesheet, a light palette (`--accent #3b82d4`). Every colour is also carried by a glyph shape.
@@ -125,13 +125,31 @@ Rules of the forms:
 - **Scripts:** the Edit tab loads the same three scripts and adds none. `gauge.js` and `app.js` work as on the Map tab (list search, time gauge); `map.js` still gives zoom, pan, hover and the live query form, and leaves clicks to the page load.
 - **Not here (planned, M10):** editing the category lists, merging rows, undoing a delete, a history of edits, picking a location by clicking the map (type longitude and latitude).
 
+## Edit window of the Map tab {#map-edit}
+
+(0.7, built.) On the Map tab a **double-click on any line** of the five lists opens a pop-up window that edits that row:
+
+| List | Opens | Every field of the row |
+|---|---|---|
+| Categories | category | name, description, colour, glyph, order (the slug is fixed) |
+| Entities | entity | name, kind, description, start year, end year, significance |
+| Locations | location | name, kind, longitude, latitude, precision, significance |
+| Cohorts | cohort | title, summary, category, year, to year, significance, source URL, main and further entities, main and further locations |
+| Connections (of the selected cohort) | connection | which end the cohort is, direction, other cohort, category, description, effect, reverse effect |
+
+The window has **three options**: *Save* (writes the row and reloads the page), *Cancel* (closes it, nothing changes) and *Delete* (asks "Delete ...?", then removes the row). A refused save comes back as the same window with what was typed and the reason in red; a refused delete shows the reason in the window. The rules are the store's, the same as on the Edit tab: a cohort with connections is deleted with them (the question names the number), an entity or a location that cohorts use is refused, a category that cohorts use is refused, and the category `other` cannot be deleted. Every change is stamped with the configured editor id ([D11](principles-goals#decisions)).
+
+How it works: each list line carries `data-edit` (kind) and `data-key` (id, or slug for a category); an entity or location name without a dictionary row has no hook. `map.js` listens for `dblclick`, fetches `GET /map/edit?kind=...&id=...` (and `sel=<cohort>` for a connection) and shows the returned form in a `<dialog>`; Save posts to `POST /map/edit/{kind}/save` (`204` = done, `422` = the window again), Delete to `POST /map/edit/{kind}/delete` (`204` or `409` with the reason). Both posts have a 64 KB limit and the `Origin` check. Without scripts a double-click does nothing; the Edit tab remains the form route. The rows are loaded fresh on every window, so it never shows stale data.
+
+**Edit Enabled.** The window and every write are governed by the switch on the Controls tab of the [command-center](command-center#settings). Off: the Map page carries no `data-edit` and no `<dialog>`, `GET /map/edit` and all `POST /map/edit/...` and `POST /edit/...` answer 403 (reading the Edit tab still works). Web asks the store for the setting (cached 3 s).
+
 ## Agents tab {#agent-console}
 
 Today this tab is a stand-in for the Agent Console. With the store behind web, the candidates and the review decisions are real (stored in the database, `review.decide` commands), and since 0.6 the dialog talks to the real [agents](agents#roster) (concierge, researcher, resolver) over Kafka. Without `KAFKA_BROKERS` the mock agent answers. It already has the final structure:
 
 - **Map**: published cohorts solid, pending candidates dashed, each candidate marker links to its review card. Below the legend, the Years form (boxes plus the gauge above) narrows the map. The review list is not filtered by years.
 - **Dialog with the AI agents** (0.6): a conversation per browser. The text box takes a question or a research request with no length limit (D22). A message goes to the topic `chat.messages`; the **concierge** answers it, or hands a research job to the researcher. The list shows, in order: your messages (right, blue), each agent's words under its name (concierge, researcher, resolver), **hand-offs** in a dashed grey line ("concierge -> researcher, Research Silk Road"), **model calls** in a dashed grey line ("asked gemini-3.5-flash-lite: researching Silk Road, 1 204 tokens, 3 200 ms") and **errors** in red (for example "no LLM API key is configured"). While the last line is yours, a hand-off or a model call, and is younger than 3 minutes, the page reloads itself every 4 s with `<meta http-equiv="refresh">` and says so; it needs no script (R1). The result of a research job appears in the review list on the right as pending candidates. The conversation belongs to the browser through the cookie `chronomap_conversation` (a random id; HttpOnly, SameSite=Lax); it is stored by the store and survives a restart of web, so the dialog is still there afterwards. A message that could not be sent is shown as an error and not as sent. The list always ends on the **last record**: the box opens scrolled to the bottom and stays there as lines arrive. This is done in CSS (`.chatscroll` is a `column-reverse` flex box whose single child is the list), so it works without a script (R1). The button **Complete dialog** (D30) in the head of the panel posts to `/agents/complete`: the store marks the conversation completed (the messages stay in the database), web gives the browser a new conversation id in the cookie, and the dialog starts again with the greeting and a notice. If the store refuses, the old dialog stays and the notice says why. On the mock backend (no `KAFKA_BROKERS`) one canned agent answers and the conversation id is ignored.
-- **Review results (N pending)**: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with three buttons, **Accept** (publishes it on the map), **Reject** (keeps the row with status `rejected`) and **Delete** (D30: removes the cohort, its links and its connections from the database for good; a notice says so); decided ones show their state. A candidate that repeats a cohort already in the database (0.7) is marked **already existed** with a link "view the existing cohort #N" (the card on the Map tab); instead of Accept it has **Replace** (the existing cohort takes the candidate's text, dates and links) and **Merge** (the existing cohort keeps its text and gets the candidate's links and sources), besides Reject and Delete; the candidate is removed by Replace and Merge, and a notice says what happened. "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice; it leaves such candidates alone. Approved candidates appear on the Map tab.
+- **Review results (N pending)**: each candidate shows category, year, place, entity, job, summary, source and a confidence percentage, with three buttons, **Accept** (publishes it on the map), **Reject** (keeps the row with status `rejected`) and **Delete** (D30: removes the cohort, its links and its connections from the database for good; a notice says so); decided ones show their state. A candidate that repeats a cohort already in the database (0.7) is marked **already existed** with a link "view the existing cohort #N" (the card on the Map tab); instead of Accept it has **Replace** (the existing cohort takes the candidate's text, dates and links), besides Reject and Delete; the candidate is removed by Replace, and a notice says what happened. There is no Merge button (the store still accepts the `merge` decision). "Approve all" with a confidence threshold (90, 80, 70 or 50 percent) approves in bulk and shows a notice; it leaves such candidates alone. Approved candidates appear on the Map tab.
 - Posts redirect (303) back to the anchor of the chat or review; "Complete dialog" returns to `#chat-end`.
 
 Target (planned): the full console of the original design (agent switches, budgets and the kill switch are not here but in the [command-center](command-center)): a job form with request types (research entity, location, decade, topic; fetch URL; paste text; fill gaps; re-check), common options, live progress through SSE with a meta-refresh fallback, pause, resume, cancel, review with edit and "pick candidate" for ambiguous matches, and "show on map" for one job's results.
@@ -148,7 +166,7 @@ A collapsible block under the map listing every category with its glyph, plus th
 | Script | Purpose | Size | Budget |
 |---|---|---|---|
 | `app.js` | Live search in the three lists; drops the search text on submit; marks the page with the class `js`. | 2.4 KB | 3 KB (a test enforces it) |
-| `map.js` | Zoom and pan, live query, selection, hover link. On the Edit tab it leaves clicks on markers and rows to the page load. | 9.2 KB | 10 KB |
+| `map.js` | Zoom and pan, live query, selection, hover link; the edit window (double-click, 0.7). On the Edit tab it leaves clicks on markers and rows to the page load. | 13.7 KB | 14 KB |
 | `gauge.js` | Time gauge. | 5.0 KB | 6 KB |
 
 - **R3.** No third-party scripts or CDNs. System font stack.

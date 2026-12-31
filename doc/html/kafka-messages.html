@@ -97,7 +97,7 @@ footer{max-width:1100px;margin:0 auto;padding:14px 24px 30px;border-top:1px soli
 <td><code>Producer</code></td>
 <td><code>producer</code></td>
 <td>string</td>
-<td><code>web</code>, <code>store</code>, <code>agents</code> or <code>command-center</code> (the last sends queries only)</td>
+<td><code>web</code>, <code>store</code>, <code>agents</code> or <code>command-center</code> (the last sends queries and, since v0.7, <code>setting.set.v1</code>)</td>
 </tr>
 <tr>
 <td><code>JobID</code></td>
@@ -177,9 +177,9 @@ automatic topic creation disabled.</p>
 <td><code>store.commands</code></td>
 <td>command</td>
 <td>default</td>
-<td>web, agents (resolver)</td>
+<td>web, agents (resolver), command-center (<code>setting.set.v1</code>)</td>
 <td>store (group <code>store</code>); command-center (<code>Listener</code>)</td>
-<td>The twelve store commands</td>
+<td>The thirteen store commands</td>
 </tr>
 <tr>
 <td><code>query.requests</code></td>
@@ -854,6 +854,36 @@ entity homes), or if a cohort still has connections without <code>with_connectio
 </table>
 <p>Behaviour: sets <code>conversation.completed_at</code> and <code>completed_by</code> once; creates the row if no message has arrived yet (so a
 message still in flight is not lost); completing again changes nothing. Messages are not moved or deleted. No event.</p>
+<h3 id="settingsetv1"><code>setting.set.v1</code></h3>
+<p>Payload <code>SettingSet</code> (v0.7). The Command Centre switches a runtime setting.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>key</code></td>
+<td>string</td>
+<td>Only <code>web.edit_enabled</code> is known; any other key is <code>invalid</code></td>
+</tr>
+<tr>
+<td><code>value</code></td>
+<td>JSON</td>
+<td>A boolean for <code>web.edit_enabled</code> (<code>true</code> = editing in web allowed); anything else is <code>invalid</code></td>
+</tr>
+<tr>
+<td><code>edited_by</code></td>
+<td>string</td>
+<td><code>command-center</code>; stored as <code>setting.updated_by</code></td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour: upserts the row of table <code>setting</code> (<code>updated_at</code> = now). No event is emitted: web and the Command Centre read
+the value with the query kind <code>settings</code>; web caches the answer for 3 s.</p>
 <h3 id="raw_documentsavev1"><code>raw_document.save.v1</code></h3>
 <p>Payload <code>RawDocumentSave</code>. Stores a cleaned document under its SHA-256.</p>
 <table>
@@ -1106,6 +1136,12 @@ flag, not the code.</p>
 <td>none</td>
 <td><code>AgentUsageRow[]</code></td>
 <td>Per agent that made a model call: tokens, all time and since 00:00 UTC (v0.7; Command Centre)</td>
+</tr>
+<tr>
+<td><code>settings</code></td>
+<td>none</td>
+<td><code>SettingView[]</code></td>
+<td>Every row of table <code>setting</code>, ordered by key: <code>key</code>, <code>value</code> (JSON), <code>updated_at</code>, <code>updated_by</code> (v0.7; web and Command Centre read <code>web.edit_enabled</code>)</td>
 </tr>
 </tbody>
 </table>
@@ -1513,6 +1549,13 @@ to show an agent as Online (a beat younger than 90 s); nothing stores it.</p>
 <td>to store</td>
 <td><code>ConversationComplete</code></td>
 <td>implemented, used by web (v0.7)</td>
+</tr>
+<tr>
+<td><code>setting.set.v1</code></td>
+<td><code>store.commands</code></td>
+<td>to store</td>
+<td><code>SettingSet</code></td>
+<td>implemented, used by the Command Centre (v0.7)</td>
 </tr>
 <tr>
 <td><code>review.decide.v1</code></td>

@@ -24,7 +24,7 @@ The Kafka contract lives in `internal/bus` (`envelope.go`, `topics.go`, `message
 | `Type` | `type` | string | Message type, for example `cohort.upsert.v1`. Required |
 | `SchemaVersion` | `schema_version` | int | Always `1` today |
 | `CreatedAt` | `created_at` | RFC 3339 time (UTC) | Creation time |
-| `Producer` | `producer` | string | `web`, `store`, `agents` or `command-center` (the last sends queries only) |
+| `Producer` | `producer` | string | `web`, `store`, `agents` or `command-center` (the last sends queries and, since v0.7, `setting.set.v1`) |
 | `JobID` | `job_id` | string | Job a message belongs to, copied into replies |
 | `ReplyTo` | `reply_to` | string | Topic for the answer. Empty means fire and forget |
 | `Payload` | `payload` | JSON | The type-specific body |
@@ -60,7 +60,7 @@ automatic topic creation disabled.
 
 | Topic | Kind | Config | Producer | Consumer | Carries |
 |---|---|---|---|---|---|
-| `store.commands` | command | default | web, agents (resolver) | store (group `store`); command-center (`Listener`) | The twelve store commands |
+| `store.commands` | command | default | web, agents (resolver), command-center (`setting.set.v1`) | store (group `store`); command-center (`Listener`) | The thirteen store commands |
 | `query.requests` | request | retention 1 day | web, agents, command-center | store (group `store-query`); command-center (`Listener`) | `query.run.v1` |
 | `query.replies` | reply | retention 1 day | store | web, agents, command-center (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
 | `cohort.published` | event | default | store (outbox) | web, command-center (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
@@ -314,6 +314,19 @@ Payload `ConversationComplete` (v0.7). A person completes a dialog on the Agents
 Behaviour: sets `conversation.completed_at` and `completed_by` once; creates the row if no message has arrived yet (so a
 message still in flight is not lost); completing again changes nothing. Messages are not moved or deleted. No event.
 
+### `setting.set.v1`
+
+Payload `SettingSet` (v0.7). The Command Centre switches a runtime setting.
+
+| Field | Type | Notes |
+|---|---|---|
+| `key` | string | Only `web.edit_enabled` is known; any other key is `invalid` |
+| `value` | JSON | A boolean for `web.edit_enabled` (`true` = editing in web allowed); anything else is `invalid` |
+| `edited_by` | string | `command-center`; stored as `setting.updated_by` |
+
+Behaviour: upserts the row of table `setting` (`updated_at` = now). No event is emitted: web and the Command Centre read
+the value with the query kind `settings`; web caches the answer for 3 s.
+
 ### `raw_document.save.v1`
 
 Payload `RawDocumentSave`. Stores a cleaned document under its SHA-256.
@@ -393,6 +406,7 @@ Sent on `query.requests` (key = kind). Payload `QueryRun`. **Never SQL**: `kind`
 | `conversation_messages` | none | `MessageRow[]` | The newest 200 rows of table `conversation_message`, newest first; `content` and `data` cut at 500 characters (v0.7; Command Centre) |
 | `agent_logs` | none | `AgentLogRow[]` | The newest 200 rows of table `agent_log`, newest first; `message` and `data` cut at 500 characters (v0.7; Command Centre) |
 | `agent_usage` | none | `AgentUsageRow[]` | Per agent that made a model call: tokens, all time and since 00:00 UTC (v0.7; Command Centre) |
+| `settings` | none | `SettingView[]` | Every row of table `setting`, ordered by key: `key`, `value` (JSON), `updated_at`, `updated_by` (v0.7; web and Command Centre read `web.edit_enabled`) |
 
 Cohort rows are ordered by id. An unknown kind or missing params gives `ok: false, code: invalid`.
 
@@ -555,6 +569,7 @@ to show an agent as Online (a beat younger than 90 s); nothing stores it.
 | `cohort.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
 | `connection.delete.v1` | `store.commands` | to store | `RowDelete` | implemented, used by web (v0.5) |
 | `conversation.complete.v1` | `store.commands` | to store | `ConversationComplete` | implemented, used by web (v0.7) |
+| `setting.set.v1` | `store.commands` | to store | `SettingSet` | implemented, used by the Command Centre (v0.7) |
 | `review.decide.v1` | `store.commands` | to store | `ReviewDecide` | implemented, used by web |
 | `raw_document.save.v1` | `store.commands` | to store | `RawDocumentSave` | implemented |
 | `command.result.v1` | reply topic | from store | `CommandResult` | implemented |

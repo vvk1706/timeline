@@ -13,27 +13,29 @@ import (
 // Category is an editable class of cohorts (spec D12). Colour and Glyph drive
 // how the marker is drawn on the map.
 type Category struct {
-	Slug   string
-	Name   string
-	Colour string
-	Glyph  string // circle | square | diamond | triangle | cross | star
+	Slug        string
+	Name        string
+	Colour      string
+	Glyph       string // circle | square | diamond | triangle | cross | star
+	Description string // shown to the extractor in its prompt (v0.7: editable from the Map tab)
+	SortOrder   int
 }
 
 // StarterCategories is the starter set from spec section 6.2 / 12.4.
 func StarterCategories() []Category {
 	return []Category{
-		{"politics", "Politics", "#3b6fd4", "square"},
-		{"war", "War", "#d03b3b", "cross"},
-		{"science", "Science", "#1c9a9a", "star"},
-		{"technology", "Technology", "#e8892b", "diamond"},
-		{"art", "Art", "#8e5cc4", "circle"},
-		{"religion", "Religion", "#c9a227", "star"},
-		{"economy", "Economy", "#3f9d4f", "square"},
-		{"exploration", "Exploration", "#2ab3d6", "triangle"},
-		{"migration", "Migration", "#8a5a3b", "triangle"},
-		{"disaster", "Disaster", "#8b1a1a", "diamond"},
-		{"society", "Society", "#d65fa0", "circle"},
-		{"other", "Other", "#7a7f87", "circle"},
+		{Slug: "politics", Name: "Politics", Colour: "#3b6fd4", Glyph: "square"},
+		{Slug: "war", Name: "War", Colour: "#d03b3b", Glyph: "cross"},
+		{Slug: "science", Name: "Science", Colour: "#1c9a9a", Glyph: "star"},
+		{Slug: "technology", Name: "Technology", Colour: "#e8892b", Glyph: "diamond"},
+		{Slug: "art", Name: "Art", Colour: "#8e5cc4", Glyph: "circle"},
+		{Slug: "religion", Name: "Religion", Colour: "#c9a227", Glyph: "star"},
+		{Slug: "economy", Name: "Economy", Colour: "#3f9d4f", Glyph: "square"},
+		{Slug: "exploration", Name: "Exploration", Colour: "#2ab3d6", Glyph: "triangle"},
+		{Slug: "migration", Name: "Migration", Colour: "#8a5a3b", Glyph: "triangle"},
+		{Slug: "disaster", Name: "Disaster", Colour: "#8b1a1a", Glyph: "diamond"},
+		{Slug: "society", Name: "Society", Colour: "#d65fa0", Glyph: "circle"},
+		{Slug: "other", Name: "Other", Colour: "#7a7f87", Glyph: "circle"},
 	}
 }
 
@@ -300,7 +302,35 @@ func (q Query) Match(c Cohort, skip Skip) bool {
 		return false
 	}
 	if q.Text != "" {
-		hay := Fold(c.Title + " " + c.Entity + " " + c.Place + " " + c.Summary)
+		parts := []string{
+			c.Title,
+			c.Entity,
+			c.Place,
+			c.Summary,
+			c.Category,
+			c.Source,
+			c.Status,
+			c.EditedBy,
+			strconv.Itoa(c.Year),
+			FormatYear(c.Year),
+		}
+		if c.YearTo != 0 {
+			parts = append(parts, strconv.Itoa(c.YearTo), FormatYear(c.YearTo))
+		}
+		if c.Significance != 0 {
+			parts = append(parts, strconv.Itoa(c.Significance))
+		}
+		for _, r := range c.Entities {
+			if r.Role != "" {
+				parts = append(parts, r.Role)
+			}
+		}
+		for _, r := range c.Locations {
+			if r.Role != "" {
+				parts = append(parts, r.Role)
+			}
+		}
+		hay := Fold(strings.Join(parts, " "))
 		for _, w := range strings.Fields(Fold(q.Text)) {
 			if !strings.Contains(hay, w) {
 				return false
@@ -390,6 +420,21 @@ func (q Query) LinkTo(base string, sel int) string {
 	v := q.Values()
 	if sel > 0 {
 		v.Set("sel", strconv.Itoa(sel))
+	}
+	if len(v) == 0 {
+		return base
+	}
+	return base + "?" + v.Encode()
+}
+
+// LinkConn returns a URL that keeps the query and selects both a cohort and a connection.
+func (q Query) LinkConn(base string, sel, csel int) string {
+	v := q.Values()
+	if sel > 0 {
+		v.Set("sel", strconv.Itoa(sel))
+	}
+	if csel > 0 {
+		v.Set("csel", strconv.Itoa(csel))
 	}
 	if len(v) == 0 {
 		return base

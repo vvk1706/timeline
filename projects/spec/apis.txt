@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - APIS
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 Every interface of the system on one page: the bus API (topics and payloads),
@@ -81,7 +81,7 @@ CONTENTS
   |               |                | entry)         |                         |
   +---------------+----------------+----------------+-------------------------+
   | Static assets | Browser and    | built          | web UI [web-ui.txt,     |
-  |               | web            |                | section 10]             |
+  |               | web            |                | section 11]             |
   +---------------+----------------+----------------+-------------------------+
   | Query string  | Browser and    | stage 1 built  | below [section 3]       |
   | (the query is | web            |                |                         |
@@ -580,9 +580,23 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | [data-model.txt, section |
   |                         |                      | 6]).                     |
   +-------------------------+----------------------+--------------------------+
-  | setting.set.v1,         | store.commands,      | an operator command from |
-  | agent.control.v1        | agent.control        | the command-center       |
-  | (planned)               |                      | [command-center.txt,     |
+  | setting.set.v1 (built,  | store.commands       | the Command Centre sets  |
+  | 0.7)                    |                      | a runtime setting: {key, |
+  |                         |                      | value (JSON),            |
+  |                         |                      | edited_by}. Only the key |
+  |                         |                      | web.edit_enabled with a  |
+  |                         |                      | JSON true or false is    |
+  |                         |                      | accepted today (anything |
+  |                         |                      | else is invalid); the    |
+  |                         |                      | store upserts the        |
+  |                         |                      | setting row              |
+  |                         |                      | (command-center          |
+  |                         |                      | [command-center.txt,     |
+  |                         |                      | section 4]).             |
+  +-------------------------+----------------------+--------------------------+
+  | agent.control.v1        | agent.control        | an operator command from |
+  | (planned)               |                      | the command-center       |
+  |                         |                      | [command-center.txt,     |
   |                         |                      | section 4].              |
   +-------------------------+----------------------+--------------------------+
   | query.run.v1 (built,    | query.requests       | kind ping, categories,   |
@@ -623,9 +637,16 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | agent_logs (no params:   |
   |                         |                      | the newest 200 rows of   |
   |                         |                      | the table of that name,  |
-  |                         |                      | newest first) and        |
+  |                         |                      | newest first)            |
   |                         |                      | agent_usage (no params:  |
-  |                         |                      | tokens per agent).       |
+  |                         |                      | tokens per agent) and    |
+  |                         |                      | settings (no params:     |
+  |                         |                      | every row of the setting |
+  |                         |                      | table with key, JSON     |
+  |                         |                      | value, time and who;     |
+  |                         |                      | read by web and the      |
+  |                         |                      | Command Centre for       |
+  |                         |                      | web.edit_enabled).       |
   |                         |                      | cohort (one id) also     |
   |                         |                      | returns every entity and |
   |                         |                      | location link with its   |

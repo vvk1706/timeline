@@ -20,7 +20,7 @@ It is a **control plane**. It holds no data of its own, reads and writes only th
 > - **Data tab**: Presents all data from the database (entities dictionary, locations dictionary, cohorts, connections) in scrollable tables (7 lines tall), with full record cards on click.
 > - **Events tab**: Streams and lists all events in Kafka with timestamps, producer, topic, and message types, with full payload event cards on click.
 > - **Agents tab**: (0.7, built) from top to bottom: one **indicator per agent** (concierge, researcher, resolver) with its name, its health and the tokens it consumed; the **Dialogs** table: every dialog that a person completed on the Agents tab of web, newest first (completed, started, by, messages, first message, id), where a click on a row opens the whole dialog under the table, message by message with sender, kind, model and tokens; and three tables that show the database tables as they are: **Conversations** (`conversation`), **Conversations messages** (`conversation_message`) and **Agents Logs** (`agent_log`), each the newest 200 rows with every column (long text is cut at 500 characters; the full text is in the cell tooltip). Health is *Online* when the agent's container has sent an `agent.heartbeat` within the last 90 s (the agents beat every 30 s), else *Offline*; the Command Centre keeps the last heartbeat in memory, so after its own restart an agent is Offline until its next beat. Tokens are the sum of prompt and completion tokens of the stored model calls (`llm_call` rows) of the agent, all time and since 00:00 UTC. Read through the store queries `dialogs`, `conversation`, `conversations`, `conversation_messages`, `agent_logs` and `agent_usage`; the Command Centre writes nothing. The mock panel of Stage 1 (pause, restart, kill switch) is gone from this tab.
-> - **Controls tab**: Mocks for settings, dead letter queues, and data administration.
+> - **Controls tab**: (0.7) the control **Edit Enabled** is built: it switches editing in web on and off (see [settings flow](command-center#settings)). Settings, dead letter queues, budgets and data administration are still mocks.
 > - **Communication**: The container interacts with other containers over Kafka only, without any database credentials.
 
 ## Why a separate container {#why}
@@ -53,6 +53,8 @@ Whether this is one container, a second port of web, or a module of another cont
 3. The store validates it, writes the `setting` row ([data model](data-model#bookkeeping)) and the audit row, and puts `settings.changed` into the outbox.
 4. Agents consume the compacted `settings.changed` topic and apply it without a restart. They confirm through `agent.heartbeat`, which carries the settings version each instance runs.
 
+**Built (0.7): Edit Enabled.** The Controls tab shows the state of the setting `web.edit_enabled` (*Enabled* or *Disabled*; no row means enabled) and one button, *Disable editing* or *Enable editing*. The button posts to `POST /controls/edit`, which sends `setting.set.v1` with `key` `web.edit_enabled`, a JSON `true` or `false`, and `edited_by` `command-center`; the store upserts the `setting` row (any other key or value is refused as `invalid`). The Command Centre reads the state back with the store query `settings`. Web reads the same query (cached 3 s), so the switch works within seconds and **no `settings.changed` topic is needed yet**. While it is off, web shows no edit hooks, the edit window answers 403, and `POST /edit/...` and `POST /map/edit/...` answer 403 ([web UI](web-ui#map-edit)). If the store cannot be asked, the Command Centre shows *Enabled* and web keeps the last answer it had.
+
 Rules: settings never contain secrets; a value has a type and a validator; a change that cannot be applied (for example an unreachable LLM endpoint) is reported by the agent and shown in the command-center; there is always a documented default.
 
 ## Safety {#safety}
@@ -73,7 +75,8 @@ Server-rendered HTML like [web](web), same security headers ([APIs](apis#headers
 | `GET /data` | Data tab: Dictionaries (entities, locations), Cohorts, and Connections in scrollable tables (7 visible rows) with record full cards on click. |
 | `GET /events` | Events tab: List of Kafka events with timestamp, producer, and topic, with full event card on click. |
 | `GET /agents` | Agents tab (0.7): agent indicators (name, health, tokens), the table of completed dialogs, then the tables Conversations, Conversations messages and Agents Logs. `?sel=<conversation id>` opens one dialog; an id that is not a completed dialog shows no card. |
-| `GET /controls` | Controls tab: Mock system controls (settings, DLQ, rate limits, administration). |
+| `GET /controls` | Controls tab: the **Edit Enabled** switch (0.7) and mock system controls (settings, DLQ, rate limits, administration). `?notice=` and `?err=` show the result of the last change. |
+| `POST /controls/edit` | Edit Enabled (0.7): `enabled=on` or `enabled=off`; `Origin` must match the host; redirects `303` to `/controls?notice=...`. |
 | `GET /healthz` | Health check (`ok`). |
 
 ## Bus use (target) {#bus}

@@ -105,17 +105,17 @@
       </fieldset>
 
       <fieldset>
-        <legend>Text</legend>
-        <label class="sr" for="q">Free text</label>
-        <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="title, place...">
+        <legend>Text Search</legend>
+        <label class="sr" for="q">Text Search</label>
+        <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="Search across all data...">
       </fieldset>
 
       <div class="actions"><button type="submit" class="btn primary">Show me</button></div>
     </form>
 {{end}}
 
-{{define "results"}}<section class="results" aria-label="Matching cohorts">
-      <h2>Matching cohorts ({{.Total}})</h2>
+{{define "results"}}<section class="results" aria-label="Cohorts">
+      <h2>Cohorts ({{.Total}})</h2>
       {{if not .Rows}}
         <p class="empty">Nothing matches this selection. Loosen a filter, or {{if eq .Tab "edit"}}create a new cohort{{else}}<a href="/agents">ask the agents</a>{{end}}.</p>
       {{else}}

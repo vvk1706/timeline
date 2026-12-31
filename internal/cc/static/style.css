@@ -156,3 +156,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .dmsg.user { background: #e4eefb; border-color: #c4d9f3; }
 .dmsg.error { background: #fdecea; border-color: #f0b8b2; }
 .muted { color: var(--muted); }
+
+.notice { background: #eaf6ee; border: 1px solid #bfe3cb; border-radius: 5px; padding: 6px 10px; margin: 8px 0; }
+.error { background: #fdecec; border: 1px solid #f0bcbc; border-radius: 5px; padding: 6px 10px; margin: 8px 0; color: var(--bad); }

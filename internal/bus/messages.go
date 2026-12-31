@@ -21,7 +21,8 @@ import (
 //	        archive  hide from pickers; cohorts keep it
 //	        restore  undo archive
 //	        merge    move the cohorts of Slug to MergeInto and archive Slug
-//	"other" can be neither archived nor merged away.
+//	        delete   remove Slug for good (v0.7); refused while a cohort uses it
+//	"other" can be neither archived, merged away nor deleted.
 type CategoryEdit struct {
 	Action      string  `json:"action"`
 	Slug        string  `json:"slug"`
@@ -187,6 +188,7 @@ const (
 	ActionArchive       = "archive"
 	ActionRestore       = "restore"
 	ActionMerge         = "merge"
+	ActionDelete        = "delete"
 	StatusPublished     = "published"
 	StatusNeedsReview   = "needs_review"
 	StatusRejected      = "rejected"
@@ -320,10 +322,31 @@ type QueryReply struct {
 
 // CategoryView is one category.
 type CategoryView struct {
-	Slug   string `json:"slug"`
-	Name   string `json:"name"`
-	Colour string `json:"colour"`
-	Glyph  string `json:"glyph"`
+	Slug        string `json:"slug"`
+	Name        string `json:"name"`
+	Colour      string `json:"colour"`
+	Glyph       string `json:"glyph"`
+	Description string `json:"description,omitempty"` // v0.7
+	SortOrder   int    `json:"sort_order,omitempty"`  // v0.7
+}
+
+// SettingEditEnabled is the key of the switch that allows editing in web
+// (Command Centre, Controls tab). A missing row means on.
+const SettingEditEnabled = "web.edit_enabled"
+
+// SettingSet sets a runtime setting (v0.7). Value is any JSON value.
+type SettingSet struct {
+	Key      string          `json:"key"`
+	Value    json.RawMessage `json:"value"`
+	EditedBy string          `json:"edited_by"`
+}
+
+// SettingView is one row of the settings query.
+type SettingView struct {
+	Key       string          `json:"key"`
+	Value     json.RawMessage `json:"value"`
+	UpdatedAt time.Time       `json:"updated_at"`
+	UpdatedBy string          `json:"updated_by,omitempty"`
 }
 
 // UsageParams are the params of the usage query.

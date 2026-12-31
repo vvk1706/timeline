@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: DB-COMPANION
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The operator's read-only view of the database, the counterpart of the Kafka

@@ -28,6 +28,9 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
 | `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete`, `replace` or `merge` (all with `id`) or `approve_all` (with `min`). `delete` calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database (v0.7). `replace` and `merge` (v0.7) call `Backend.ResolveDuplicate(id, replace)` for a candidate that repeats a cohort; the store refuses `approve` for such a candidate. A bad id gives 400, an unknown action 400. Redirects to `/agents#review` with a notice. Body limit 8 KB |
+| `GET /map/edit` | `mapEditForm` | Edit window of the Map tab (v0.7): the form of one row, `kind` = `category`, `entity`, `location`, `cohort` or `connection` (+ `sel` = cohort), `id` (slug for a category). 403 while editing is off |
+| `POST /map/edit/{kind}/save` | `mapEditSave` | Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off. Same `saveRow` as the Edit tab; `category` calls `Backend.SaveCategory` |
+| `POST /map/edit/{kind}/delete` | `mapEditDelete` | Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off. `category` calls `Backend.DeleteCategory` |
 | `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
 | `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
 | `POST /edit/{kind}/delete` | `editDelete` | Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, `Origin` check) |
@@ -109,6 +112,8 @@ Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections a
 | `Chat(conv)` / `Say(conv, by, text)` | `Say` runs a pretend agent: matches a topic pool and queues candidates with confidence; the history is in memory | `Say` publishes `chat.message.v1`; `Chat` queries `conversation` and adds the person's not yet stored messages for up to 10 minutes |
 | `Review` | changes the candidate's status; approved ones become published cohorts | `review.decide.v1` target `cohort`; clears caches |
 | `ResolveDuplicate(id, replace)` | settles a candidate that repeats a cohort: `replace` overwrites that cohort, otherwise it is merged; the candidate is removed (0.7) | `review.decide.v1` target `cohort`, decision `replace` or `merge`; clears caches; returns the store's refusal as an error |
+| `EditEnabled` | the switch of the mock (on) | store query `settings`, key `web.edit_enabled`, cached 3 s; no row = on (v0.7) |
+| `SaveCategory` / `DeleteCategory` | changes or removes the category in memory (a used one is refused) | `category.edit.v1` action `update` / `delete`; clears the category cache |
 | `ApproveAbove` | approves pending candidates `>= min` (never one that repeats a cohort) | `review.decide.v1` target `cohorts_above`; returns `count` |
 
 ### Caching in `remote.Backend`

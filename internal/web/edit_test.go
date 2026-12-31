@@ -37,7 +37,7 @@ func TestEditTabHasMapLayoutAndTab(t *testing.T) {
 		t.Fatal(rec.Code)
 	}
 	for _, want := range []string{`href="/edit" class="active"`, `<svg class="map"`, `action="/edit" class="query"`,
-		`name="cat" value="war"`, "Matching cohorts (75)", "Editing as <b>local-editor</b>", "Choose a cohort on the map"} {
+		`name="cat" value="war"`, "Cohorts (75)", "Editing as <b>local-editor</b>", "Choose a cohort on the map"} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}

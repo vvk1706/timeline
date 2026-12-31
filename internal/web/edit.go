@@ -52,12 +52,6 @@ type dictRow struct {
 	Sel      bool
 }
 
-type connRow struct {
-	model.Connection
-	Href string
-	Sel  bool
-}
-
 type editView struct {
 	Editor string
 	Mode   string // cohort | new | entity | location | connection
@@ -150,7 +144,7 @@ func (s *Server) renderEdit(w http.ResponseWriter, code int, qv url.Values, ov *
 	matches := q.Filter(all)
 	sel := atoi(qv.Get("sel"))
 
-	d := pageData{Tab: "edit", Base: "/edit", Q: q, Total: len(matches), Legend: s.legend(), Notice: qv.Get("notice")}
+	d := pageData{Tab: "edit", Base: "/edit", Q: q, Total: len(matches), Legend: s.legend(), Notice: qv.Get("notice"), EditOn: s.be.EditEnabled()}
 	s.buildLists(&d, q, all)
 	d.Chips = s.chips(d.Base, qv, q)
 
@@ -381,10 +375,18 @@ func sameOrigin(r *http.Request) bool {
 	return err == nil && u.Host == r.Host
 }
 
-// editForm reads a posted form and the query it came from.
+// errEditOff is what a write gets while the Command Centre has editing switched off.
+const errEditOff = "editing is disabled in the Command Centre (Controls tab, Edit Enabled)"
+
+// editForm reads a posted form and the query it came from. It refuses the write
+// while editing is switched off.
 func (s *Server) editForm(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
 	if !sameOrigin(r) {
 		http.Error(w, "cross-site request refused", http.StatusForbidden)
+		return nil, false
+	}
+	if !s.be.EditEnabled() {
+		http.Error(w, errEditOff, http.StatusForbidden)
 		return nil, false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxEditBody)
@@ -420,28 +422,26 @@ func atoiAll(ss []string) []int {
 	return out
 }
 
-func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
-	back, ok := s.editForm(w, r)
-	if !ok {
-		return
-	}
-	f := r.PostForm
-	kind := r.PathValue("kind")
+// savedRow is the outcome of saving one posted row.
+type savedRow struct {
+	what string       // names the row in the notice
+	id   int          // id of the row that was created or changed
+	ov   editOverride // what the form shows again when the save is refused
+	err  error
+}
+
+// saveRow reads the posted form of a cohort, connection, entity or location
+// and stores it as the editor. ok is false for any other kind. The Edit tab and
+// the edit window of the Map tab both save through it.
+func (s *Server) saveRow(kind string, f url.Values) (r savedRow, ok bool) {
 	id := atoi(f.Get("id"))
-	var (
-		newID int
-		err   error
-		what  string
-		ov    editOverride
-	)
 	switch kind {
 	case "entity":
 		e := model.Entity{ID: id, Kind: f.Get("kind"), Name: strings.TrimSpace(f.Get("name")), Description: strings.TrimSpace(f.Get("description")),
 			Significance: atoi(f.Get("significance"))}
 		e.StartYear, e.EndYear = optYear(f.Get("start_year")), optYear(f.Get("end_year"))
-		ov.Entity, what = &e, "entity "+e.Name
-		newID, err = s.be.SaveEntity(s.editor, e)
-		back.Set("do", "entity")
+		r.ov.Entity, r.what = &e, "entity "+e.Name
+		r.id, r.err = s.be.SaveEntity(s.editor, e)
 	case "location":
 		l := model.Location{ID: id, Kind: f.Get("kind"), Name: strings.TrimSpace(f.Get("name")), Precision: f.Get("precision"),
 			Significance: atoi(f.Get("significance"))}
@@ -450,15 +450,14 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case strings.TrimSpace(f.Get("lon")) == "" && strings.TrimSpace(f.Get("lat")) == "":
 		case e1 != nil || e2 != nil:
-			err = fmt.Errorf("longitude and latitude must be numbers, or both empty")
+			r.err = fmt.Errorf("longitude and latitude must be numbers, or both empty")
 		default:
 			l.Lon, l.Lat, l.HasGeo = lon, lat, true
 		}
-		ov.Loc, what = &l, "location "+l.Name
-		if err == nil {
-			newID, err = s.be.SaveLocation(s.editor, l)
+		r.ov.Loc, r.what = &l, "location "+l.Name
+		if r.err == nil {
+			r.id, r.err = s.be.SaveLocation(s.editor, l)
 		}
-		back.Set("do", "location")
 	case "cohort":
 		c := model.Cohort{ID: id, Title: strings.TrimSpace(f.Get("title")), Summary: strings.TrimSpace(f.Get("summary")),
 			Category: f.Get("category"), Source: strings.TrimSpace(f.Get("source")), Significance: atoi(f.Get("significance")),
@@ -479,17 +478,14 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 			cf.MoreLocs[v] = true
 		}
 		cf.YearTo, cf.Exists = c.YearTo, id > 0
-		ov.Cohort, what = &cf, "cohort "+c.Title
+		r.ov.Cohort, r.what = &cf, "cohort "+c.Title
 		switch {
 		case c.Year == 0:
-			err = fmt.Errorf("the year must be a whole number (BCE is negative, there is no year 0)")
+			r.err = fmt.Errorf("the year must be a whole number (BCE is negative, there is no year 0)")
 		case cf.MainEnt == 0 || cf.MainLoc == 0:
-			err = fmt.Errorf("choose the main entity and the main location")
+			r.err = fmt.Errorf("choose the main entity and the main location")
 		default:
-			newID, err = s.be.SaveCohort(s.editor, c)
-		}
-		if id == 0 {
-			back.Set("do", "new")
+			r.id, r.err = s.be.SaveCohort(s.editor, c)
 		}
 	case "connection":
 		sel := atoi(f.Get("sel"))
@@ -503,27 +499,52 @@ func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
 		} else {
 			role, k.From, k.To = "from", sel, other
 		}
-		ov.Conn, ov.Role, what = &k, role, "connection"
+		r.ov.Conn, r.ov.Role, r.what = &k, role, "connection"
 		if other == 0 {
-			err = fmt.Errorf("choose the cohort at the other end")
+			r.err = fmt.Errorf("choose the cohort at the other end")
 		} else {
-			newID, err = s.be.SaveConnection(s.editor, k)
+			r.id, r.err = s.be.SaveConnection(s.editor, k)
 		}
-		back.Set("sel", strconv.Itoa(sel))
+	default:
+		return r, false
+	}
+	return r, true
+}
+
+func (s *Server) editSave(w http.ResponseWriter, r *http.Request) {
+	back, ok := s.editForm(w, r)
+	if !ok {
+		return
+	}
+	f := r.PostForm
+	kind := r.PathValue("kind")
+	id := atoi(f.Get("id"))
+	res, known := s.saveRow(kind, f)
+	if !known {
+		http.NotFound(w, r)
+		return
+	}
+	switch kind {
+	case "entity", "location":
+		back.Set("do", kind)
+	case "cohort":
+		if id == 0 {
+			back.Set("do", "new")
+		}
+	case "connection":
+		back.Set("sel", strconv.Itoa(atoi(f.Get("sel"))))
 		back.Set("do", "connection")
 		if id > 0 {
 			back.Set("id", strconv.Itoa(id))
 		}
-	default:
-		http.NotFound(w, r)
+	}
+	if res.err != nil {
+		res.ov.Err = cleanErr(res.err).Error()
+		s.renderEdit(w, http.StatusUnprocessableEntity, back, &res.ov)
 		return
 	}
-	if err != nil {
-		ov.Err = cleanErr(err).Error()
-		s.renderEdit(w, http.StatusUnprocessableEntity, back, &ov)
-		return
-	}
-	notice := fmt.Sprintf("Saved %s (by %s).", strings.TrimSpace(what), s.editor)
+	newID := res.id
+	notice := fmt.Sprintf("Saved %s (by %s).", strings.TrimSpace(res.what), s.editor)
 	switch kind {
 	case "cohort":
 		back.Set("sel", strconv.Itoa(newID))

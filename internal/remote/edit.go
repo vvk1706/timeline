@@ -187,3 +187,38 @@ func (b *Backend) Delete(by, target string, id int, withConnections bool) error 
 	_, err := b.command(typ, bus.RowDelete{ID: int64(id), EditedBy: by, WithConnections: withConnections})
 	return err
 }
+
+// EditEnabled reports whether editing is switched on in the Command Centre
+// (setting web.edit_enabled; no row means on). When the store cannot be asked,
+// the last known answer stands.
+func (b *Backend) EditEnabled() bool {
+	return !b.editOff.get(settingTTL, b.log, "settings", func() (bool, error) {
+		var rows []bus.SettingView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindSettings}, &rows, queryTimeout); err != nil {
+			return false, err
+		}
+		for _, r := range rows {
+			var on bool
+			if r.Key == bus.SettingEditEnabled && json.Unmarshal(r.Value, &on) == nil {
+				return !on, nil
+			}
+		}
+		return false, nil
+	})
+}
+
+// SaveCategory changes the name, description, colour, glyph and order of a category as the person by.
+func (b *Backend) SaveCategory(by string, c model.Category) error {
+	u := bus.CategoryEdit{Action: bus.ActionUpdate, Slug: c.Slug, Name: &c.Name, Description: &c.Description,
+		Colour: &c.Colour, Glyph: &c.Glyph, SortOrder: &c.SortOrder}
+	_, err := b.command(bus.TypeCategoryEdit, u)
+	b.cats.clear()
+	return err
+}
+
+// DeleteCategory removes a category that no cohort uses.
+func (b *Backend) DeleteCategory(by, slug string) error {
+	_, err := b.command(bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: slug})
+	b.cats.clear()
+	return err
+}

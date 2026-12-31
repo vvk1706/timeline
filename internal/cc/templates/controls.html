@@ -7,7 +7,23 @@
       Command Centre administers runtime settings, LLM provider budgets, job dispatch, and dead-letter queues solely via Kafka messages. In Stage 1, these controls are mocked.
     </p>
 
+    {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+    {{if .Err}}<p class="error" role="alert">{{.Err}}</p>{{end}}
+
     <div class="controls-grid">
+      <div class="control-box" id="edit-enabled">
+        <h3>Edit Enabled</h3>
+        <p>Allows editing in web: double-clicking a line of a list on the Map tab opens the edit window, and the Edit tab accepts saves and deletes. Switched off, web shows and changes nothing. Stored as the setting <code>web.edit_enabled</code>.</p>
+        <div>Editing in web: {{if .EditEnabled}}<span class="status-badge ok">Enabled</span>{{else}}<span class="status-badge bad">Disabled</span>{{end}}</div>
+        <form method="post" action="/controls/edit" style="margin-top: 8px;">
+          {{if .EditEnabled}}
+          <button class="btn danger" type="submit" name="enabled" value="off">Disable editing</button>
+          {{else}}
+          <button class="btn primary" type="submit" name="enabled" value="on">Enable editing</button>
+          {{end}}
+        </form>
+      </div>
+
       <div class="control-box">
         <h3>LLM Provider Settings</h3>
         <p>Model selection, token budgets, and temperature parameters.</p>

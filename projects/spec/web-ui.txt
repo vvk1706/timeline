@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - WEB UI (PAGES, MAP, QUERY PANEL, GAUGE, SCRIPTS)
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 What the user sees and how it behaves: layout, the Map tab, the query panel,
@@ -60,11 +60,12 @@ CONTENTS
   4  Time gauge
   5  Map interaction
   6  Edit tab
-  7  Agents tab
-  8  Legend
-  9  Rules for HTML and JavaScript
-  10  Assets
-  11  Presentation target (planned)
+  7  Edit window of the Map tab
+  8  Agents tab
+  9  Legend
+  10  Rules for HTML and JavaScript
+  11  Assets
+  12  Presentation target (planned)
 
 
 -------------------------------------------------------------------------------
@@ -79,7 +80,7 @@ One page frame for the three tabs (layout.html):
     +------------------------------------------------------------------------------+
     | Chronomap   [ Map ] [ Edit ] [ Agents (n) ]                                   |  header
     +------------------------------------------+-----------------------------------+
-    |                                          |  side panel (380 px)               |
+    |                                          |  side panel (rest of the width)     |
     |   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
     |   zoom +  -  home                        |              cohorts               |
     |   Legend                                 |  Edit tab:   Query, Matching       |
@@ -89,8 +90,11 @@ One page frame for the three tabs (layout.html):
 
   - The gauge is the first row of the header and spans its whole width; the
     title and tabs sit below it. It exists on both tabs.
-  - The body is two columns: the map column and a 380 px side panel. Both
-    scroll on their own; the page itself does not.
+  - The body is two columns: the map column and a side panel (0.7: the map is
+    drawn 10% smaller than before and the side panel takes all the width the
+    map leaves, about 418 px plus 10% of the map width; the results list and
+    the editor lists are 10% taller). Both scroll on their own; the page itself
+    does not.
   - Under 900 px wide the columns stack, the page scrolls normally, and the
     lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480
     px).
@@ -348,7 +352,67 @@ Rules of the forms:
 
 
 -------------------------------------------------------------------------------
-7. AGENTS TAB
+7. EDIT WINDOW OF THE MAP TAB
+-------------------------------------------------------------------------------
+
+(0.7, built.) On the Map tab a double-click on any line of the five lists opens
+a pop-up window that edits that row:
+
+  +-----------------------------+------------+--------------------------------+
+  | List                        | Opens      | Every field of the row         |
+  +=============================+============+================================+
+  | Categories                  | category   | name, description, colour,     |
+  |                             |            | glyph, order (the slug is      |
+  |                             |            | fixed)                         |
+  +-----------------------------+------------+--------------------------------+
+  | Entities                    | entity     | name, kind, description, start |
+  |                             |            | year, end year, significance   |
+  +-----------------------------+------------+--------------------------------+
+  | Locations                   | location   | name, kind, longitude,         |
+  |                             |            | latitude, precision,           |
+  |                             |            | significance                   |
+  +-----------------------------+------------+--------------------------------+
+  | Cohorts                     | cohort     | title, summary, category,      |
+  |                             |            | year, to year, significance,   |
+  |                             |            | source URL, main and further   |
+  |                             |            | entities, main and further     |
+  |                             |            | locations                      |
+  +-----------------------------+------------+--------------------------------+
+  | Connections (of the         | connection | which end the cohort is,       |
+  | selected cohort)            |            | direction, other cohort,       |
+  |                             |            | category, description, effect, |
+  |                             |            | reverse effect                 |
+  +-----------------------------+------------+--------------------------------+
+
+The window has three options: *Save* (writes the row and reloads the page),
+*Cancel* (closes it, nothing changes) and *Delete* (asks "Delete ...?", then
+removes the row). A refused save comes back as the same window with what was
+typed and the reason in red; a refused delete shows the reason in the window.
+The rules are the store's, the same as on the Edit tab: a cohort with
+connections is deleted with them (the question names the number), an entity or
+a location that cohorts use is refused, a category that cohorts use is refused,
+and the category other cannot be deleted. Every change is stamped with the
+configured editor id (D11 [principles-goals.txt, section 6]).
+
+How it works: each list line carries data-edit (kind) and data-key (id, or slug
+for a category); an entity or location name without a dictionary row has no
+hook. map.js listens for dblclick, fetches GET /map/edit?kind=...&id=... (and
+sel=<cohort> for a connection) and shows the returned form in a <dialog>; Save
+posts to POST /map/edit/{kind}/save (204 = done, 422 = the window again),
+Delete to POST /map/edit/{kind}/delete (204 or 409 with the reason). Both posts
+have a 64 KB limit and the Origin check. Without scripts a double-click does
+nothing; the Edit tab remains the form route. The rows are loaded fresh on
+every window, so it never shows stale data.
+
+Edit Enabled. The window and every write are governed by the switch on the
+Controls tab of the command-center [command-center.txt, section 4]. Off: the
+Map page carries no data-edit and no <dialog>, GET /map/edit and all POST
+/map/edit/... and POST /edit/... answer 403 (reading the Edit tab still works).
+Web asks the store for the setting (cached 3 s).
+
+
+-------------------------------------------------------------------------------
+8. AGENTS TAB
 -------------------------------------------------------------------------------
 
 Today this tab is a stand-in for the Agent Console. With the store behind web,
@@ -396,12 +460,12 @@ KAFKA_BROKERS the mock agent answers. It already has the final structure:
     show their state. A candidate that repeats a cohort already in the database
     (0.7) is marked already existed with a link "view the existing cohort #N"
     (the card on the Map tab); instead of Accept it has Replace (the existing
-    cohort takes the candidate's text, dates and links) and Merge (the existing
-    cohort keeps its text and gets the candidate's links and sources), besides
-    Reject and Delete; the candidate is removed by Replace and Merge, and a
-    notice says what happened. "Approve all" with a confidence threshold (90,
-    80, 70 or 50 percent) approves in bulk and shows a notice; it leaves such
-    candidates alone. Approved candidates appear on the Map tab.
+    cohort takes the candidate's text, dates and links), besides Reject and
+    Delete; the candidate is removed by Replace, and a notice says what
+    happened. There is no Merge button (the store still accepts the merge
+    decision). "Approve all" with a confidence threshold (90, 80, 70 or 50
+    percent) approves in bulk and shows a notice; it leaves such candidates
+    alone. Approved candidates appear on the Map tab.
   - Posts redirect (303) back to the anchor of the chat or review; "Complete
     dialog" returns to #chat-end.
 
@@ -415,7 +479,7 @@ on map" for one job's results.
 
 
 -------------------------------------------------------------------------------
-8. LEGEND
+9. LEGEND
 -------------------------------------------------------------------------------
 
 A collapsible block under the map listing every category with its glyph, plus
@@ -424,7 +488,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-9. RULES FOR HTML AND JAVASCRIPT
+10. RULES FOR HTML AND JAVASCRIPT
 -------------------------------------------------------------------------------
 
   - R1. Every feature must work with JavaScript off, using links, forms, SVG
@@ -434,22 +498,23 @@ category list.
     framework, no build step, no inline script, no third-party code. Each has a
     size budget:
 
-  +----------+----------------------------+--------+--------------------------+
-  | Script   | Purpose                    | Size   | Budget                   |
-  +==========+============================+========+==========================+
-  | app.js   | Live search in the three   | 2.4 KB | 3 KB (a test enforces    |
-  |          | lists; drops the search    |        | it)                      |
-  |          | text on submit; marks the  |        |                          |
-  |          | page with the class js.    |        |                          |
-  +----------+----------------------------+--------+--------------------------+
-  | map.js   | Zoom and pan, live query,  | 9.2 KB | 10 KB                    |
-  |          | selection, hover link. On  |        |                          |
-  |          | the Edit tab it leaves     |        |                          |
-  |          | clicks on markers and rows |        |                          |
-  |          | to the page load.          |        |                          |
-  +----------+----------------------------+--------+--------------------------+
-  | gauge.js | Time gauge.                | 5.0 KB | 6 KB                     |
-  +----------+----------------------------+--------+--------------------------+
+  +----------+-----------------------------+---------+------------------------+
+  | Script   | Purpose                     | Size    | Budget                 |
+  +==========+=============================+=========+========================+
+  | app.js   | Live search in the three    | 2.4 KB  | 3 KB (a test enforces  |
+  |          | lists; drops the search     |         | it)                    |
+  |          | text on submit; marks the   |         |                        |
+  |          | page with the class js.     |         |                        |
+  +----------+-----------------------------+---------+------------------------+
+  | map.js   | Zoom and pan, live query,   | 13.7 KB | 14 KB                  |
+  |          | selection, hover link; the  |         |                        |
+  |          | edit window (double-click,  |         |                        |
+  |          | 0.7). On the Edit tab it    |         |                        |
+  |          | leaves clicks on markers    |         |                        |
+  |          | and rows to the page load.  |         |                        |
+  +----------+-----------------------------+---------+------------------------+
+  | gauge.js | Time gauge.                 | 5.0 KB  | 6 KB                   |
+  +----------+-----------------------------+---------+------------------------+
 
   - R3. No third-party scripts or CDNs. System font stack.
   - R4. Prefer platform features: <details>, <dialog>, :has(), CSS animations,
@@ -470,7 +535,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-10. ASSETS
+11. ASSETS
 -------------------------------------------------------------------------------
 
 Embedded in the binary from internal/web/static/: style.css (11 KB), app.js,
@@ -478,7 +543,7 @@ map.js, gauge.js. Served from /static/. The favicon is a data URI.
 
 
 -------------------------------------------------------------------------------
-11. PRESENTATION TARGET (PLANNED)
+12. PRESENTATION TARGET (PLANNED)
 -------------------------------------------------------------------------------
 
 From the original design, still the direction: connections between cohorts (a

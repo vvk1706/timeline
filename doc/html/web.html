@@ -90,6 +90,21 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code>, <code>replace</code> or <code>merge</code> (all with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). <code>delete</code> calls <code>Backend.Delete(editor, "cohort", id, true)</code> and removes the candidate, its links and its connections from the database (v0.7). <code>replace</code> and <code>merge</code> (v0.7) call <code>Backend.ResolveDuplicate(id, replace)</code> for a candidate that repeats a cohort; the store refuses <code>approve</code> for such a candidate. A bad id gives 400, an unknown action 400. Redirects to <code>/agents#review</code> with a notice. Body limit 8 KB</td>
 </tr>
 <tr>
+<td><code>GET /map/edit</code></td>
+<td><code>mapEditForm</code></td>
+<td>Edit window of the Map tab (v0.7): the form of one row, <code>kind</code> = <code>category</code>, <code>entity</code>, <code>location</code>, <code>cohort</code> or <code>connection</code> (+ <code>sel</code> = cohort), <code>id</code> (slug for a category). 403 while editing is off</td>
+</tr>
+<tr>
+<td><code>POST /map/edit/{kind}/save</code></td>
+<td><code>mapEditSave</code></td>
+<td>Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off. Same <code>saveRow</code> as the Edit tab; <code>category</code> calls <code>Backend.SaveCategory</code></td>
+</tr>
+<tr>
+<td><code>POST /map/edit/{kind}/delete</code></td>
+<td><code>mapEditDelete</code></td>
+<td>Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off. <code>category</code> calls <code>Backend.DeleteCategory</code></td>
+</tr>
+<tr>
 <td><code>GET /edit</code></td>
 <td><code>editPage</code></td>
 <td>Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations</td>
@@ -248,6 +263,16 @@ Sub-tabs: <strong>Cohort</strong>, <strong>New cohort</strong>, <strong>Entities
 <td><code>ResolveDuplicate(id, replace)</code></td>
 <td>settles a candidate that repeats a cohort: <code>replace</code> overwrites that cohort, otherwise it is merged; the candidate is removed (0.7)</td>
 <td><code>review.decide.v1</code> target <code>cohort</code>, decision <code>replace</code> or <code>merge</code>; clears caches; returns the store's refusal as an error</td>
+</tr>
+<tr>
+<td><code>EditEnabled</code></td>
+<td>the switch of the mock (on)</td>
+<td>store query <code>settings</code>, key <code>web.edit_enabled</code>, cached 3 s; no row = on (v0.7)</td>
+</tr>
+<tr>
+<td><code>SaveCategory</code> / <code>DeleteCategory</code></td>
+<td>changes or removes the category in memory (a used one is refused)</td>
+<td><code>category.edit.v1</code> action <code>update</code> / <code>delete</code>; clears the category cache</td>
 </tr>
 <tr>
 <td><code>ApproveAbove</code></td>

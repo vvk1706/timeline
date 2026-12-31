@@ -211,8 +211,12 @@ TEST_DB_URL=postgres://chronomap@127.0.0.1:5432/chronomap go test ./internal/sto
 <td>none (single local user, <code>EDITOR_ID</code> label, ports bound to loopback)</td>
 </tr>
 <tr>
-<td>Settings and saved views</td>
-<td>tables only</td>
+<td>Settings</td>
+<td>done for one key (v0.7): <code>setting.set.v1</code> writes <code>web.edit_enabled</code>, query <code>settings</code> reads it</td>
+</tr>
+<tr>
+<td>Saved views</td>
+<td>table only</td>
 </tr>
 </tbody>
 </table>
@@ -244,7 +248,7 @@ TEST_DB_URL=postgres://chronomap@127.0.0.1:5432/chronomap go test ./internal/sto
 <li><strong>Command Centre limits.</strong> Its tables show the newest 200 rows with no paging or filter (the Dialogs table is not paged, store limit 5000). Agent health is held in memory, so after a restart of the Command Centre every agent is Offline for up to 30 s, and an agent that never called the model (the resolver) shows 0 tokens. Connections are fetched with one query per cohort.</li>
 <li><strong>Gemini failures.</strong> A <code>429 RESOURCE_EXHAUSTED</code> (quota) can stop a research job, and the concierge JSON is occasionally cut off at the token limit; the person then sees "the language model did not answer" and asks again.</li>
 <li><strong>Image tag reuse.</strong> Rebuilt images keep the tag <code>0.7</code>; Kubernetes (<code>imagePullPolicy: IfNotPresent</code>) needs a manual <code>kubectl rollout restart</code>. The k8s Makefile default <code>CONTEXT=orbstack</code> may not exist; pass <code>CONTEXT=kind-mk</code> or your own.</li>
-<li><strong>Controls are not wired.</strong> The Controls tab of the Command Centre is a mock; agent controls (<code>agent.control</code>), settings and DLQ inspection and replay are planned.</li>
+<li><strong>Controls are mostly not wired.</strong> Only <strong>Edit Enabled</strong> works (v0.7, setting <code>web.edit_enabled</code>). The rest of the Controls tab of the Command Centre is a mock; agent controls (<code>agent.control</code>), other settings, the <code>settings.changed</code> topic and DLQ inspection and replay are planned. Web sees a change of the switch within about 3 s (its cache), not at once.</li>
 </ol>
 <h2 id="conventions-used-in-the-code">Conventions used in the code</h2>
 <ul>

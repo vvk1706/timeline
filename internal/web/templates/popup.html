@@ -1,0 +1,131 @@
+{{define "popup"}}<form class="editform popform" method="post" action="/map/edit/{{.Kind}}/save" data-confirm="{{.Confirm}}">
+  <h2>{{.Title}}</h2>
+  {{if .EditBy}}<p class="tag">Last edited by hand: <b>{{.EditBy}}</b> at {{stamp .EditAt}}</p>{{else}}<p class="tag">Not edited by hand. Changes are saved as <b>{{.Editor}}</b>.</p>{{end}}
+  <p class="error poperr" role="alert"{{if not .Err}} hidden{{end}}>{{if .Err}}Not saved: {{.Err}}{{end}}</p>
+
+  {{if eq .Kind "category"}}
+  <input type="hidden" name="slug" value="{{.Slug}}">
+  <div class="row">
+    <label>Name <input type="text" name="name" value="{{.Cat.Name}}" required maxlength="300"></label>
+    <label>Slug <input type="text" value="{{.Cat.Slug}}" disabled></label>
+  </div>
+  <label>Description (shown to the extractor) <textarea name="description" rows="3" maxlength="4000">{{.Cat.Description}}</textarea></label>
+  <div class="row">
+    <label>Colour <input type="color" name="colour" value="{{.Cat.Colour}}"></label>
+    <label>Glyph
+      <select name="glyph">{{range .Glyphs}}<option{{if eq . $.Cat.Glyph}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+    <label>Order <input type="number" name="sort_order" value="{{.Cat.SortOrder}}"></label>
+  </div>
+  {{end}}
+
+  {{if eq .Kind "entity"}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  <div class="row">
+    <label>Name <input type="text" name="name" value="{{.Ent.Name}}" required maxlength="300"></label>
+    <label>Kind
+      <select name="kind">{{range .Kinds}}<option{{if eq . $.Ent.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+  </div>
+  <label>Description <textarea name="description" rows="3" maxlength="2000">{{.Ent.Description}}</textarea></label>
+  <div class="row">
+    <label>Start year <input type="number" name="start_year" value="{{if .Ent.StartYear}}{{.Ent.StartYear}}{{end}}"></label>
+    <label>End year <input type="number" name="end_year" value="{{if .Ent.EndYear}}{{.Ent.EndYear}}{{end}}"></label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Ent.Significance}}"></label>
+  </div>
+  {{end}}
+
+  {{if eq .Kind "location"}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  <div class="row">
+    <label>Name <input type="text" name="name" value="{{.Loc.Name}}" required maxlength="300"></label>
+    <label>Kind
+      <select name="kind">{{range .Kinds}}<option{{if eq . $.Loc.Kind}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+  </div>
+  <div class="row">
+    <label>Longitude <input type="text" name="lon" inputmode="decimal" value="{{if .Loc.HasGeo}}{{.Loc.Lon}}{{end}}" placeholder="12.4964"></label>
+    <label>Latitude <input type="text" name="lat" inputmode="decimal" value="{{if .Loc.HasGeo}}{{.Loc.Lat}}{{end}}" placeholder="41.9028"></label>
+    <label>Precision
+      <select name="precision">{{range .Precs}}<option{{if eq . $.Loc.Precision}} selected{{end}}>{{.}}</option>{{end}}</select>
+    </label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Loc.Significance}}"></label>
+  </div>
+  {{end}}
+
+  {{if eq .Kind "cohort"}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  {{if .WithConn}}<input type="hidden" name="with_connections" value="yes">{{end}}
+  <label>Title <input type="text" name="title" value="{{.Form.Title}}" required maxlength="300"></label>
+  <label>Summary <textarea name="summary" rows="4" required maxlength="4000">{{.Form.Summary}}</textarea></label>
+  <div class="row">
+    <label>Category
+      <select name="category">{{range .Cats}}<option value="{{.Slug}}"{{if eq .Slug $.Form.Category}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+    </label>
+    <label>Year (BCE &lt; 0) <input type="number" name="year" value="{{if .Form.Year}}{{.Form.Year}}{{end}}" required></label>
+    <label>To year (optional) <input type="number" name="year_to" value="{{if .Form.YearTo}}{{.Form.YearTo}}{{end}}"></label>
+    <label>Significance 0-100 <input type="number" name="significance" min="0" max="100" value="{{.Form.Significance}}"></label>
+  </div>
+  <label>Source URL (adds a source; empty keeps the current ones)
+    <input type="text" name="source" value="" placeholder="https://..."></label>
+  {{if .Form.Source}}<p class="meta">Current source: {{.Form.Source}}</p>{{end}}
+  <fieldset>
+    <legend>Entities</legend>
+    <label>Main entity
+      <select name="ent" required><option value="">- choose -</option>
+        {{range .Ents}}<option value="{{.ID}}"{{if eq .ID $.Form.MainEnt}} selected{{end}}>{{.Name}} ({{.Kind}})</option>{{end}}
+      </select>
+    </label>
+    <details><summary>More entities</summary>
+      <ul class="picks">{{range .Ents}}<li><label><input type="checkbox" name="ents" value="{{.ID}}"{{if index $.Form.MoreEnts .ID}} checked{{end}}> {{.Name}}</label></li>{{end}}</ul>
+    </details>
+  </fieldset>
+  <fieldset>
+    <legend>Locations</legend>
+    <label>Main location (shown on the map)
+      <select name="loc" required><option value="">- choose -</option>
+        {{range .Locs}}<option value="{{.ID}}"{{if eq .ID $.Form.MainLoc}} selected{{end}}>{{.Name}}{{if not .HasGeo}} (no point){{end}}</option>{{end}}
+      </select>
+    </label>
+    <details><summary>More locations</summary>
+      <ul class="picks">{{range .Locs}}<li><label><input type="checkbox" name="locs" value="{{.ID}}"{{if index $.Form.MoreLocs .ID}} checked{{end}}> {{.Name}}</label></li>{{end}}</ul>
+    </details>
+  </fieldset>
+  {{end}}
+
+  {{if eq .Kind "connection"}}
+  <input type="hidden" name="id" value="{{.ID}}">
+  <input type="hidden" name="sel" value="{{.Sel}}">
+  <div class="row">
+    <label>"{{.SelName}}" is the
+      <select name="role">
+        <option value="from"{{if eq .Role "from"}} selected{{end}}>from end (cause)</option>
+        <option value="to"{{if eq .Role "to"}} selected{{end}}>to end (effect)</option>
+      </select>
+    </label>
+    <label>Direction
+      <select name="direction">
+        <option value="forward"{{if ne .Conn.Direction "both"}} selected{{end}}>one way</option>
+        <option value="both"{{if eq .Conn.Direction "both"}} selected{{end}}>both ways</option>
+      </select>
+    </label>
+  </div>
+  <label>Other cohort
+    <select name="other" required><option value="">- choose -</option>
+      {{range .Others}}<option value="{{.ID}}"{{if or (and (eq $.Role "from") (eq .ID $.Conn.To)) (and (eq $.Role "to") (eq .ID $.Conn.From))}} selected{{end}}>{{.Title}} ({{year .Year}})</option>{{end}}
+    </select>
+  </label>
+  <label>Category
+    <select name="category">{{range .ConnCats}}<option value="{{.Slug}}"{{if eq .Slug $.Conn.Category}} selected{{end}}>{{.Name}}</option>{{end}}</select>
+  </label>
+  <label>Description <textarea name="description" rows="2" required maxlength="2000">{{.Conn.Description}}</textarea></label>
+  <label>Effect <textarea name="effect" rows="2" required maxlength="2000">{{.Conn.Effect}}</textarea></label>
+  <label>Effect in the other direction (both ways only) <textarea name="effect_reverse" rows="2" maxlength="2000">{{.Conn.EffectReverse}}</textarea></label>
+  {{end}}
+
+  <div class="actions popactions">
+    <button type="submit" class="btn primary">Save</button>
+    <button type="button" class="btn" data-act="cancel">Cancel</button>
+    <button type="button" class="btn bad" data-act="delete">Delete</button>
+  </div>
+</form>{{end}}

@@ -73,7 +73,7 @@ func (r *resolver) handle(ctx context.Context, _ string, env bus.Envelope) error
 		case err == nil:
 			titles = append(titles, cand.Title)
 			if res.DuplicateOf != 0 {
-				repeats++ // it repeats a cohort in the database; the person chooses replace, merge, reject or delete
+				repeats++ // it repeats a cohort in the database; the person chooses replace, reject or delete
 			}
 			if cand.Confidence < 0.5 {
 				setAside++
@@ -93,7 +93,7 @@ func (r *resolver) handle(ctx context.Context, _ string, env bus.Envelope) error
 		summary += fmt.Sprintf(", %d were set aside as too uncertain", setAside)
 	}
 	if repeats > 0 {
-		summary += fmt.Sprintf(" (%d of them already exist in the database: replace or merge them)", repeats)
+		summary += fmt.Sprintf(" (%d of them already exist in the database: replace, reject or delete them)", repeats)
 	}
 	if len(existing) > 0 {
 		summary += fmt.Sprintf(", %d were already waiting for review and were not proposed again (%s)", len(existing), clip(strings.Join(existing, "; "), 300))

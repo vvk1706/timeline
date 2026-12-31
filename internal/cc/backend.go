@@ -77,6 +77,11 @@ type Backend interface {
 	Conversations() []bus.ConversationRow
 	Messages() []bus.MessageRow
 	AgentLogs() []bus.AgentLogRow
+
+	// EditEnabled reports the switch that allows editing in web (setting
+	// web.edit_enabled, on when never set); SetEditEnabled flips it as the person by.
+	EditEnabled() bool
+	SetEditEnabled(on bool, by string) error
 }
 
 // Timeouts and TTLs.
@@ -110,6 +115,31 @@ type RemoteBackend struct {
 	locsCache cache[[]model.Location]
 	cohCache  cache[[]model.Cohort]
 	connCache cache[[]model.Connection]
+}
+
+// EditEnabled reads the setting from the store; no row means on. When the
+// store cannot be asked it reports on, the state of a system nobody has changed.
+func (b *RemoteBackend) EditEnabled() bool {
+	var rows []bus.SettingView
+	if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindSettings}, &rows, queryTimeout); err != nil {
+		b.log.Error("query settings", "err", err)
+		return true
+	}
+	for _, r := range rows {
+		var on bool
+		if r.Key == bus.SettingEditEnabled && json.Unmarshal(r.Value, &on) == nil {
+			return on
+		}
+	}
+	return true
+}
+
+// SetEditEnabled stores the switch through the store.
+func (b *RemoteBackend) SetEditEnabled(on bool, by string) error {
+	v, _ := json.Marshal(on)
+	_, err := b.req.Command(context.Background(), bus.TypeSettingSet,
+		bus.SettingSet{Key: bus.SettingEditEnabled, Value: v, EditedBy: by}, queryTimeout)
+	return err
 }
 
 // NewRemoteBackend creates a new RemoteBackend.

@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - BUILDING BLOCKS (CONTAINERS)
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 The container catalogue with status, the diagram, networks and ports, images

@@ -35,6 +35,8 @@ type Backend struct {
 	nextEnt  int
 	nextLoc  int
 	nextConn int
+
+	editOff bool // v0.7: editing switched off (the Command Centre does this on the real system)
 }
 
 // New returns a backend with seed data.
@@ -54,7 +56,11 @@ func New() *Backend {
 }
 
 // Categories returns the editable category list.
-func (b *Backend) Categories() []model.Category { return b.cats }
+func (b *Backend) Categories() []model.Category {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return append([]model.Category(nil), b.cats...)
+}
 
 // Cohorts returns a copy of the published cohorts.
 func (b *Backend) Cohorts() []model.Cohort {

@@ -231,7 +231,7 @@ can read them.
 
 ### Other
 
-* **`setting`** `key`, `value jsonb`, `updated_at`, `updated_by` - runtime configuration (LLM provider, model, budget); never secrets.
+* **`setting`** `key`, `value jsonb`, `updated_at`, `updated_by` - runtime configuration (LLM provider, model, budget); never secrets. Since v0.7 it holds one row written by the Command Centre through the store: `web.edit_enabled` (JSON `true` or `false`; no row means editing is on).
 * **`saved_view`** `slug`, `title`, `query`, `created_at` - saved searches. The snapshot feature was dropped from the design; the table remains.
 
 ## Time buckets

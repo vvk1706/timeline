@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - EVENT-DRIVEN DESIGN
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 Why Kafka is the only integration path, the topic catalogue (as created by

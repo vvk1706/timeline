@@ -6,6 +6,7 @@ import (
 	"html/template"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -46,6 +47,7 @@ func NewServer(be Backend) (*Server, error) {
 	s.mux.HandleFunc("GET /events", s.eventsPage)
 	s.mux.HandleFunc("GET /agents", s.agentsPage)
 	s.mux.HandleFunc("GET /controls", s.controlsPage)
+	s.mux.HandleFunc("POST /controls/edit", s.controlsEdit)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
@@ -191,7 +193,35 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) controlsPage(w http.ResponseWriter, r *http.Request) {
-	s.render(w, "layout.html", map[string]any{"Tab": "controls"})
+	s.render(w, "layout.html", map[string]any{"Tab": "controls", "EditEnabled": s.be.EditEnabled(),
+		"Notice": r.URL.Query().Get("notice"), "Err": r.URL.Query().Get("err")})
+}
+
+// editor is the id stamped on a change made here: the Command Centre has no login either (D11).
+const editor = "command-center"
+
+// controlsEdit switches editing in web on or off.
+func (s *Server) controlsEdit(w http.ResponseWriter, r *http.Request) {
+	if o := r.Header.Get("Origin"); o != "" {
+		if u, err := url.Parse(o); err != nil || u.Host != r.Host {
+			http.Error(w, "cross-site request refused", http.StatusForbidden)
+			return
+		}
+	}
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	on := r.PostForm.Get("enabled") == "on"
+	v := url.Values{}
+	if err := s.be.SetEditEnabled(on, editor); err != nil {
+		v.Set("err", "Not changed: "+err.Error())
+	} else if on {
+		v.Set("notice", "Editing in web is now enabled.")
+	} else {
+		v.Set("notice", "Editing in web is now disabled.")
+	}
+	http.Redirect(w, r, "/controls?"+v.Encode(), http.StatusSeeOther)
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, d any) {

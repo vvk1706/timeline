@@ -156,6 +156,15 @@ func (b *MockBackend) Dialog(id string) []DialogMessage {
 	}
 }
 
+// EditEnabled reports the switch of the mock web backend.
+func (b *MockBackend) EditEnabled() bool { return b.mock.EditEnabled() }
+
+// SetEditEnabled flips the switch of the mock web backend.
+func (b *MockBackend) SetEditEnabled(on bool, _ string) error {
+	b.mock.SetEditEnabled(on)
+	return nil
+}
+
 // Entities returns mock entities.
 func (b *MockBackend) Entities() []model.Entity {
 	return b.mock.Entities()

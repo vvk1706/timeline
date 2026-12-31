@@ -26,6 +26,7 @@ const (
 const (
 	cohortTTL   = 30 * time.Second
 	categoryTTL = 60 * time.Second
+	settingTTL  = 3 * time.Second // the Edit Enabled switch takes effect within seconds
 )
 
 // Backend implements web.Backend over the bus.
@@ -44,6 +45,7 @@ type Backend struct {
 	ents       cache[[]model.Entity]
 	locs       cache[[]model.Location]
 	connCats   cache[[]model.ConnCategory]
+	editOff    cache[bool] // v0.7: the Command Centre switch "web.edit_enabled", stored inverted so that the zero value means on
 
 	started time.Time // when this backend began; the time of the greeting
 
@@ -147,7 +149,7 @@ func (b *Backend) Categories() []model.Category {
 		}
 		out := make([]model.Category, len(rows))
 		for i, r := range rows {
-			out[i] = model.Category{Slug: r.Slug, Name: r.Name, Colour: r.Colour, Glyph: r.Glyph}
+			out[i] = model.Category{Slug: r.Slug, Name: r.Name, Colour: r.Colour, Glyph: r.Glyph, Description: r.Description, SortOrder: r.SortOrder}
 		}
 		return out, nil
 	})

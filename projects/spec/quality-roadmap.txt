@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - QUALITY, ROADMAP AND RISKS
- Project specification, version 0.7 (draft), 2026-12-27
+ Project specification, version 0.7 (draft), 2026-12-31
 ===============================================================================
 
 Non-functional requirements, the test strategy with what exists today, the
@@ -104,8 +104,8 @@ Measured earlier on the mock (single web container, 75 cohorts), which says
 nothing about the Kafka path: /map is 234 KB (215 KB before the Locations list,
 whose 57 rows add about 19 KB) and /agents 153 KB, both uncompressed (web does
 not gzip yet). The inline SVG is 148 KB, of which 124 KB is the base land path,
-so it is already at the 150 KB limit of rule R6 [web-ui.txt, section 9] with 75
-markers. Compression and a simpler base path (or a cached map.svg file) are
+so it is already at the 150 KB limit of rule R6 [web-ui.txt, section 10] with
+75 markers. Compression and a simpler base path (or a cached map.svg file) are
 needed before the marker count grows.
 
 

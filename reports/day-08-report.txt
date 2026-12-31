@@ -1,0 +1,95 @@
+DAY 08 REPORT - 2026-12-31
+Project: timeline
+Release: v0.7 (draft), commit v07.04. Working tree of the previous days committed: edit window
+         of the Map tab, Edit Enabled switch in the Command Centre, category delete, setting
+         table in use. Specifications and documents brought up to date, new use case in the
+         application map.
+
+SUMMARY
+Committed the code that had been waiting in the working tree: the edit window of the Map tab
+(double-click on a list line), the Edit Enabled control of the Command Centre, the commands
+and queries behind them, and the removal of the Merge button from the review list. The
+setting Edit Enabled travels from the Command Centre through Kafka to the store, is kept in
+the config database (table setting) and is read back by web, which then shows or hides every
+way of editing. The specifications and the documents in doc/ were updated for it, and the
+application map (doc/app-map.html) got a sixth use case that walks through this flow.
+
+ACTIVITIES
+
+1. Git state
+   - The local main was two commits behind origin/main (v07.02 added doc/app-map.html, v07.03
+     updated the documents to 0.7). The uncommitted work was stashed, main fast-forwarded and
+     the stash restored. Five files conflicted (doc/web.md and four generated pages in
+     doc/html). doc/web.md was merged by hand (the review row of v07.03 kept, the three
+     /map/edit routes added); the generated pages were taken from origin and rebuilt.
+
+2. Edit Enabled, the flow (code, already in the working tree, here checked and documented)
+   - Command Centre, Controls tab: box "Edit Enabled" with the state (Enabled or Disabled)
+     and one button. POST /controls/edit takes enabled=on or enabled=off, checks the Origin
+     header and calls Backend.SetEditEnabled.
+   - Bus: command setting.set.v1 {key, value (JSON), edited_by} on store.commands; query kind
+     settings; types SettingSet and SettingView; key constant web.edit_enabled.
+   - Store: settingSet upserts the row of table setting (key, value jsonb, updated_at,
+     updated_by). Any other key or a value that is not a boolean is refused as invalid. No
+     migration was needed: the table setting has existed since 0001.
+   - Web: remote.Backend.EditEnabled reads the query settings (cache 3 s; no row means on;
+     the last answer is kept if the store cannot be asked). While off, the Map page has no
+     data-edit hooks and no edit window, GET /map/edit and every POST /map/edit/... and
+     POST /edit/... answer 403, the Edit tab can still be read.
+   - No settings.changed topic: the 3 s cache is what makes the change reach web within seconds.
+
+3. Application map, use case 6 (doc/app-map.html)
+   - New use case "6. Switch editing off for web (setting)", ten steps: operator opens
+     Controls, cc reads the settings (query), operator clicks Disable editing, cc sends
+     setting.set.v1, store upserts the setting table, store confirms, web asks for the
+     setting, store answers, web stops offering and accepting edits.
+   - Supporting entries so every link of the new steps opens something: message type
+     setting.set.v1 (and query kind settings in query.run.v1); table setting; structs
+     SettingSet / SettingView; the Controls UI page (now sends setting.set.v1, reads
+     settings); command-center box (writes store.commands) and the topic store.commands
+     (producer cc, message type setting.set.v1).
+   - Checked with a small node script: the script block parses, there are 6 cases, and every
+     node, topic, message, UI page, table and struct named in the cases, topics, tables,
+     structs and UI definitions exists. The page was not opened in a browser.
+
+4. Specifications (projects/src, spec regenerated)
+   - apis: setting.set.v1 is now built (0.7), agent.control stays planned; query kind
+     settings added.
+   - store: command setting.set (built) and query settings described.
+   - specifications: "Changes in 0.7" has a bullet for Edit Enabled.
+   - command-center and web-ui already described the switch (written with the code).
+   - projects/build.py date 2026-12-31. "python3 projects/build.py": 19 documents, links OK.
+
+5. Documents (doc/, doc/html regenerated)
+   - kafka-messages: setting.set.v1 section, query kind settings, message table row, the
+     thirteen store commands, command-center as producer of setting.set.v1.
+   - command-center: Controls row (Edit Enabled working, rest mock), route POST /controls/edit,
+     limits. development: known gap 20 and the status table. database: setting table. overview:
+     setting is no longer unused. web.md carries the /map/edit routes and EditEnabled.
+   - "python3 doc/build.py" ran; architecture, data-classes and deployment pages only changed
+     through Mermaid rendering and were restored to the committed version.
+
+6. Checks
+   - "gofmt -l", "go vet ./..." and "go test ./... -count=1": all pass. The store database
+     tests (TestDBSettingSet, TestDBCategoryDelete, ...) need TEST_DB_URL and were not run.
+   - The containers on this machine were not rebuilt or redeployed today: they still run the
+     images of day 07, so the Edit Enabled control and the Map edit window are not live yet
+     on Docker or Kubernetes.
+
+CURRENT STATE
+   - main holds v07.01 to v07.03 from origin plus v07.04 (this commit), pushed to origin.
+   - Docker and kind-mk run the images of day 07 (chronomap-*:0.7, built before this code).
+     Rebuild with "docker compose up -d --build --force-recreate web store command-center"
+     and, for Kubernetes, "make CONTEXT=kind-mk image" then "make CONTEXT=kind-mk up" and a
+     rollout restart (same tag 0.7, imagePullPolicy IfNotPresent).
+   - No database migration is needed for this change.
+
+OPEN POINTS
+   - The Edit Enabled flow was verified by unit tests and the build scripts only, not by a live
+     run: click Disable editing on http://127.0.0.1:8087/controls after redeploying and check
+     that http://127.0.0.1:8086/map loses its edit hooks within about 3 s.
+   - The category delete command and the store database tests need a database (TEST_DB_URL).
+   - Web sees the switch only after its 3 s cache expires; there is no push (settings.changed
+     is still planned), and a store outage leaves web on its last answer.
+   - Only the key web.edit_enabled is accepted; the other Controls boxes remain mocks.
+   - Stage 2 items stand: agent.control, further settings, DLQ inspection and replay.
