@@ -68,23 +68,17 @@ func TestMapDrawsConnectionLinesAndHidesThem(t *testing.T) {
 func TestAgentsFindConnectionsThenAcceptAndReject(t *testing.T) {
 	be, h := newTestServer(t)
 	_, body := do(h, "GET", "/agents", nil)
-	for _, want := range []string{`action="/agents/connections"`, `name="cohort"`, `name="all"`, "No connections to review", `action="/agents/connection-category"`} {
+	for _, want := range []string{"Review results", "No results to review yet", `action="/agents/connection-category"`} {
 		if !strings.Contains(body, want) {
 			t.Errorf("missing %q", want)
 		}
 	}
 
-	// fewer than two cohorts is refused with a notice, nothing starts
-	rec, _ := do(h, "POST", "/agents/connections", url.Values{"cohort": {"1"}})
-	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "cnotice=") {
-		t.Fatalf("%d %s", rec.Code, rec.Header().Get("Location"))
-	}
-
+	// Initiate connections search via dialog with concierge
 	n := len(be.AllConnections())
-	cs := be.Cohorts()
-	rec, _ = do(h, "POST", "/agents/connections", url.Values{"cohort": {strconv.Itoa(cs[0].ID), strconv.Itoa(cs[1].ID), strconv.Itoa(cs[2].ID)}})
+	rec, _ := do(h, "POST", "/agents/chat", url.Values{"text": {"find connections"}})
 	if rec.Code != 303 {
-		t.Fatalf("%d", rec.Code)
+		t.Fatalf("chat: %d", rec.Code)
 	}
 	var cands []model.Connection
 	for _, k := range be.AllConnections()[n:] {
@@ -98,16 +92,23 @@ func TestAgentsFindConnectionsThenAcceptAndReject(t *testing.T) {
 			t.Fatalf("a candidate waits for review: %+v", k)
 		}
 	}
+
+	// Also add a cohort candidate to verify both are presented together
+	do(h, "POST", "/agents/chat", url.Values{"text": {"Silk Road"}})
+
 	_, body = do(h, "GET", "/agents", nil)
-	if !strings.Contains(body, "to review") || strings.Count(body, `action="/agents/connection-review"`) != len(cands) || !strings.Contains(body, `stroke-dasharray`) {
-		t.Fatal("candidates are listed and drawn dashed on the Agents map")
+	if !strings.Contains(body, "badge-conn") || !strings.Contains(body, "Connection") ||
+		!strings.Contains(body, "badge-cohort") || !strings.Contains(body, "Cohort") ||
+		!strings.Contains(body, `stroke-dasharray`) {
+		t.Fatal("candidates (both cohorts and connections) must be presented together with type indication and drawn on map")
 	}
 	_, mapBody := do(h, "GET", "/map", nil)
 	if strings.Contains(mapBody, cands[0].Description) {
 		t.Error("a candidate is not in the Map tab list before it is accepted")
 	}
 
-	do(h, "POST", "/agents/connection-review", url.Values{"id": {strconv.Itoa(cands[0].ID)}, "action": {"approve"}})
+	// Accept connection candidate via unified review form
+	do(h, "POST", "/agents/review", url.Values{"id": {strconv.Itoa(cands[0].ID)}, "kind": {"connection"}, "action": {"approve"}})
 	if st := statusOf(be.AllConnections(), cands[0].ID); st != "published" {
 		t.Fatalf("accepted: %s", st)
 	}
@@ -116,15 +117,15 @@ func TestAgentsFindConnectionsThenAcceptAndReject(t *testing.T) {
 		t.Error("an accepted connection shows on the Map tab")
 	}
 	if len(cands) > 1 {
-		do(h, "POST", "/agents/connection-review", url.Values{"id": {strconv.Itoa(cands[1].ID)}, "action": {"reject"}})
+		do(h, "POST", "/agents/review", url.Values{"id": {strconv.Itoa(cands[1].ID)}, "kind": {"connection"}, "action": {"reject"}})
 		if st := statusOf(be.AllConnections(), cands[1].ID); st != "rejected" {
 			t.Fatalf("rejected: %s", st)
 		}
 	}
-	if rec, _ := do(h, "POST", "/agents/connection-review", url.Values{"id": {"x"}, "action": {"approve"}}); rec.Code != 400 {
+	if rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {"x"}, "kind": {"connection"}, "action": {"approve"}}); rec.Code != 400 {
 		t.Fatalf("bad id: %d", rec.Code)
 	}
-	if rec, _ := do(h, "POST", "/agents/connection-review", url.Values{"id": {"1"}, "action": {"nope"}}); rec.Code != 400 {
+	if rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {"1"}, "kind": {"connection"}, "action": {"nope"}}); rec.Code != 400 {
 		t.Fatalf("bad action: %d", rec.Code)
 	}
 }
@@ -132,9 +133,9 @@ func TestAgentsFindConnectionsThenAcceptAndReject(t *testing.T) {
 func TestAgentsFindConnectionsAllAndNewCategory(t *testing.T) {
 	be, h := newTestServer(t)
 	n := len(be.AllConnections())
-	do(h, "POST", "/agents/connections", url.Values{"all": {"1"}})
+	do(h, "POST", "/agents/chat", url.Values{"text": {"connect cohorts"}})
 	if len(be.AllConnections()) == n {
-		t.Fatal("all cohorts must start a search")
+		t.Fatal("chat message requesting connections must start a search")
 	}
 	rec, _ := do(h, "POST", "/agents/connection-category", url.Values{"slug": {"trade-route"}, "name": {"Trade route"}, "colour": {"#112233"}, "directed": {"1"}})
 	if rec.Code != 303 || strings.Contains(rec.Header().Get("Location"), "Could+not") {

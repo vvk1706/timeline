@@ -31,6 +31,8 @@ h2 { font-size: 15px; }
   background: var(--accent); color: #fff; border-radius: 9px; padding: 0 7px;
   font-size: 12px; font-weight: 600;
 }
+.badge-conn { background: #5c6bc0; }
+.badge-cohort { background: var(--accent); }
 
 /* time gauge (static/gauge.js): two thumbs on one rail, a full-width row at the top of the header */
 .gauge { order: -1; flex: 1 1 100%; padding: 6px 0 4px; }

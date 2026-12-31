@@ -226,6 +226,36 @@ func TestConciergeHandsResearchToTheResearcher(t *testing.T) {
 	}
 }
 
+func TestConciergeHandsConnectionsToTheConnector(t *testing.T) {
+	l := &fakeLLM{texts: []string{`{"action":"connect","reply":"Looking for connections."}`}}
+	r, e := newRig(l)
+	in := userMsg(t, conv, "please find connections between events")
+	if err := (&concierge{e}).handle(context.Background(), bus.TopicChatMessages, in); err != nil {
+		t.Fatal(err)
+	}
+	jobs := r.on(bus.TopicJobsManual)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs %d", len(jobs))
+	}
+	var jr bus.JobRequested
+	_ = jobs[0].env.Decode(&jr)
+	var p bus.ConnectionParams
+	_ = json.Unmarshal(jr.Params, &p)
+	if jr.Type != bus.JobBuildConnections || !p.All || p.ConversationID != conv || p.RequestedBy != "me" || jobs[0].env.JobID == "" {
+		t.Fatalf("%+v %+v", jr, p)
+	}
+	var handoff *bus.ChatMessage
+	for _, m := range r.chat(t) {
+		if m.Kind == bus.ChatHandoff {
+			m := m
+			handoff = &m
+		}
+	}
+	if handoff == nil || handoff.Recipient != Connector || handoff.JobID != jobs[0].env.JobID {
+		t.Fatalf("handoff %+v", handoff)
+	}
+}
+
 func TestConciergeIgnoresOtherMessages(t *testing.T) {
 	l := &fakeLLM{texts: []string{`{"action":"reply","reply":"x"}`}}
 	r, e := newRig(l)

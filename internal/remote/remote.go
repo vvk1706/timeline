@@ -355,7 +355,15 @@ func (b *Backend) ResolveDuplicate(id int, replace bool) error {
 // ApproveAbove approves every pending agent proposal with confidence >= min and
 // returns how many were approved.
 func (b *Backend) ApproveAbove(min float64) int {
-	return b.decide(bus.ReviewDecide{Target: bus.TargetCohortsAbove, Decision: bus.DecisionApprove, MinConfidence: &min})
+	n := b.decide(bus.ReviewDecide{Target: bus.TargetCohortsAbove, Decision: bus.DecisionApprove, MinConfidence: &min})
+	for _, k := range b.AllConnections() {
+		if k.Status == "needs_review" && k.Confidence >= min {
+			if err := b.ReviewConnection(k.ID, true); err == nil {
+				n++
+			}
+		}
+	}
+	return n
 }
 
 func (b *Backend) decide(r bus.ReviewDecide) int {

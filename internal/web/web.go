@@ -197,11 +197,16 @@ type cohortRow struct {
 
 type candRow struct {
 	model.Candidate
-	CatName  string
-	Swatch   template.HTML
-	Href     string
-	Sel      bool
-	Existing string // link to the cohort in the database that this candidate repeats ("" if none)
+	IsConnection bool
+	FromTitle    string
+	ToTitle      string
+	Direction    string
+	Effect       string
+	CatName      string
+	Swatch       template.HTML
+	Href         string
+	Sel          bool
+	Existing     string // link to the cohort in the database that this candidate repeats ("" if none)
 }
 
 type connRow struct {
@@ -760,19 +765,40 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		if k.Status != "needs_review" {
 			continue
 		}
+		d.Pending++
 		cat, known := connCats[k.Category]
-		row := connRow{Connection: k, CatName: k.Category, Swatch: template.HTML(mapsvg.LineSwatch(connColour(cat)))}
+		catName := k.Category
 		if known {
-			row.CatName = cat.Name
+			catName = cat.Name
 		}
+		row := connRow{Connection: k, CatName: catName, Swatch: template.HTML(mapsvg.LineSwatch(connColour(cat)))}
 		d.ConnCands = append(d.ConnCands, row)
+		cRow := candRow{
+			Candidate: model.Candidate{
+				Cohort: model.Cohort{
+					ID:       k.ID,
+					Category: k.Category,
+					Summary:  k.Description,
+				},
+				Confidence: k.Confidence,
+				Status:     "pending",
+			},
+			IsConnection: true,
+			FromTitle:    k.FromTitle,
+			ToTitle:      k.ToTitle,
+			Direction:    k.Direction,
+			Effect:       k.Effect,
+			CatName:      catName,
+			Swatch:       template.HTML(mapsvg.LineSwatch(connColour(cat))),
+		}
+		d.Cands = append(d.Cands, cRow)
 		from, ok1 := onMap[k.From]
 		to, ok2 := onMap[k.To]
 		if ok1 && ok2 && q.Match(from, 0) && q.Match(to, 0) {
 			lines = append(lines, connLine(k, from, to, connColour(cat), "", true, false))
 		}
 	}
-	d.Map = template.HTML(mapsvg.RenderLines(s.base, lines, markers, fmt.Sprintf("Map with published cohorts, %d pending candidates and %d pending connections", d.Pending, len(d.ConnCands))))
+	d.Map = template.HTML(mapsvg.RenderLines(s.base, lines, markers, fmt.Sprintf("Map with published cohorts, %d pending candidates", d.Pending)))
 	d.Notice = r.URL.Query().Get("notice")
 	d.ConnNotice = r.URL.Query().Get("cnotice")
 	d.DialogNote = r.URL.Query().Get("dnotice")
@@ -882,6 +908,7 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	notice := ""
+	kind := r.PostFormValue("kind")
 	switch r.PostFormValue("action") {
 	case "replace", "merge":
 		id, err := strconv.Atoi(r.PostFormValue("id"))
@@ -902,7 +929,18 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad id", http.StatusBadRequest)
 			return
 		}
-		s.be.Review(id, r.PostFormValue("action") == "approve")
+		approve := r.PostFormValue("action") == "approve"
+		if kind == "connection" {
+			if err := s.be.ReviewConnection(id, approve); err != nil {
+				notice = "Could not review the connection: " + err.Error()
+			} else if approve {
+				notice = "Connection accepted - it is drawn on the Map tab."
+			} else {
+				notice = "Connection rejected."
+			}
+		} else {
+			s.be.Review(id, approve)
+		}
 	case "delete":
 		// the candidate is removed from the database with its links and connections
 		id, err := strconv.Atoi(r.PostFormValue("id"))
@@ -910,7 +948,11 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad id", http.StatusBadRequest)
 			return
 		}
-		if err := s.be.Delete(s.editor, "cohort", id, true); err != nil {
+		target := "cohort"
+		if kind == "connection" {
+			target = "connection"
+		}
+		if err := s.be.Delete(s.editor, target, id, true); err != nil {
 			notice = "Could not delete the candidate: " + err.Error()
 		} else {
 			notice = "Candidate deleted."
@@ -991,7 +1033,7 @@ func (s *Server) reviewConnection(w http.ResponseWriter, r *http.Request) {
 	if err := s.be.ReviewConnection(id, action == "approve"); err != nil {
 		notice = "Could not " + action + " the connection: " + err.Error()
 	}
-	connRedirect(w, r, notice, "#connections")
+	connRedirect(w, r, notice, "#review")
 }
 
 // connCategory adds a connection category.
@@ -1012,5 +1054,5 @@ func (s *Server) connCategory(w http.ResponseWriter, r *http.Request) {
 	if err := s.be.SaveConnCategory(s.editor, c); err != nil {
 		notice = "Could not add the category: " + err.Error()
 	}
-	connRedirect(w, r, notice, "#connections")
+	connRedirect(w, r, notice, "#review")
 }

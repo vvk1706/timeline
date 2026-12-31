@@ -48,7 +48,7 @@
       </div>
       <form method="post" action="/agents/chat" class="compose">
         <label class="sr" for="text">Message to the agents</label>
-        <textarea id="text" name="text" rows="2" required autocomplete="off" placeholder="Ask a question, or say what to research: Silk Road trade, Black Death, Roman Empire"></textarea>
+        <textarea id="text" name="text" rows="2" required autocomplete="off" placeholder="Ask a question, say what to research or find connections: Silk Road trade, Black Death, find connections"></textarea>
         <button type="submit" class="btn primary">Send</button>
       </form>
     </section>
@@ -70,6 +70,7 @@
         {{end}}
       </div>
       {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
+      {{if .ConnNotice}}<p class="notice" role="status">{{.ConnNotice}}</p>{{end}}
       {{if not .Cands}}
         <p class="empty">No results to review yet. Ask the agent for something on the left.</p>
       {{else}}
@@ -77,17 +78,29 @@
         {{range .Cands}}
         <li class="cand {{.Status}}{{if .Sel}} sel{{end}}{{if .Existing}} repeat{{end}}">
           <div class="ctitle">
+            <span class="badge {{if .IsConnection}}badge-conn{{else}}badge-cohort{{end}}">{{if .IsConnection}}Connection{{else}}Cohort{{end}}</span>
+            {{if .IsConnection}}
+            <span>{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
+            {{else}}
             <a href="{{.Href}}">{{.Swatch}} {{.Title}}</a>
+            {{end}}
             <span class="conf" title="Confidence">{{pct .Confidence}}%</span>
           </div>
           {{if .Existing}}<p class="existed"><strong>already existed</strong> &middot; <a href="{{.Existing}}">view the existing cohort #{{.DuplicateOf}}</a></p>{{end}}
+          {{if .IsConnection}}
+          <p class="meta">{{.CatName}}</p>
+          <p>{{.Summary}}</p>
+          {{if .Effect}}<p class="meta">Effect: {{.Effect}}</p>{{end}}
+          {{else}}
           <p class="meta">{{.CatName}} &middot; {{year .Year}} &middot; {{.Place}} &middot; Entity: {{.Entity}} {{if .Job}} &middot; Job #{{.Job}}{{end}}</p>
           <p>{{.Summary}}</p>
           <p class="meta">Source: {{.Source}}</p>
+          {{end}}
           {{if eq .Status "pending"}}
           <form method="post" action="/agents/review" class="inline">
             <input type="hidden" name="id" value="{{.ID}}">
-            {{if .Existing}}
+            <input type="hidden" name="kind" value="{{if .IsConnection}}connection{{else}}cohort{{end}}">
+            {{if and (not .IsConnection) .Existing}}
             <button type="submit" name="action" value="replace" class="btn ok">Replace</button>
             {{else}}
             <button type="submit" name="action" value="approve" class="btn ok">Accept</button>
@@ -98,44 +111,6 @@
           {{else}}
           <p class="status">{{if eq .Status "approved"}}Accepted - published on the map{{else}}Rejected{{end}}</p>
           {{end}}
-        </li>
-        {{end}}
-      </ul>
-      {{end}}
-    </section>
-
-    <section class="review connreview" id="connections" aria-label="Connections between cohorts">
-      <div class="panelhead">
-        <h2>Connections{{if .ConnCands}} ({{len .ConnCands}} to review){{end}}</h2>
-      </div>
-      {{if .ConnNotice}}<p class="notice" role="status">{{.ConnNotice}}</p>{{end}}
-      <form method="post" action="/agents/connections" class="findconn">
-        <p class="meta">The connection builder proposes links between cohorts: {{range $i, $c := .ConnCats}}{{if $i}}, {{end}}{{$c.Name}}{{end}}. You accept or reject every proposal below.</p>
-        <label for="cohort">Search within these cohorts (Ctrl/Cmd-click to choose several)</label>
-        <select id="cohort" name="cohort" multiple size="6">
-          {{range .Pick}}<option value="{{.ID}}">{{.Label}}</option>{{end}}
-        </select>
-        <label class="check"><input type="checkbox" name="all" value="1"> All cohorts in the database</label>
-        <button type="submit" class="btn primary">Find connections</button>
-      </form>
-      {{if not .ConnCands}}
-        <p class="empty">No connections to review.</p>
-      {{else}}
-      <ul class="cands">
-        {{range .ConnCands}}
-        <li class="cand needs_review">
-          <div class="ctitle">
-            <span>{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
-            {{if .Confidence}}<span class="conf" title="Confidence">{{pct .Confidence}}%</span>{{end}}
-          </div>
-          <p class="meta">{{.CatName}}</p>
-          <p>{{.Description}}</p>
-          {{if .Effect}}<p class="meta">Effect: {{.Effect}}</p>{{end}}
-          <form method="post" action="/agents/connection-review" class="inline">
-            <input type="hidden" name="id" value="{{.ID}}">
-            <button type="submit" name="action" value="approve" class="btn ok">Accept</button>
-            <button type="submit" name="action" value="reject" class="btn warn">Reject</button>
-          </form>
         </li>
         {{end}}
       </ul>

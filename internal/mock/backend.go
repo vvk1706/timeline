@@ -117,6 +117,38 @@ func (b *Backend) Say(_, _, text string) {
 	now := time.Now()
 	b.chat = append(b.chat, ChatMsg{From: "user", Text: text, At: now})
 
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "connect") || strings.Contains(lower, "link") {
+		b.nextJob++
+		job := b.nextJob
+		var added int
+		if len(b.cohorts) >= 2 {
+			for i := 0; i+1 < len(b.cohorts) && added < 3; i++ {
+				from, to := b.cohorts[i], b.cohorts[i+1]
+				exists := false
+				for _, k := range b.conns {
+					if (k.From == from.ID && k.To == to.ID) || (k.From == to.ID && k.To == from.ID) {
+						exists = true
+						break
+					}
+				}
+				if !exists {
+					b.nextConn++
+					b.conns = append(b.conns, model.Connection{
+						ID: b.nextConn, From: from.ID, To: to.ID, FromTitle: from.Title, ToTitle: to.Title,
+						Direction: "forward", Category: "following", Status: "needs_review", Generated: true, Confidence: 0.8,
+						Description: from.Title + " comes before " + to.Title + " on the same path of history.",
+						Effect:      "What happened in " + from.Title + " set the stage for " + to.Title + ".",
+					})
+					added++
+				}
+			}
+		}
+		b.chat = append(b.chat, ChatMsg{From: "agent", Agent: "concierge", At: now, Job: job,
+			Text: fmt.Sprintf("I looked for connections among cohorts on the map. Found %d connection candidates. Approve or reject each one.", added)})
+		return
+	}
+
 	found := researchPool(text)
 	if len(found) == 0 {
 		b.chat = append(b.chat, ChatMsg{From: "agent", At: now,
@@ -221,6 +253,14 @@ func (b *Backend) ApproveAbove(min float64) int {
 			b.linkByName(&c)
 			b.cohorts = append(b.cohorts, c)
 			n++
+		}
+	}
+	for i := range b.conns {
+		if b.conns[i].Status == "needs_review" && b.conns[i].Confidence >= min {
+			if b.cohortIdx(b.conns[i].From) >= 0 && b.cohortIdx(b.conns[i].To) >= 0 {
+				b.conns[i].Status = "published"
+				n++
+			}
 		}
 	}
 	return n
