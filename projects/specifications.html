@@ -70,9 +70,9 @@
 </div>
 </div>
 <h1>Chronomap specification (hub)</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2027-01-02</p>
 <p>Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.</p>
-<p><span class="st partial">partial</span>Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.</p>
+<p><span class="st partial">partial</span>Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web (Map and Agents tabs, with the Map edit window replacing the Edit tab), command-center (Data, Events, Agents, and Edit Enabled in Controls), store (commands, queries, outbox, conversations, settings), db (migrations 0001-0008), db-companion, the bus code, connection storage and map lines, manual create, edit and delete of all data entities and categories (D27), snapshots of the Map filters (save, load, list in the Command Centre), and the agents container (concierge, researcher, resolver, connector on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, migrate job, full Controls in command-center.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#how-to-read">1 How to read this set</a></li>
 <li><a href="#documents">2 Documents</a></li>
@@ -108,18 +108,18 @@
 <h3 id="general"><span class="n">2.1</span>General part</h3>
 <table><thead><tr><th>Document</th><th>Content</th><th>Status</th></tr></thead><tbody>
 <tr><td><a href="spec/principles-goals.html">Principles, goals and decisions</a></td><td>Vision, goals, principles P1-P13, scope, decisions D1-D27, glossary.</td><td>current</td></tr>
-<tr><td><a href="spec/data-model.html">Data model</a></td><td>Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today.</td><td>schema built, manual editing built (0.5); agents not</td></tr>
-<tr><td><a href="spec/event-driven-design.html">Event-driven design</a></td><td>Why Kafka only, the 44 topics, the envelope, patterns, reliability, rules.</td><td>topics and bus code built; carries web and store traffic</td></tr>
-<tr><td><a href="spec/apis.html">APIs</a></td><td>HTTP routes, query string, SSE, JSON API, bus API, headers.</td><td>routes and store messages built</td></tr>
+<tr><td><a href="spec/data-model.html">Data model</a></td><td>Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today.</td><td>schema built (0001-0008), manual editing built; fetch pipeline not</td></tr>
+<tr><td><a href="spec/event-driven-design.html">Event-driven design</a></td><td>Why Kafka only, the 44 topics, the envelope, patterns, reliability, rules.</td><td>topics and bus code built; carries web, agents, cc and store traffic</td></tr>
+<tr><td><a href="spec/apis.html">APIs</a></td><td>HTTP routes, query string, SSE, JSON API, bus API, headers.</td><td>routes and store/agents messages built</td></tr>
 <tr><td><a href="spec/building-blocks.html">Building blocks</a></td><td>Containers, diagram, networks, ports, images, hardening, Compose, Kubernetes, build order.</td><td>current</td></tr>
 <tr><td><a href="spec/quality-roadmap.html">Quality, roadmap and risks</a></td><td>Non-functional targets, tests, milestones, risks, open questions.</td><td>current</td></tr>
 </tbody></table>
 <h3 id="containers"><span class="n">2.2</span>Containers</h3>
 <table><thead><tr><th>Document</th><th>Role</th><th>Status</th></tr></thead><tbody>
 <tr><td><a href="spec/web.html">web</a></td><td>Presentation server, backend seam (store over Kafka or mock), security, process.</td><td><strong>built</strong></td></tr>
-<tr><td><a href="spec/web-ui.html">Web UI</a></td><td>Pages (Map, Agents, Edit), map, query panel, time gauge, scripts, HTML rules.</td><td><strong>built</strong> (stage 1)</td></tr>
-<tr><td><a href="spec/command-center.html">command-center</a></td><td>Control plane: agents, settings, budgets, jobs, dead letters, audit.</td><td>planned (D24)</td></tr>
-<tr><td><a href="spec/agents.html">agents</a></td><td>Agents (0.6: concierge, researcher, resolver; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour.</td><td><strong>partial</strong> (no fetching, scheduler or connection builder)</td></tr>
+<tr><td><a href="spec/web-ui.html">Web UI</a></td><td>Pages (Map with edit window, Agents), map, query panel, time gauge, scripts, HTML rules.</td><td><strong>built</strong> (stage 1)</td></tr>
+<tr><td><a href="spec/command-center.html">command-center</a></td><td>Control plane: Data, Events, Agents, Controls (Edit Enabled built; rest mock).</td><td><strong>partial</strong> (stage 1)</td></tr>
+<tr><td><a href="spec/agents.html">agents</a></td><td>Agents (concierge, researcher, resolver, interim connector; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour.</td><td><strong>partial</strong> (no fetching or scheduler; connector is interim and to be redesigned)</td></tr>
 <tr><td><a href="spec/agents-companion.html">agents-companion</a></td><td>Read-only view of the agents.</td><td>planned (D23)</td></tr>
 <tr><td><a href="spec/store.html">store</a></td><td>Command handlers, projections, query executor, outbox.</td><td><strong>partial</strong> (no projections, lookups or AST compiler)</td></tr>
 <tr><td><a href="spec/kafka.html">kafka</a></td><td>Broker image, listeners, per-deployment settings, topic script, build.</td><td><strong>built</strong></td></tr>
@@ -130,7 +130,7 @@
 <tr><td><a href="spec/migrate.html">migrate</a></td><td>One-shot job that creates the schema.</td><td>planned (init scripts do it today)</td></tr>
 </tbody></table>
 <h2 id="changes-07"><span class="n">3</span>Changes in 0.7</h2>
-<p>Version 0.7 refines the Agents tab and adds a review of stored dialogs to the Command Centre. Built and tested.</p>
+<p>Version 0.7 refines the Agents tab, replaces the Edit tab with the Map edit window, adds the Edit Enabled switch and dialog review to the Command Centre, draws connections on the map, and introduces an interim connection builder (<code>connector</code>).</p>
 <ul>
 <li><strong>Candidate buttons.</strong> Each candidate has <strong>Accept</strong>, <strong>Reject</strong> and <strong>Delete</strong>. Delete removes the cohort, its links and its connections from the database for good (the existing <code>cohort.delete</code> command); Reject still keeps the row (<a href="spec/web-ui.html#agent-console">web UI</a>).
 </li>
@@ -145,6 +145,12 @@
 <li><strong>A proposal that repeats a cohort already in the database is a candidate of its own, marked "already existed".</strong> Until now the store merged it silently into the existing cohort, so the person saw no new candidate. Now the existing cohort is left alone and the candidate carries a link to it (<code>duplicate_of</code>, migration <code>0005_duplicate_candidates.sql</code>, <a href="spec/db.html#migration-0005">db</a>). Its choices are <strong>Replace</strong> (the cohort gets the candidate's text, dates and links), <strong>Reject</strong> and <strong>Delete</strong> (the Merge button was removed later in 0.7; the store still accepts the <code>merge</code> decision); <strong>Accept</strong> and "Approve all" skip it. Command <code>review.decide</code> gained the decisions <code>replace</code> and <code>merge</code>, <code>cohort.upsert</code> answers <code>duplicate_of</code> (<a href="spec/store.html#commands">store</a>, <a href="spec/web-ui.html#agent-console">web UI</a>).
 </li>
 <li><strong>Edit Enabled.</strong> The Controls tab of the Command Centre got its first working control, a switch that allows or forbids editing in web. The command <code>setting.set.v1</code> writes the setting <code>web.edit_enabled</code> to the <code>setting</code> table; web reads it with the new query kind <code>settings</code> and refuses edits while it is off (<a href="spec/command-center.html#settings">command-center</a>, <a href="spec/web-ui.html#map-edit">web UI</a>, <a href="spec/apis.html#bus-api">APIs</a>).
+</li>
+<li><strong>Map edit window and removal of the Edit tab.</strong> On the Map tab, double-clicking any row of the five lists (categories, entities, locations, cohorts, connections) opens a pop-up edit window (<code>/map/edit</code>). The separate <code>/edit</code> tab and its routes were removed (<a href="spec/web-ui.html#map-edit">web UI</a>, <a href="spec/apis.html#web-routes">APIs</a>).
+</li>
+<li><strong>Connections on the map and interim connection review (work in progress).</strong> Published connections are drawn as curved coloured lines on the Map tab with Hide/Show controls and legend entries. On the Agents tab, the <code>connector</code> agent (<code>build_connections</code> job) proposes connection candidates that are shown with cohort candidates in the unified <strong>Review results</strong> list (with <code>Cohort</code> / <code>Connection</code> badges, unified <code>/agents/review</code>, and "Approve all" handling both), triggered via the concierge dialog ("find connections"). Migration <code>0006_connection_categories.sql</code> adds <code>response</code> and <code>following</code> categories, and <code>connection.category.new.v1</code> lets a person add categories. Note: the connections design is flagged as interim and will be re-thought (<a href="spec/agents.html#connections">agents</a>).
+</li>
+<li><strong>Snapshots of the Map filters.</strong> A snapshot is the set of filters applied on the Map tab at one moment (categories, entities, locations, years, text search and the hidden connection lines). The <strong>Snapshot</strong> button opens a save window with a name (default: the time of the save, UTC) and an optional description; <strong>Load Snapshot</strong> opens a window that lists the saved snapshots, and <strong>Load</strong> restores the filters on the Map tab. The snapshots are rows of the new table <code>snapshot</code> (migration <code>0008_snapshots.sql</code>), written by the store with the command <code>snapshot.save.v1</code> and read with the query kind <code>snapshots</code>. The Data tab of the Command Centre lists every snapshot with a card (<a href="spec/web-ui.html#snapshots">web UI</a>, <a href="spec/store.html#snapshots">store</a>, <a href="spec/data-model.html#snapshots">data model</a>, <a href="spec/db.html#migration-0008">db</a>, <a href="spec/command-center.html">command-center</a>, <a href="spec/apis.html#web-routes">APIs</a>). The unused table <code>saved_view</code> stays as it was.
 </li>
 <li><strong>Decision D30</strong> (<a href="spec/principles-goals.html#decisions">principles</a>).
 </li></ul>

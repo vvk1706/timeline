@@ -2,6 +2,7 @@ package model
 
 import (
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -230,4 +231,38 @@ func TestHiddenConnectionsRoundTripAndToggle(t *testing.T) {
 	if q.WithHidden(9, true); q.ConnHidden(9) {
 		t.Fatal("WithHidden must not change the receiver")
 	}
+}
+
+func TestSnapshotRestoresTheQueryAndSummarises(t *testing.T) {
+	v := url.Values{"f": {"1"}, "cat": {"war", "trade"}, "ent": {"Rome"}, "from": {"-500"}, "to": {"200"}, "q": {"silk"},
+		"hall": {"1"}, "hc": {"7"}, "cs": {"search text"}, "sel": {"3"}}
+	s := SnapshotOf(ParseQuery(v), "Rome", "", "me")
+	if s.Filters.Get("cs") != "" || s.Filters.Get("sel") != "" {
+		t.Fatalf("list searches and the selection are not filters: %v", s.Filters)
+	}
+	q := s.Query()
+	if !q.Submitted || !q.Cats["war"] || !q.Cats["trade"] || !q.Ents["Rome"] || q.From != -500 || q.To != 200 || q.Text != "silk" || !q.HideAll || !q.HideConns[7] {
+		t.Fatalf("the restored query differs: %+v", q)
+	}
+	if got := ParseQuery(mustQuery(t, s.Href())).Values().Encode(); got != s.Filters.Encode() {
+		t.Fatalf("Href does not restore the same filters: %q vs %q", got, s.Filters.Encode())
+	}
+	sum := s.Summary()
+	for _, want := range []string{"categories: trade, war", "entities: Rome", "time: 500 BCE - 200", "text: silk", "all hidden except 1"} {
+		if !strings.Contains(sum, want) {
+			t.Errorf("summary %q lacks %q", sum, want)
+		}
+	}
+	if got := SnapshotOf(ParseQuery(url.Values{}), "x", "", "").Summary(); got != "no filters (everything shown)" {
+		t.Errorf("empty summary = %q", got)
+	}
+}
+
+func mustQuery(t *testing.T, href string) url.Values {
+	t.Helper()
+	u, err := url.Parse(href)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return u.Query()
 }

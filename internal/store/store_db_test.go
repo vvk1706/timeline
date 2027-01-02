@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -498,5 +499,88 @@ func TestDBSettingSet(t *testing.T) {
 		if code := reject(t, s, tx, ctx, bus.TypeSettingSet, bad); code != bus.ResultCodeInvalid {
 			t.Errorf("%+v: %q", bad, code)
 		}
+	}
+}
+
+func TestDBCandidateDeleteCleansUpOnlyNewUnusedDictionaryRows(t *testing.T) {
+	s, tx, ctx := testStore(t)
+	existingEnt, existingLoc := seed(t, s, tx, ctx)
+	// Publish a cohort using the existing entity & location so they are in use
+	pub := newCohort(existingEnt, existingLoc)
+	pub.Status = bus.StatusPublished
+	pub.EditedBy = "alice"
+	do(t, s, tx, ctx, bus.TypeCohortUpsert, pub)
+
+	// Create auto entity & location for a candidate cohort
+	newEnt := do(t, s, tx, ctx, bus.TypeEntityUpsert, bus.EntityUpsert{Kind: "person", Name: "Candidate Only Person", Status: "auto"}).ID
+	newLoc := do(t, s, tx, ctx, bus.TypeLocationUpsert, bus.LocationUpsert{Kind: "city", Name: "Candidate Only Place", Status: "auto"}).ID
+
+	cand := bus.CohortUpsert{
+		Title: "Temp Candidate", Summary: "s", Category: "politics", YearFrom: 1500, Confidence: 0.7, Generated: true,
+		Entities: []bus.EntityRef{{ID: existingEnt}, {ID: newEnt}},
+		Locations: []bus.LocationRef{{ID: existingLoc}, {ID: newLoc}},
+		Sources: []bus.SourceRef{{Title: "src"}},
+	}
+	candID := do(t, s, tx, ctx, bus.TypeCohortUpsert, cand).ID
+	do(t, s, tx, ctx, bus.TypeCohortDelete, bus.RowDelete{ID: candID, EditedBy: "alice", WithConnections: true})
+
+	var n int
+	tx.QueryRow(ctx, `SELECT count(*) FROM entity WHERE id = $1`, newEnt).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Errorf("new unused auto entity %d should be deleted", newEnt)
+	}
+	tx.QueryRow(ctx, `SELECT count(*) FROM location WHERE id = $1`, newLoc).Scan(&n) //nolint:errcheck
+	if n != 0 {
+		t.Errorf("new unused auto location %d should be deleted", newLoc)
+	}
+	tx.QueryRow(ctx, `SELECT count(*) FROM entity WHERE id = $1`, existingEnt).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Errorf("existing entity %d must be kept", existingEnt)
+	}
+	tx.QueryRow(ctx, `SELECT count(*) FROM location WHERE id = $1`, existingLoc).Scan(&n) //nolint:errcheck
+	if n != 1 {
+		t.Errorf("existing location %d must be kept", existingLoc)
+	}
+}
+
+func TestDBSnapshotSaveAndQuery(t *testing.T) {
+	s, tx, ctx := testStore(t)
+	res := do(t, s, tx, ctx, bus.TypeSnapshotSave, bus.SnapshotSave{Name: " Rome ", Description: " d ",
+		Filters: map[string][]string{"f": {"1"}, "cat": {"war", "trade"}, "from": {"-500"}}, CreatedBy: "alice"})
+	if res.ID == 0 {
+		t.Fatal("no id")
+	}
+	var name, desc, by, cats string
+	tx.QueryRow(ctx, `SELECT name, description, created_by, filters->'cat'->>1 FROM snapshot WHERE id = $1`, res.ID).Scan(&name, &desc, &by, &cats) //nolint:errcheck
+	if name != "Rome" || desc != "d" || by != "alice" || cats != "trade" {
+		t.Fatalf("%q %q %q %q", name, desc, by, cats)
+	}
+	// an empty name becomes the timestamp of the save
+	res = do(t, s, tx, ctx, bus.TypeSnapshotSave, bus.SnapshotSave{Filters: map[string][]string{}})
+	tx.QueryRow(ctx, `SELECT name FROM snapshot WHERE id = $1`, res.ID).Scan(&name) //nolint:errcheck
+	if len(name) != len("2006-01-02 15:04:05") {
+		t.Fatalf("default name %q", name)
+	}
+	for _, bad := range []bus.SnapshotSave{
+		{Name: "x", Filters: map[string][]string{"sel": {"3"}}},
+		{Name: strings.Repeat("x", 201), Filters: map[string][]string{}},
+	} {
+		if code := reject(t, s, tx, ctx, bus.TypeSnapshotSave, bad); code != bus.ResultCodeInvalid {
+			t.Errorf("%+v: %q", bad, code)
+		}
+	}
+	// the query reads through the pool, so it sees committed rows only: write one, read it, remove it
+	var id int64
+	if err := s.DB.QueryRow(ctx, `INSERT INTO snapshot (name, filters) VALUES ('query test', '{"cat": ["war"]}') RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { s.DB.Exec(ctx, `DELETE FROM snapshot WHERE id = $1`, id) }) //nolint:errcheck
+	total, rows, err := s.querySnapshots(ctx, 0, 10)
+	if err != nil || total < 1 || len(rows) < 1 {
+		t.Fatalf("%d %d %v", total, len(rows), err)
+	}
+	var v bus.SnapshotView
+	if err := json.Unmarshal(rows[0], &v); err != nil || v.ID != id || v.Name != "query test" || v.Filters["cat"][0] != "war" {
+		t.Fatalf("%+v %v", v, err)
 	}
 }

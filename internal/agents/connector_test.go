@@ -21,7 +21,7 @@ func connRig(l *fakeLLM) (*rig, *Env) {
 		{Slug: "cause", Name: "Cause", IsDirected: true},
 		{Slug: "response", Name: "Response", IsDirected: true},
 	}
-	r.conns = []bus.ConnectionView{{ID: 9, FromCohortID: 1, ToCohortID: 3}}
+	r.conns = []bus.ConnectionView{{ID: 9, FromCohortID: 1, ToCohortID: 3, Status: bus.StatusNeedsReview}}
 	return r, e
 }
 
@@ -111,5 +111,27 @@ func TestConnectorNeedsTwoCohorts(t *testing.T) {
 	msgs := r.chat(t)
 	if len(l.reqs) != 0 || len(msgs) != 1 || msgs[0].Kind != bus.ChatError {
 		t.Fatalf("%d %+v", len(l.reqs), msgs)
+	}
+}
+
+func TestConnectorTopicFilterNarrowsCohorts(t *testing.T) {
+	l := &fakeLLM{texts: []string{`{"connections":[]}`}}
+	r, e := connRig(l)
+	r.cohorts = append(r.cohorts,
+		bus.CohortView{ID: 5, Title: "Coronation of Elizabeth I", Summary: "Queen of England.", Entity: "Elizabeth I", Year: 1559, Place: "London", Category: "politics"},
+		bus.CohortView{ID: 6, Title: "Spanish Armada Defeat", Summary: "Naval victory under Elizabeth I.", Entity: "Elizabeth I", Year: 1588, Place: "English Channel", Category: "war"},
+	)
+	if err := (&connector{e}).handle(context.Background(), bus.TopicJobsManual, connJob(t, bus.ConnectionParams{All: true, Topic: "Elisabeth 1", ConversationID: conv})); err != nil {
+		t.Fatal(err)
+	}
+	if len(l.reqs) != 1 {
+		t.Fatalf("expected 1 LLM call, got %d", len(l.reqs))
+	}
+	prompt := l.reqs[0].Messages[0].Text
+	if !strings.Contains(prompt, "Coronation of Elizabeth I") || !strings.Contains(prompt, "Spanish Armada Defeat") {
+		t.Fatalf("expected Elizabeth I cohorts in prompt: %s", prompt)
+	}
+	if strings.Contains(prompt, "Black Death") || strings.Contains(prompt, "Unrelated") {
+		t.Fatalf("topic filter must exclude non-matching cohorts: %s", prompt)
 	}
 }

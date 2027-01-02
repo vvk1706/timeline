@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - JOB: TOPICS
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 The one-shot job that creates all Kafka topics. It reuses the broker image and
@@ -147,7 +147,7 @@ healthy (start order [building-blocks.txt, section 6]).
 -------------------------------------------------------------------------------
 
 The job moves into the store image as store topics, so there is one image for
-all one-shot database and bus setup (store [store.txt, section 10]). The topic
+all one-shot database and bus setup (store [store.txt, section 11]). The topic
 list then lives in Go next to the message types in internal/bus.
 
 

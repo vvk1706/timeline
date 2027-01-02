@@ -154,6 +154,58 @@ func TestAgentsFindConnectionsAllAndNewCategory(t *testing.T) {
 	}
 }
 
+func TestDuplicateConnectionReplaceRejectDelete(t *testing.T) {
+	be, h := newTestServer(t)
+	cs := be.Cohorts()
+	if len(cs) < 2 {
+		t.Fatal("need at least 2 cohorts")
+	}
+	pubID, err := be.SaveConnection("alice", model.Connection{
+		From: cs[0].ID, To: cs[1].ID, Direction: "forward", Category: "cause",
+		Description: "Old desc", Effect: "Old effect",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Asking to connect cohorts creates a candidate; for the existing pair it is marked DuplicateOf
+	do(h, "POST", "/agents/chat", url.Values{"text": {"find connections"}})
+	var dupCand model.Connection
+	for _, k := range be.AllConnections() {
+		if k.Status == "needs_review" && k.DuplicateOf == pubID {
+			dupCand = k
+			break
+		}
+	}
+	if dupCand.ID == 0 {
+		t.Fatalf("expected a duplicate connection candidate for published connection %d", pubID)
+	}
+
+	_, body := do(h, "GET", "/agents", nil)
+	if !strings.Contains(body, "view the existing connection #"+strconv.Itoa(pubID)) || !strings.Contains(body, `value="replace"`) {
+		t.Fatal("duplicate connection candidate must show already existed link and Replace button")
+	}
+
+	// Replace overwrites the published connection and removes the candidate
+	rec, _ := do(h, "POST", "/agents/review", url.Values{"id": {strconv.Itoa(dupCand.ID)}, "kind": {"connection"}, "action": {"replace"}})
+	if rec.Code != 303 || !strings.Contains(rec.Header().Get("Location"), "replaced") {
+		t.Fatalf("replace failed: %d %s", rec.Code, rec.Header().Get("Location"))
+	}
+	if statusOf(be.AllConnections(), dupCand.ID) != "" {
+		t.Fatal("duplicate connection candidate must be removed after replace")
+	}
+	var updated model.Connection
+	for _, k := range be.AllConnections() {
+		if k.ID == pubID {
+			updated = k
+			break
+		}
+	}
+	if updated.Description == "Old desc" || updated.Category != dupCand.Category {
+		t.Fatalf("published connection was not overwritten: %+v", updated)
+	}
+}
+
 func statusOf(all []model.Connection, id int) string {
 	for _, k := range all {
 		if k.ID == id {

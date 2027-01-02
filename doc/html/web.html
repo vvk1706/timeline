@@ -77,7 +77,7 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <tr>
 <td><code>GET /agents</code></td>
 <td><code>agentsPage</code></td>
-<td>Agents tab: map with published cohorts and pending candidates, chat, review list</td>
+<td>Agents tab: map with published cohorts, pending cohort candidates and pending connections, chat, unified review list</td>
 </tr>
 <tr>
 <td><code>POST /agents/chat</code></td>
@@ -85,39 +85,54 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <td>Sends the user's text to the agents (<code>Backend.Say(conversation, editor, text)</code>), sets the conversation cookie if missing, redirects to <code>/agents#chat-end</code>. Body limit 8 KB</td>
 </tr>
 <tr>
+<td><code>POST /agents/connections</code></td>
+<td><code>findConnections</code></td>
+<td>Find connections (v0.7, interim): <code>cohort</code> (repeated, at least two) or <code>all=1</code>. Calls <code>Backend.FindConnections</code>, which publishes a <code>build_connections</code> job on <code>jobs.manual</code> and a hand-off line in the dialog</td>
+</tr>
+<tr>
+<td><code>POST /agents/connection-review</code></td>
+<td><code>reviewConnection</code></td>
+<td><code>id</code> and <code>action</code> = <code>approve</code> or <code>reject</code> of a connection candidate (<code>Backend.ReviewConnection</code>; the store refuses to accept while a cohort is not published, and the notice says so). Bad id or action gives 400. Redirects to <code>/agents?cnotice=...#review</code></td>
+</tr>
+<tr>
+<td><code>POST /agents/connection-category</code></td>
+<td><code>connCategory</code></td>
+<td><code>slug</code>, <code>name</code>, <code>description</code>, <code>colour</code>, <code>directed</code>: adds a connection category (<code>Backend.SaveConnCategory</code>), redirects to <code>/agents#review</code></td>
+</tr>
+<tr>
 <td><code>POST /agents/review</code></td>
 <td><code>review</code></td>
-<td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code>, <code>replace</code> or <code>merge</code> (all with <code>id</code>) or <code>approve_all</code> (with <code>min</code>). <code>delete</code> calls <code>Backend.Delete(editor, "cohort", id, true)</code> and removes the candidate, its links and its connections from the database (v0.7). <code>replace</code> and <code>merge</code> (v0.7) call <code>Backend.ResolveDuplicate(id, replace)</code> for a candidate that repeats a cohort; the store refuses <code>approve</code> for such a candidate. A bad id gives 400, an unknown action 400. Redirects to <code>/agents#review</code> with a notice. Body limit 8 KB</td>
+<td><code>action</code> = <code>approve</code> (button Accept), <code>reject</code>, <code>delete</code>, <code>replace</code> or <code>merge</code> (all with <code>id</code> and <code>kind</code> = <code>cohort</code> or <code>connection</code>) or <code>approve_all</code> (with <code>min</code>, approves both cohort and connection candidates). <code>delete</code> calls <code>Backend.Delete(editor, target, id, true)</code> (<code>target</code> = <code>"cohort"</code> or <code>"connection"</code>). <code>replace</code> and <code>merge</code> (v0.7) call <code>Backend.ResolveDuplicate(id, replace)</code> for a cohort candidate that repeats a cohort; the store refuses <code>approve</code> for such a candidate. A bad id or unknown action gives 400. Redirects to <code>/agents#review</code> with a notice. Body limit 8 KB</td>
 </tr>
 <tr>
 <td><code>GET /map/edit</code></td>
 <td><code>mapEditForm</code></td>
-<td>Edit window of the Map tab (v0.7): the form of one row, <code>kind</code> = <code>category</code>, <code>entity</code>, <code>location</code>, <code>cohort</code> or <code>connection</code> (+ <code>sel</code> = cohort), <code>id</code> (slug for a category). 403 while editing is off</td>
+<td>Edit window of the Map tab (v0.7, replaces <code>/edit</code>): the form of one row, <code>kind</code> = <code>category</code>, <code>entity</code>, <code>location</code>, <code>cohort</code> or <code>connection</code> (+ <code>sel</code> = cohort), <code>id</code> (slug for a category). 403 while editing is off</td>
 </tr>
 <tr>
 <td><code>POST /map/edit/{kind}/save</code></td>
 <td><code>mapEditSave</code></td>
-<td>Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off. Same <code>saveRow</code> as the Edit tab; <code>category</code> calls <code>Backend.SaveCategory</code></td>
+<td>Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off; <code>category</code> calls <code>Backend.SaveCategory</code></td>
 </tr>
 <tr>
 <td><code>POST /map/edit/{kind}/delete</code></td>
 <td><code>mapEditDelete</code></td>
-<td>Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off. <code>category</code> calls <code>Backend.DeleteCategory</code></td>
+<td>Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off; <code>category</code> calls <code>Backend.DeleteCategory</code></td>
 </tr>
 <tr>
-<td><code>GET /edit</code></td>
-<td><code>editPage</code></td>
-<td>Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations</td>
+<td><code>GET /map/snapshot/save</code></td>
+<td><code>snapshotForm</code></td>
+<td>Save Snapshot window (v0.7): a form with the name (default: the UTC timestamp) and an optional description, plus the current filters. A request with header <code>X-Requested-With: fetch</code> gets only the dialog content, otherwise a full page</td>
 </tr>
 <tr>
-<td><code>POST /edit/{kind}/save</code></td>
-<td><code>editSave</code></td>
-<td>Saves a <code>cohort</code>, <code>connection</code>, <code>entity</code> or <code>location</code> (body limit 64 KB, <code>Origin</code> check)</td>
+<td><code>POST /map/snapshot/save</code></td>
+<td><code>snapshotSave</code></td>
+<td>Saves the snapshot (<code>Backend.SaveSnapshot</code>): 204 for the script, a redirect to the map for a plain form, 422 with the reason when the store refuses</td>
 </tr>
 <tr>
-<td><code>POST /edit/{kind}/delete</code></td>
-<td><code>editDelete</code></td>
-<td>Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, <code>Origin</code> check)</td>
+<td><code>GET /map/snapshot/load</code></td>
+<td><code>snapshotLoad</code></td>
+<td>Load Snapshot window: the list of saved snapshots (<code>Backend.Snapshots</code>), newest first; each row is a link to <code>/map?</code> plus its filters</td>
 </tr>
 <tr>
 <td><code>GET /healthz</code></td>
@@ -170,6 +185,18 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <td><code>sel</code></td>
 <td>Id of the selected cohort (shows its card)</td>
 </tr>
+<tr>
+<td><code>csel</code></td>
+<td>Id of the selected connection</td>
+</tr>
+<tr>
+<td><code>hall=1</code></td>
+<td>Hide the lines of all connections (v0.7)</td>
+</tr>
+<tr>
+<td><code>hc</code> (repeated)</td>
+<td>Connections whose state differs from <code>hall</code>: with <code>hall</code> absent they are hidden, with <code>hall=1</code> they are shown</td>
+</tr>
 </tbody>
 </table>
 <p>Page content (<code>pageData</code>):</p>
@@ -181,16 +208,19 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
 <li><strong>Chips</strong> for the active filters; each is a link that removes one filter.</li>
 <li><strong>Result list</strong>: the first 200 matches ordered by year then significance.</li>
 <li><strong>Selected card</strong>: if <code>sel</code> is not in the matches, <code>Backend.Cohort(id)</code> looks it up whatever its status.</li>
-<li><strong>Legend</strong>: category swatches plus the dashed "Candidate (awaiting review)" swatch.</li>
+<li><strong>Connection lines</strong> (v0.7): every published connection whose two cohorts are on the map is drawn as a curved line in the colour of its category, with an arrowhead in the middle when it is one-way. A click on a line selects the connection. The state "hidden" lives in the URL (<code>hall</code>, <code>hc</code>), so it works without JavaScript and survives clicks on markers and rows.</li>
+<li><strong>Connections list</strong> (v0.7): the connections of the selected cohort, or every published connection while none is selected. Each row has a colour swatch, the category and a <strong>Hide</strong> / <strong>Show</strong> link for its line; the bar above the list has <strong>Hide all</strong> and <strong>Show all</strong> and the count of lines shown.</li>
+<li><strong>Legend</strong>: category swatches, the connection categories as short coloured lines, plus the dashed "Candidate (awaiting review)" swatch.</li>
 </ul>
 <h2 id="agents-tab-agents">Agents tab (<code>/agents</code>)</h2>
 <ul>
-<li>Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
-  Only <code>from</code>/<code>to</code> of the query are used here (they come from the time gauge).</li>
+<li>Map: published cohorts matching the year range as solid markers, pending cohort candidates as hollow dashed markers (<code>?sel=</code>), and pending connection candidates as dashed lines (<code>?csel=</code>), each linking to the review entry.</li>
+<li><strong>Candidate object snippets</strong> (below the map, replacing the Legend): five snippets — <strong>Category</strong>, <strong>Location</strong>, <strong>Entity</strong>, <strong>From</strong>, <strong>To</strong> — populated when a cohort candidate or connection candidate is selected, showing <strong>New</strong> or <strong>Existing</strong> badges (and <strong>From</strong> / <strong>To</strong> cohorts for a connection candidate).</li>
+<li><strong>Years (BCE &lt; 0)</strong>: placed at the top of the right-hand side panel directly under the time gauge; only <code>from</code>/<code>to</code> of the query are used here.</li>
 <li><strong>Chat</strong> (v0.6): the dialog with the AI agents of the agents container. The browser's conversation id is the cookie
   <code>chronomap_conversation</code> (a uuid made by <code>web</code>, <code>HttpOnly</code>, <code>SameSite=Lax</code>, 30 days; there is no login, D11).
   <code>Say</code> publishes <code>chat.message.v1</code> on <code>chat.messages</code> (see <a href="kafka-messages.html#chatmessagev1">Kafka messages</a>); the
-  concierge answers, hands research requests to the researcher and resolver, and every step is a line in the same
+  concierge answers, hands research requests to the researcher and resolver or <code>build_connections</code> requests to the connector (v0.7, interim), and every step is a line in the same
   conversation. <code>Chat</code> reads the history from the store (<code>conversation</code> query), so it survives restarts and is shared
   between <code>web</code> instances. Rendering: person and agent messages and errors are bubbles; hand-offs ("concierge hands
   over to researcher") and LLM calls (model, tokens, latency) are small lines.</li>
@@ -199,25 +229,31 @@ page needs data. <strong><code>web</code> serves pages even when Kafka or the st
   every 4 seconds and returns to <code>#chat-end</code>. The text box is a <code>textarea</code>.</li>
 <li>If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
   a failed publish shows an error note in the chat.</li>
-<li><strong>Review list</strong>: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
-  candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
-  A candidate that repeats a published cohort (v0.7) is marked <strong>already existed</strong>, has a brown dashed border and a link
-  "view the existing cohort #N" (the card on the Map tab), and offers Replace, Merge, Reject and Delete instead of Accept.
-  The bulk approval skips it. Replace and Merge cannot be undone.</li>
+<li><strong>Review list</strong>: unified list of cohort and connection candidates (each carrying a <strong>Cohort</strong> or <strong>Connection</strong> badge) with confidence and status. Pending ones have Accept, Reject and Delete buttons (deleting an unpublished candidate cohort also removes newly auto-created <code>auto</code> entities/locations not used by any other cohort, while keeping existing ones); a bulk form approves all pending cohort and connection candidates with confidence at least <code>min</code> (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
+  A cohort or connection candidate that repeats a published row (v0.7; <code>0007_duplicate_connections.sql</code>) is marked <strong>already existed</strong>, has a brown dashed border and a link
+  "view the existing cohort #N" / "view the existing connection #N" (on the Map tab), and offers Replace, Reject and Delete instead of Accept (the Merge button was removed; the store still accepts <code>merge</code>).
+  The bulk approval skips duplicate candidates. Replace cannot be undone.</li>
+<li><strong>Connections</strong> (v0.7, interim): connection candidates proposed by the <code>connector</code> agent (triggered from the dialog or <code>/agents/connections</code>) appear in the unified <strong>Review results</strong> list and are drawn on the Agents map as dashed lines between published cohorts. When the user asks for connections on a specific topic (e.g. "Elisabeth 1"), the concierge passes <code>topic</code> to <code>connector</code>, which narrows the cohorts accordingly; default max proposals per job is 25 (cap 50). Accepted connections are drawn on the Map tab; rejected ones are dropped. Below the review list, a collapsible form adds a connection category (<code>POST /agents/connection-category</code>: slug, name, description, colour, directed). Note: the connections design is flagged for redesign.</li>
 <li><strong>Complete dialog</strong> (v0.7): a button in the dialog header. The store marks the conversation as completed (its messages
   stay in the database) and the browser starts a new, empty conversation with the greeting. A completed dialog cannot be
   reopened from <code>web</code>; it can be read on the Agents tab of the <a href="command-center.html">Command Centre</a>.</li>
 <li>The dialog box is anchored to its newest line with CSS only (<code>flex-direction: column-reverse</code>), so it opens at the end.</li>
-<li>A badge on the tab shows the pending count.</li>
+<li>A badge on the tab shows the pending count (cohorts + connections).</li>
 </ul>
-<h2 id="edit-tab-edit-v05">Edit tab (<code>/edit</code>, v0.5)</h2>
-<p>Reuses the Map layout (map, legend, shared <code>panel.html</code> query panel, matching cohorts list) with an editor under the map.
-Sub-tabs: <strong>Cohort</strong>, <strong>New cohort</strong>, <strong>Entities</strong>, <strong>Locations</strong>. Connections are listed and edited from the selected cohort.</p>
+<h2 id="map-edit-window-mapedit-v07">Map edit window (<code>/map/edit</code>, v0.7)</h2>
+<p>Replaces the v0.5 <code>/edit</code> tab (<code>edit.html</code> and <code>/edit/...</code> routes were removed in v0.7). Double-clicking any row in the five lists on the Map tab (categories, entities, locations, cohorts, connections of the selected cohort) opens a <code>&lt;dialog&gt;</code> form (<code>GET /map/edit</code>, <code>POST /map/edit/{kind}/save</code>, <code>POST /map/edit/{kind}/delete</code>) when <strong>Edit Enabled</strong> is on in the Command Centre.</p>
 <ul>
-<li>Every write stamps <code>EDITOR_ID</code> (default <code>local-editor</code>, no login per D11) and displays "Editing as ...".</li>
-<li>Dictionary lists include a search box and show how many cohorts reference each row.</li>
-<li>A refused save re-renders the form with <code>"Not saved: &lt;reason&gt;"</code> and keeps what the person typed; a successful save redirects with a <code>"Saved ... (by &lt;editor&gt;)"</code> notice.</li>
+<li>Every write stamps <code>EDITOR_ID</code> (default <code>local-editor</code>, no login per D11).</li>
+<li>A refused save re-renders the window with status 422 and the store's reason; a refused delete returns 409 with the reason.</li>
 <li>Cross-site POSTs are refused via an <code>Origin</code> check, and request bodies are capped at 64 KB.</li>
+</ul>
+<h2 id="snapshots-v07">Snapshots (v0.7)</h2>
+<p>A snapshot is the set of filters of the Map tab at one moment: categories, entities, places, years, free text and the hidden connection lines. The selected cohort and the list searches (<code>cs</code>, <code>es</code>, <code>ls</code>) are not part of it (<code>model.SnapshotOf</code>).</p>
+<ul>
+<li><strong>Snapshot</strong> button (Map tab): opens the dialog <code>snapwin</code> with the name (default the UTC timestamp, <code>2027-01-02 13:17:49 UTC</code> style) and a description. <strong>Save</strong> sends <code>snapshot.save.v1</code> through the store; the store refuses an unknown filter key, a name over 200 characters or a description over 2000.</li>
+<li><strong>Load Snapshot</strong> button: opens a pop-up with all snapshots (name, time, description, a summary of the filters). A click on a row opens the Map with those filters.</li>
+<li>Without JavaScript both buttons are links to the full pages (rule R1).</li>
+<li>Snapshots cannot be edited or deleted from the web.</li>
 </ul>
 <h2 id="backends">Backends</h2>
 <table>
@@ -270,6 +306,11 @@ Sub-tabs: <strong>Cohort</strong>, <strong>New cohort</strong>, <strong>Entities
 <td>store query <code>settings</code>, key <code>web.edit_enabled</code>, cached 3 s; no row = on (v0.7)</td>
 </tr>
 <tr>
+<td><code>SaveSnapshot</code> / <code>Snapshots</code></td>
+<td>keeps the snapshots in memory, newest first</td>
+<td>command <code>snapshot.save.v1</code>; query kind <code>snapshots</code>, cached 10 s (the cache is cleared after a save)</td>
+</tr>
+<tr>
 <td><code>SaveCategory</code> / <code>DeleteCategory</code></td>
 <td>changes or removes the category in memory (a used one is refused)</td>
 <td><code>category.edit.v1</code> action <code>update</code> / <code>delete</code>; clears the category cache</td>
@@ -295,6 +336,7 @@ Categories are not cleared by events (no category event exists); they expire aft
 <li><strong>Markers</strong>: <code>Shape</code> draws <code>circle</code> (default), <code>square</code>, <code>diamond</code>, <code>triangle</code>, <code>cross</code>, <code>star</code>. Radius = <code>4 + significance/25</code>.
   Published markers are filled with a white outline; pending candidates are white with a dashed coloured outline; the selected one gets a ring.
   The glyph names <code>swords</code>, <code>arrow</code> and <code>book</code> are allowed by the store but fall back to a circle.</li>
+<li><strong>Lines</strong> (v0.7): <code>RenderLines</code> draws each connection as a quadratic arc bent by 18% of its length (so two lines between the same pair do not hide each other) with <code>vector-effect: non-scaling-stroke</code>, a wide transparent path as the click target, dashes while the connection waits for review, and a width of 3.5 when selected. A one-way line has an arrowhead, <code>&lt;g class="pt arrow"&gt;</code>, which the script keeps the same size while zooming. Lines are drawn under the markers.</li>
 <li>Each marker is a <code>&lt;g class="pt" data-x data-y transform=translate(...)&gt;</code> so the script can keep it a constant size while zooming.
   The map has an <code>aria-label</code> and per-marker <code>&lt;title&gt;</code> tooltips.</li>
 </ul>
@@ -326,8 +368,8 @@ Categories are not cleared by events (no category event exists); they expire aft
 </tbody>
 </table>
 <p><code>style.css</code> is the single stylesheet. Note: <code>.js .query .actions { display: none; }</code> hides only the query panel's "Show me" button
-when scripts run so Edit form Save/Create/Delete buttons remain visible. Templates: <code>layout.html</code> (head, legend, foot), <code>panel.html</code>
-(shared query panel), <code>map.html</code>, <code>agents.html</code>, <code>edit.html</code>.</p>
+when scripts run. Templates: <code>layout.html</code> (head, legend, foot), <code>panel.html</code>
+(query panel), <code>map.html</code>, <code>agents.html</code>.</p>
 <h2 id="security-headers">Security headers</h2>
 <p>Set on every response by <code>Server.Handler</code>:</p>
 <pre><code class="language-text">Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'

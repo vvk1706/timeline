@@ -1,0 +1,40 @@
+{{define "snapsave"}}<form class="editform popform snapform" method="post" action="/map/snapshot/save">
+  <h2>Save snapshot</h2>
+  <p class="tag">A snapshot keeps the filters applied now: {{.Summary}}. It is saved as <b>{{.Editor}}</b>.</p>
+  <p class="error poperr" role="alert"{{if not .Err}} hidden{{end}}>{{if .Err}}Not saved: {{.Err}}{{end}}</p>
+  {{range .Hidden}}<input type="hidden" name="{{.Key}}" value="{{.Val}}">
+  {{end}}
+  <label>Name (default: the time of the save, UTC) <input type="text" name="name" value="{{.Name}}" maxlength="200" autocomplete="off"></label>
+  <label>Description (optional) <textarea name="description" rows="3" maxlength="2000">{{.Description}}</textarea></label>
+  <div class="actions popactions">
+    <button type="submit" class="btn primary">Save</button>
+    <a class="btn" href="{{.Back}}" data-act="cancel">Cancel</a>
+  </div>
+</form>{{end}}
+
+{{define "snapload"}}<div class="editform popform snapform">
+  <h2>Load snapshot</h2>
+  {{if not .Items}}
+  <p class="empty">There are no snapshots yet. Press Snapshot on the Map tab to save the filters that are applied.</p>
+  {{else}}
+  <ul class="snaplist">
+    {{range .Items}}
+    <li>
+      <div class="snaphead"><strong>{{.Name}}</strong><a class="btn primary" href="{{.Href}}" data-snap="load">Load</a></div>
+      {{if .Description}}<p>{{.Description}}</p>{{end}}
+      <p class="meta">{{.Summary}}</p>
+      <p class="meta">Saved {{stamp .At}}{{if .By}} by {{.By}}{{end}}</p>
+    </li>
+    {{end}}
+  </ul>
+  {{end}}
+  <div class="actions popactions">
+    <a class="btn" href="{{.Back}}" data-act="cancel">Close</a>
+  </div>
+</div>{{end}}
+
+{{define "snapshot_page"}}{{template "head" .}}
+<main class="snappage">
+  {{if eq .Snap.Kind "save"}}{{template "snapsave" .Snap}}{{else}}{{template "snapload" .Snap}}{{end}}
+</main>
+{{template "foot" .}}{{end}}

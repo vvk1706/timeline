@@ -126,9 +126,26 @@ legend { font-weight: 600; padding: 0 4px; font-size: 13px; }
 @media (max-width: 700px) {
   .bottom-filters { grid-template-columns: 1fr; }
 }
-.timefilter { margin-top: 12px; max-width: 420px; }
+.timefilter { margin: 0; }
 .timefilter fieldset { margin: 0; }
 .timefilter .btn { flex: none; padding: 4px 12px; }
+.cand-snippets {
+  display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px;
+  margin-top: 12px;
+}
+@media (max-width: 1100px) {
+  .cand-snippets { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.cand-snippets .snippet {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px;
+  min-width: 0;
+}
+.cand-snippets .snippet h3 { font-size: 13px; margin: 0 0 4px; color: var(--muted); }
+.cand-snippets .snippet p { margin: 0; font-size: 13px; }
+.cand-snippets .snippet ul { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.cand-snippets .snippet li + li { margin-top: 2px; }
+.tag-new { background: #eaf6ee; border-color: #bfe3cb; color: #1b6b3a; }
+.tag-existing { background: #eef1f5; border-color: var(--border); color: var(--muted); }
 input[type=number], input[type=search], input[type=text], select {
   font: inherit; padding: 6px 8px; border: 1px solid var(--border); border-radius: 5px; background: #fff; width: 100%;
 }
@@ -299,8 +316,8 @@ textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); bor
 .editform input:user-invalid, .editform textarea:user-invalid, .editform select:user-invalid { border-color: var(--bad); }
 
 /* edit window of the Map tab (v0.7) */
-.editwin { width: min(640px, 94vw); max-height: 90vh; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
-.editwin::backdrop { background: rgba(0, 0, 0, .35); }
+.editwin, .snapwin { width: min(640px, 94vw); max-height: 90vh; padding: 0; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: 0 10px 40px rgba(0, 0, 0, .3); }
+.editwin::backdrop, .snapwin::backdrop { background: rgba(0, 0, 0, .35); }
 .popform { margin: 0; padding: 14px 16px 0; max-height: 90vh; overflow-y: auto; }
 .popform h2 { margin: 0 0 4px; font-size: 17px; }
 .popform .popactions { justify-content: flex-start; gap: 8px; margin: 0 -16px; padding: 10px 16px; }
@@ -310,3 +327,12 @@ textarea { font: inherit; padding: 6px 8px; border: 1px solid var(--border); bor
 .popform input[type=color] { height: 30px; padding: 2px; }
 [data-edit] { cursor: pointer; }
 .edithint { text-align: center; padding: 4px 0 8px; }
+
+/* snapshots (v0.7) */
+.snapbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 0; }
+.snapbar .meta { font-size: 13px; color: var(--muted); }
+.snappage { width: min(42rem, 94vw); margin: 16px auto; }
+.snaplist { list-style: none; margin: 8px 0; padding: 0; max-height: 55vh; overflow-y: auto; }
+.snaplist li { border: 1px solid var(--border); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; }
+.snaplist p { margin: 4px 0 0; }
+.snaphead { display: flex; justify-content: space-between; align-items: center; gap: 8px; }

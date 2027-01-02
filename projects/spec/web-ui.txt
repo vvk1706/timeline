@@ -1,14 +1,14 @@
 ===============================================================================
  CHRONOMAP - WEB UI (PAGES, MAP, QUERY PANEL, GAUGE, SCRIPTS)
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 What the user sees and how it behaves: layout, the Map tab, the query panel,
 the time gauge, the map interaction, the Agents tab, the legend and the rules
 for HTML and JavaScript. Belongs to the web container.
 
-Status: built Map, Agents and Edit tabs, query panel stage 1, gauge stage 1.
-Target features are marked "planned".
+Status: built Map (with edit window) and Agents tabs, query panel stage 1,
+gauge stage 1. Target features are marked "planned".
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -59,13 +59,14 @@ CONTENTS
   3  Query panel
   4  Time gauge
   5  Map interaction
-  6  Edit tab
-  7  Edit window of the Map tab
-  8  Agents tab
-  9  Legend
-  10  Rules for HTML and JavaScript
-  11  Assets
-  12  Presentation target (planned)
+  6  Snapshots
+  7  Edit tab (removed in 0.7)
+  8  Edit window of the Map tab
+  9  Agents tab
+  10  Legend
+  11  Rules for HTML and JavaScript
+  12  Assets
+  13  Presentation target (planned)
 
 
 -------------------------------------------------------------------------------
@@ -78,14 +79,13 @@ One page frame for the three tabs (layout.html):
     | time gauge: from <earliest>                                  to <latest>      |  full width, first row
     | [=====o=================================o========]  ticks: 20000 BCE ... 2025   |
     +------------------------------------------------------------------------------+
-    | Chronomap   [ Map ] [ Edit ] [ Agents (n) ]                                   |  header
+    | Chronomap   [ Map ] [ Agents (n) ]                                            |  header
     +------------------------------------------+-----------------------------------+
     |                                          |  side panel (rest of the width)     |
     |   EARTH MAP (SVG)                        |  Map tab:    Query, Matching       |
-    |   zoom +  -  home                        |              cohorts               |
-    |   Legend                                 |  Edit tab:   Query, Matching       |
-    |   selected card (Map tab)                |              cohorts (as Map)      |
-    |   editor (Edit tab)                      |  Agents tab: Dialog, Review        |
+    |   zoom +  -  home                        |              cohorts, Connections  |
+    |   Candidate snippets (Agents tab)        |  Agents tab: Years, Dialog, Review |
+    |   Query filters (Map tab)                |              (cohorts+connections) |
     +------------------------------------------+-----------------------------------+
 
   - The gauge is the first row of the header and spans its whole width; the
@@ -98,8 +98,8 @@ One page frame for the three tabs (layout.html):
   - Under 900 px wide the columns stack, the page scrolls normally, and the
     lists get fixed maximum heights (results 50 vh, chat 320 px, candidates 480
     px).
-  - The Agents tab shows a badge with the number of pending candidates. The tab
-    order is Map, Edit, Agents.
+  - The Agents tab shows a badge with the number of pending candidates (cohorts
+    and connections). The tab order is Map, Agents.
   - System fonts, one stylesheet, a light palette (--accent #3b82d4). Every
     colour is also carried by a glyph shape.
 
@@ -265,8 +265,52 @@ marker has a ring.
 
 
 -------------------------------------------------------------------------------
-6. EDIT TAB
+6. SNAPSHOTS
 -------------------------------------------------------------------------------
+
+(0.7, built.) A snapshot is the set of filters applied on the Map tab at one
+moment. Two buttons sit under the *Query* heading of the query panel, Snapshot
+and Load Snapshot, with a status line that says "Snapshot saved." after a save.
+Snapshots are stored in the database (data model [data-model.txt, section 13])
+and are listed in the Data tab of the command-center [command-center.txt].
+
+  - Snapshot opens the *Save snapshot* window (a <dialog id="snapwin">). It
+    shows the filters in words ("categories: war · time: 500 BCE - 200 · text:
+    silk") and two fields: Name, filled with the time of the save (2027-01-02
+    13:41:07, UTC) and free to change, and an optional Description. Save stores
+    the snapshot; Cancel closes the window. The filters are those on the screen
+    when the button is pressed: map.js reads the query form, not the address of
+    the page, so a change that has not been run yet is still included. A name
+    left empty is saved as the timestamp. A refusal (a name over 200
+    characters, a description over 2000) shows the window again with what was
+    typed and the reason.
+  - Load Snapshot opens the *Load snapshot* window: the saved snapshots, newest
+    first, each with its name, description, the filters in words, when and by
+    whom it was saved, and a Load button. Load is a link to /map?... with the
+    saved filters, so the Map tab comes back exactly as it was saved: the
+    chips, the three lists, the years, the text search and the hidden
+    connection lines. An empty list says so. Close closes the window.
+  - What is in a snapshot: the category, entity and location selections, the
+    years, the text search and the connection lines that are hidden or shown.
+    What is not: the text typed into the list searches, the selected cohort and
+    the selected connection.
+  - Without JavaScript the two buttons are links to /map/snapshot/save and
+    /map/snapshot/load, which render the same windows as pages (R1); a save
+    redirects back to the Map tab with a note. The windows are fragments only
+    when the request carries X-Requested-With: fetch.
+  - Editing switch: saving and loading a snapshot are not editing of the data
+    and are not governed by Edit Enabled. Like the edit window, a save checks
+    the Origin header (D11: no login).
+
+
+-------------------------------------------------------------------------------
+7. EDIT TAB (REMOVED IN 0.7)
+-------------------------------------------------------------------------------
+
+  | Removed in 0.7: The separate /edit tab (edit.html, edit.go, /edit/...
+  | routes) was removed in favour of the edit window of the Map tab [section 8]
+  | (GET /map/edit, POST /map/edit/{kind}/save|delete). The section below is
+  | kept as history for 0.5-0.6.
 
 The Edit tab has the same layout as the Map tab: the map and legend on the
 left, the query panel [section 3] and the list Matching cohorts (N) on the
@@ -352,7 +396,7 @@ Rules of the forms:
 
 
 -------------------------------------------------------------------------------
-7. EDIT WINDOW OF THE MAP TAB
+8. EDIT WINDOW OF THE MAP TAB
 -------------------------------------------------------------------------------
 
 (0.7, built.) On the Map tab a double-click on any line of the five lists opens
@@ -401,18 +445,17 @@ sel=<cohort> for a connection) and shows the returned form in a <dialog>; Save
 posts to POST /map/edit/{kind}/save (204 = done, 422 = the window again),
 Delete to POST /map/edit/{kind}/delete (204 or 409 with the reason). Both posts
 have a 64 KB limit and the Origin check. Without scripts a double-click does
-nothing; the Edit tab remains the form route. The rows are loaded fresh on
-every window, so it never shows stale data.
+nothing. The rows are loaded fresh on every window, so it never shows stale
+data.
 
 Edit Enabled. The window and every write are governed by the switch on the
 Controls tab of the command-center [command-center.txt, section 4]. Off: the
 Map page carries no data-edit and no <dialog>, GET /map/edit and all POST
-/map/edit/... and POST /edit/... answer 403 (reading the Edit tab still works).
-Web asks the store for the setting (cached 3 s).
+/map/edit/... answer 403. Web asks the store for the setting (cached 3 s).
 
 
 -------------------------------------------------------------------------------
-8. AGENTS TAB
+9. AGENTS TAB
 -------------------------------------------------------------------------------
 
 Today this tab is a stand-in for the Agent Console. With the store behind web,
@@ -421,51 +464,67 @@ review.decide commands), and since 0.6 the dialog talks to the real agents
 [agents.txt, section 2] (concierge, researcher, resolver) over Kafka. Without
 KAFKA_BROKERS the mock agent answers. It already has the final structure:
 
-  - Map: published cohorts solid, pending candidates dashed, each candidate
-    marker links to its review card. Below the legend, the Years form (boxes
+  - Map: published cohorts solid, pending cohort candidates dashed markers,
+    pending connection candidates dashed lines; clicking a candidate marker,
+    line, or review item selects it (?sel= for cohorts, ?csel= for
+    connections). There is no Legend on the Agents tab; instead, below the map
+    sit five object snippets (Category, Location, Entity, From, To). Selecting
+    a candidate populates the relevant snippets with New or Existing badges
+    (and From/To cohorts for a connection candidate). At the top of the
+    right-hand column, directly under the time gauge, the Years form (boxes
     plus the gauge above) narrows the map. The review list is not filtered by
     years.
   - Dialog with the AI agents (0.6): a conversation per browser. The text box
-    takes a question or a research request with no length limit (D22). A
-    message goes to the topic chat.messages; the concierge answers it, or hands
-    a research job to the researcher. The list shows, in order: your messages
-    (right, blue), each agent's words under its name (concierge, researcher,
-    resolver), hand-offs in a dashed grey line ("concierge -> researcher,
-    Research Silk Road"), model calls in a dashed grey line ("asked
-    gemini-3.5-flash-lite: researching Silk Road, 1 204 tokens, 3 200 ms") and
-    errors in red (for example "no LLM API key is configured"). While the last
-    line is yours, a hand-off or a model call, and is younger than 3 minutes,
-    the page reloads itself every 4 s with <meta http-equiv="refresh"> and says
-    so; it needs no script (R1). The result of a research job appears in the
-    review list on the right as pending candidates. The conversation belongs to
-    the browser through the cookie chronomap_conversation (a random id;
-    HttpOnly, SameSite=Lax); it is stored by the store and survives a restart
-    of web, so the dialog is still there afterwards. A message that could not
-    be sent is shown as an error and not as sent. The list always ends on the
-    last record: the box opens scrolled to the bottom and stays there as lines
-    arrive. This is done in CSS (.chatscroll is a column-reverse flex box whose
-    single child is the list), so it works without a script (R1). The button
-    Complete dialog (D30) in the head of the panel posts to /agents/complete:
-    the store marks the conversation completed (the messages stay in the
-    database), web gives the browser a new conversation id in the cookie, and
-    the dialog starts again with the greeting and a notice. If the store
-    refuses, the old dialog stays and the notice says why. On the mock backend
-    (no KAFKA_BROKERS) one canned agent answers and the conversation id is
-    ignored.
-  - Review results (N pending): each candidate shows category, year, place,
-    entity, job, summary, source and a confidence percentage, with three
-    buttons, Accept (publishes it on the map), Reject (keeps the row with
-    status rejected) and Delete (D30: removes the cohort, its links and its
-    connections from the database for good; a notice says so); decided ones
-    show their state. A candidate that repeats a cohort already in the database
-    (0.7) is marked already existed with a link "view the existing cohort #N"
-    (the card on the Map tab); instead of Accept it has Replace (the existing
-    cohort takes the candidate's text, dates and links), besides Reject and
-    Delete; the candidate is removed by Replace, and a notice says what
-    happened. There is no Merge button (the store still accepts the merge
-    decision). "Approve all" with a confidence threshold (90, 80, 70 or 50
-    percent) approves in bulk and shows a notice; it leaves such candidates
-    alone. Approved candidates appear on the Map tab.
+    takes a question, a research request, or a request to find connections with
+    no length limit (D22). A message goes to the topic chat.messages; the
+    concierge answers it, hands a research job to the researcher, or (0.7,
+    interim) hands a build_connections job to the connector. The list shows, in
+    order: your messages (right, blue), each agent's words under its name
+    (concierge, researcher, resolver, connector), hand-offs in a dashed grey
+    line ("concierge -> researcher, Research Silk Road"), model calls in a
+    dashed grey line ("asked gemini-3.5-flash-lite: researching Silk Road, 1
+    204 tokens, 3 200 ms") and errors in red (for example "no LLM API key is
+    configured"). While the last line is yours, a hand-off or a model call, and
+    is younger than 3 minutes, the page reloads itself every 4 s with <meta
+    http-equiv="refresh"> and says so; it needs no script (R1). The result of a
+    research or connection job appears in the review list on the right as
+    pending candidates. The conversation belongs to the browser through the
+    cookie chronomap_conversation (a random id; HttpOnly, SameSite=Lax); it is
+    stored by the store and survives a restart of web, so the dialog is still
+    there afterwards. A message that could not be sent is shown as an error and
+    not as sent. The list always ends on the last record: the box opens
+    scrolled to the bottom and stays there as lines arrive. This is done in CSS
+    (.chatscroll is a column-reverse flex box whose single child is the list),
+    so it works without a script (R1). The button Complete dialog (D30) in the
+    head of the panel posts to /agents/complete: the store marks the
+    conversation completed (the messages stay in the database), web gives the
+    browser a new conversation id in the cookie, and the dialog starts again
+    with the greeting and a notice. If the store refuses, the old dialog stays
+    and the notice says why. On the mock backend (no KAFKA_BROKERS) one canned
+    agent answers and the conversation id is ignored.
+  - Review results (N pending): unified list of cohort and connection
+    candidates (each marked with a Cohort or Connection badge). A cohort
+    candidate shows category, year, place, entity, job, summary, source and a
+    confidence percentage; a connection candidate shows both cohort titles with
+    an arrow (-> or <->), category, description, effect and confidence. Pending
+    items have three buttons: Accept (publishes it on the map), Reject (keeps
+    the row with status rejected) and Delete (D30: removes the cohort or
+    connection from the database for good, and for an unpublished generated
+    cohort also cleans up any newly auto-created auto entities/locations not
+    used by any other cohort while keeping existing ones; a notice says so);
+    decided ones show their state. A cohort or connection candidate that
+    repeats a published row already in the database (0.7; migration
+    0007_duplicate_connections.sql for connections) is marked already existed
+    with a link "view the existing cohort #N" or "view the existing connection
+    #N" (on the Map tab); instead of Accept it has Replace (the existing row
+    takes the candidate's content), besides Reject and Delete; the candidate is
+    removed by Replace, and a notice says what happened. There is no Merge
+    button (the store still accepts the merge decision). "Approve all" with a
+    confidence threshold (90, 80, 70 or 50 percent) approves both cohort and
+    connection candidates in bulk and shows a notice; it leaves duplicate
+    candidates alone. Below the review list, a collapsible Add a connection
+    category form posts to /agents/connection-category. Approved candidates
+    appear on the Map tab.
   - Posts redirect (303) back to the anchor of the chat or review; "Complete
     dialog" returns to #chat-end.
 
@@ -479,7 +538,7 @@ on map" for one job's results.
 
 
 -------------------------------------------------------------------------------
-9. LEGEND
+10. LEGEND
 -------------------------------------------------------------------------------
 
 A collapsible block under the map listing every category with its glyph, plus
@@ -488,7 +547,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-10. RULES FOR HTML AND JAVASCRIPT
+11. RULES FOR HTML AND JAVASCRIPT
 -------------------------------------------------------------------------------
 
   - R1. Every feature must work with JavaScript off, using links, forms, SVG
@@ -535,7 +594,7 @@ category list.
 
 
 -------------------------------------------------------------------------------
-11. ASSETS
+12. ASSETS
 -------------------------------------------------------------------------------
 
 Embedded in the binary from internal/web/static/: style.css (11 KB), app.js,
@@ -543,7 +602,7 @@ map.js, gauge.js. Served from /static/. The favicon is a data URI.
 
 
 -------------------------------------------------------------------------------
-12. PRESENTATION TARGET (PLANNED)
+13. PRESENTATION TARGET (PLANNED)
 -------------------------------------------------------------------------------
 
 From the original design, still the direction: connections between cohorts (a

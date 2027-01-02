@@ -36,6 +36,9 @@ type Backend struct {
 	nextLoc  int
 	nextConn int
 
+	snaps    []model.Snapshot // v0.7, oldest first
+	nextSnap int
+
 	editOff bool // v0.7: editing switched off (the Command Centre does this on the real system)
 }
 
@@ -125,18 +128,23 @@ func (b *Backend) Say(_, _, text string) {
 		if len(b.cohorts) >= 2 {
 			for i := 0; i+1 < len(b.cohorts) && added < 3; i++ {
 				from, to := b.cohorts[i], b.cohorts[i+1]
-				exists := false
+				dupOf := 0
+				waiting := false
 				for _, k := range b.conns {
 					if (k.From == from.ID && k.To == to.ID) || (k.From == to.ID && k.To == from.ID) {
-						exists = true
-						break
+						if k.Status == "published" && k.DuplicateOf == 0 && dupOf == 0 {
+							dupOf = k.ID
+						} else if k.Status == "needs_review" {
+							waiting = true
+						}
 					}
 				}
-				if !exists {
+				if !waiting {
 					b.nextConn++
 					b.conns = append(b.conns, model.Connection{
 						ID: b.nextConn, From: from.ID, To: to.ID, FromTitle: from.Title, ToTitle: to.Title,
 						Direction: "forward", Category: "following", Status: "needs_review", Generated: true, Confidence: 0.8,
+						DuplicateOf: dupOf,
 						Description: from.Title + " comes before " + to.Title + " on the same path of history.",
 						Effect:      "What happened in " + from.Title + " set the stage for " + to.Title + ".",
 					})
@@ -217,6 +225,44 @@ func (b *Backend) ResolveDuplicate(id int, replace bool) error {
 	return fmt.Errorf("cohort %d does not exist", id)
 }
 
+// ResolveDuplicateConnection settles a connection candidate that repeats a
+// published connection: replace overwrites it, otherwise they are merged.
+func (b *Backend) ResolveDuplicateConnection(id int, replace bool) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for i := range b.conns {
+		if b.conns[i].ID != id || b.conns[i].Status != "needs_review" {
+			continue
+		}
+		cand := b.conns[i]
+		if cand.DuplicateOf == 0 {
+			return fmt.Errorf("connection %d does not repeat another connection; accept or reject it instead", id)
+		}
+		for j := range b.conns {
+			if b.conns[j].ID == cand.DuplicateOf {
+				if replace {
+					b.conns[j].From = cand.From
+					b.conns[j].To = cand.To
+					b.conns[j].FromTitle = cand.FromTitle
+					b.conns[j].ToTitle = cand.ToTitle
+					b.conns[j].Direction = cand.Direction
+					b.conns[j].Category = cand.Category
+					b.conns[j].Description = cand.Description
+					b.conns[j].Effect = cand.Effect
+					b.conns[j].EffectReverse = cand.EffectReverse
+				}
+				if cand.Confidence > b.conns[j].Confidence {
+					b.conns[j].Confidence = cand.Confidence
+				}
+				b.conns = append(b.conns[:i], b.conns[i+1:]...)
+				return nil
+			}
+		}
+		return fmt.Errorf("connection %d does not exist", cand.DuplicateOf)
+	}
+	return fmt.Errorf("connection %d does not exist", id)
+}
+
 // Review approves or rejects one candidate. Approved candidates become
 // published cohorts; a candidate that repeats a cohort cannot be approved.
 func (b *Backend) Review(id int, approve bool) {
@@ -256,7 +302,7 @@ func (b *Backend) ApproveAbove(min float64) int {
 		}
 	}
 	for i := range b.conns {
-		if b.conns[i].Status == "needs_review" && b.conns[i].Confidence >= min {
+		if b.conns[i].Status == "needs_review" && b.conns[i].DuplicateOf == 0 && b.conns[i].Confidence >= min {
 			if b.cohortIdx(b.conns[i].From) >= 0 && b.cohortIdx(b.conns[i].To) >= 0 {
 				b.conns[i].Status = "published"
 				n++

@@ -236,5 +236,57 @@
     {{end}}
     {{end}}
   </section>
+
+  <!-- Snapshots (v0.7): the filters of the Map tab saved by the people who use it -->
+  <section class="data-section">
+    <div class="data-section-header">
+      <h2>Snapshots</h2>
+      <span class="count">{{len .Snapshots}} records</span>
+    </div>
+    <div class="table-scroll-container">
+      <table class="cc-table">
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Name</th>
+            <th>Description</th>
+            <th>Filters</th>
+            <th>Created By</th>
+            <th>Created At</th>
+          </tr>
+        </thead>
+        <tbody>
+          {{range .Snapshots}}
+          <tr onclick="window.location.href='/data?sel_type=snapshot&amp;sel_id={{.ID}}'" class="{{if and (eq $.SelType "snapshot") (eq $.SelID .ID)}}selected{{end}}">
+            <td>{{.ID}}</td>
+            <td><strong>{{.Name}}</strong></td>
+            <td>{{if .Description}}{{.Description}}{{else}}-{{end}}</td>
+            <td>{{.Summary}}</td>
+            <td>{{if .CreatedBy}}{{.CreatedBy}}{{else}}-{{end}}</td>
+            <td>{{stamp .CreatedAt}}</td>
+          </tr>
+          {{else}}
+          <tr><td colspan="6" class="muted">No snapshots found.</td></tr>
+          {{end}}
+        </tbody>
+      </table>
+    </div>
+    {{if and (eq .SelType "snapshot") .SelectedSnapshot}}
+    {{with .SelectedSnapshot}}
+    <article class="card-view" id="snapshot-card">
+      <h3>Snapshot Card #{{.ID}}: {{.Name}} <a href="/data" class="btn">Close</a></h3>
+      <div class="card-grid">
+        <div class="card-item"><span class="card-label">ID</span><span class="card-value">{{.ID}}</span></div>
+        <div class="card-item"><span class="card-label">Name</span><span class="card-value">{{.Name}}</span></div>
+        <div class="card-item"><span class="card-label">Created By</span><span class="card-value">{{if .CreatedBy}}{{.CreatedBy}}{{else}}-{{end}}</span></div>
+        <div class="card-item"><span class="card-label">Created At</span><span class="card-value">{{stamp .CreatedAt}}</span></div>
+      </div>
+      <div class="card-item"><span class="card-label">Description</span><span class="card-value">{{if .Description}}{{.Description}}{{else}}-{{end}}</span></div>
+      <div class="card-item"><span class="card-label">Filters</span><span class="card-value">{{.Summary}}</span></div>
+      <div class="card-item"><span class="card-label">Stored filter parameters</span><span class="card-value"><code>{{.Filters.Encode}}</code></span></div>
+    </article>
+    {{end}}
+    {{end}}
+  </section>
 </main>
 {{end}}

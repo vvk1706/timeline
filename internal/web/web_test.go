@@ -582,12 +582,52 @@ func TestAgentsTabTimeFilterFeedsGauge(t *testing.T) {
 		if !strings.Contains(body, `id="from"`) || !strings.Contains(body, `id="to"`) || !strings.Contains(body, `class="timefilter"`) {
 			t.Fatal("agents tab needs the from/to boxes the gauge mirrors")
 		}
+		if strings.Contains(body, `<details class="legend"`) {
+			t.Fatal("agents tab must not show the legend")
+		}
+		if !strings.Contains(body, `class="cand-snippets"`) {
+			t.Fatal("agents tab must show the candidate snippets")
+		}
+		if strings.Index(body, `class="years-snippet"`) > strings.Index(body, `class="chatbox"`) {
+			t.Fatal("years-snippet must be at the top of the agents side panel, before chatbox")
+		}
 	}
 	if !strings.Contains(narrow, `value="1900"`) || !strings.Contains(narrow, `value="2000"`) {
 		t.Error("from/to not echoed into the boxes")
 	}
 	if strings.Count(narrow, `class="pt"`) >= strings.Count(all, `class="pt"`) {
 		t.Error("years must narrow the markers on the agents map")
+	}
+}
+
+func TestAgentsTabCandidateSnippets(t *testing.T) {
+	be, h := newTestServer(t)
+	do(h, "POST", "/agents/chat", url.Values{"text": {"Silk Road trade"}})
+	cands := be.Candidates()
+	if len(cands) == 0 {
+		t.Fatal("no candidates")
+	}
+	cand := cands[0]
+	_, body := do(h, "GET", fmt.Sprintf("/agents?sel=%d", cand.ID), nil)
+	if !strings.Contains(body, cand.Entity) || !strings.Contains(body, cand.Place) || !strings.Contains(body, "tag-new") {
+		t.Errorf("expected cohort candidate snippets with New indicator, got: %s", body)
+	}
+
+	// Now test selecting a connection candidate
+	do(h, "POST", "/agents/chat", url.Values{"text": {"find connections"}})
+	var connCand model.Connection
+	for _, k := range be.AllConnections() {
+		if k.Status == "needs_review" {
+			connCand = k
+			break
+		}
+	}
+	if connCand.ID == 0 {
+		t.Fatal("no connection candidate")
+	}
+	_, connBody := do(h, "GET", fmt.Sprintf("/agents?csel=%d", connCand.ID), nil)
+	if !strings.Contains(connBody, connCand.FromTitle) || !strings.Contains(connBody, connCand.ToTitle) || !strings.Contains(connBody, "tag-existing") {
+		t.Errorf("expected connection candidate snippets with From/To and Existing indicator")
 	}
 }
 

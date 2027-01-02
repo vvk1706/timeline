@@ -58,6 +58,10 @@ Version 0.7 adds two columns to `conversation`, `completed_at` and `completed_by
 
 Version 0.7 adds one column to `cohort`, `duplicate_of` (bigint, foreign key to `cohort(id)`, `ON DELETE SET NULL`), and a partial index on it (`migrations/0005_duplicate_candidates.sql`, `ADD COLUMN IF NOT EXISTS`, so it can be run twice). The store sets it when an agent proposes a cohort that matches a **published** one (same title ignoring case, start year within 1): the proposal is stored as a candidate that repeats that cohort, and the published cohort is not touched. The init scripts run it as `14-duplicate-candidates.sql` (Compose mount and Kubernetes `kustomization.yaml`), after 0004 and before `20-grants.sql`; no new table, so the grants need no change. An existing database needs it once with `make db-migrate`. Without it `cohort.upsert`, the cohort queries and `review.decide` fail with a database error.
 
+## Migration 0008: snapshots {#migration-0008}
+
+Version 0.7 adds the table `snapshot` (`migrations/0008_snapshots.sql`, `CREATE TABLE IF NOT EXISTS`, so it can be run twice): the filters of the Map tab that a person saved with a name ([data model](data-model#snapshots)). A new database gets it from the init scripts (`34-snapshots.sql`, after `33-duplicate-connections.sql`, which mounts migration 0007 that was missing from the init list); an existing one needs `make db-migrate` once. The role `store_rw` gets its grants from the default privileges of `20-grants.sql`.
+
 ## Health {#health}
 
 `pg_isready -U chronomap -d chronomap` every 5 s, 10 retries. The store starts only after the database is healthy ([start order](building-blocks#compose)).

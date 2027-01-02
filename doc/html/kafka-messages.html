@@ -179,7 +179,7 @@ automatic topic creation disabled.</p>
 <td>default</td>
 <td>web, agents (resolver), command-center (<code>setting.set.v1</code>)</td>
 <td>store (group <code>store</code>); command-center (<code>Listener</code>)</td>
-<td>The thirteen store commands</td>
+<td>The fifteen store commands</td>
 </tr>
 <tr>
 <td><code>query.requests</code></td>
@@ -217,8 +217,8 @@ automatic topic creation disabled.</p>
 <td><code>jobs.manual</code></td>
 <td>command</td>
 <td>default</td>
-<td>agents (concierge)</td>
-<td>agents (researcher); command-center (<code>Listener</code>)</td>
+<td>agents (concierge); web (<code>build_connections</code>, v0.7)</td>
+<td>agents (researcher, connector); command-center (<code>Listener</code>)</td>
 <td><code>job.requested.v1</code></td>
 </tr>
 <tr>
@@ -798,6 +798,9 @@ Result: <code>id</code>, <code>created</code>. Event: <code>connection.changed.v
   Event: <code>connection.changed.v1</code> with <code>change = reviewed</code>.</li>
 </ul>
 <p>Event for each changed cohort: <code>cohort.published.v1</code> with <code>change = reviewed</code>.</p>
+<h3 id="connectioncategorynewv1-v07"><code>connection.category.new.v1</code> (v0.7)</h3>
+<p>Payload <code>ConnCategoryNew</code>: <code>slug</code> (lower-case letters, digits, <code>-</code>, <code>_</code>), <code>name</code>, <code>description</code> (what the connection builder reads), <code>colour</code> (<code>#rrggbb</code>, default <code>#888888</code>), <code>is_directed</code>. Adds a connection category; a slug that exists is a <code>conflict</code>. Sent by <code>web</code> from the Agents tab.</p>
+<p>A connection proposed by the connection builder is an ordinary <code>connection.upsert.v1</code> with <code>generated = true</code>, <code>confidence</code> and <code>status = needs_review</code>: it is never published by an agent. A person accepts or rejects it with <code>review.decide.v1</code> (<code>target = connection</code>); accepting needs both cohorts published.</p>
 <h3 id="entitydeletev1-locationdeletev1-cohortdeletev1-connectiondeletev1"><code>entity.delete.v1</code>, <code>location.delete.v1</code>, <code>cohort.delete.v1</code>, <code>connection.delete.v1</code></h3>
 <p>Payload <code>RowDelete</code> (v0.5). Removes one row on request of a person.</p>
 <table>
@@ -884,6 +887,40 @@ message still in flight is not lost); completing again changes nothing. Messages
 </table>
 <p>Behaviour: upserts the row of table <code>setting</code> (<code>updated_at</code> = now). No event is emitted: web and the Command Centre read
 the value with the query kind <code>settings</code>; web caches the answer for 3 s.</p>
+<h3 id="snapshotsavev1"><code>snapshot.save.v1</code></h3>
+<p>Payload <code>SnapshotSave</code> (v0.7). <code>web</code> stores the filters of the Map tab.</p>
+<table>
+<thead>
+<tr>
+<th>Field</th>
+<th>Type</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>name</code></td>
+<td>string</td>
+<td>At most 200 characters; empty becomes the UTC time of the save (<code>2006-01-02 15:04:05</code>)</td>
+</tr>
+<tr>
+<td><code>description</code></td>
+<td>string</td>
+<td>Optional, at most 2000 characters</td>
+</tr>
+<tr>
+<td><code>filters</code></td>
+<td>object</td>
+<td>Filter name to list of strings. Allowed names: <code>bus.SnapshotKeys</code> (the Map query parameters without <code>sel</code>, <code>csel</code>, <code>cs</code>, <code>es</code>, <code>ls</code>); any other name is <code>invalid</code></td>
+</tr>
+<tr>
+<td><code>created_by</code></td>
+<td>string</td>
+<td>Editor id of web</td>
+</tr>
+</tbody>
+</table>
+<p>Behaviour: inserts one row into table <code>snapshot</code>. Result: <code>id</code>. No event; the list is read with the query kind <code>snapshots</code>.</p>
 <h3 id="raw_documentsavev1"><code>raw_document.save.v1</code></h3>
 <p>Payload <code>RawDocumentSave</code>. Stores a cleaned document under its SHA-256.</p>
 <table>
@@ -1070,6 +1107,12 @@ flag, not the code.</p>
 <td><code>IDParams {id}</code></td>
 <td><code>CohortView[]</code> (0 or 1)</td>
 <td>One cohort of any status, including <code>entities</code> and <code>locations</code> links with roles</td>
+</tr>
+<tr>
+<td><code>connections_all</code></td>
+<td>none</td>
+<td><code>ConnectionView[]</code></td>
+<td>Every connection of every status, with <code>confidence</code> and <code>generated</code> (v0.7): the map lines and the review list</td>
 </tr>
 <tr>
 <td><code>connections</code></td>
@@ -1428,7 +1471,7 @@ The concierge skips user messages older than 15 minutes (<code>MaxMessageAge</co
 <p>If Kafka cannot be reached the log line goes to stderr instead.</p>
 <h3 id="jobrequestedv1"><code>job.requested.v1</code></h3>
 <p>Topic <code>jobs.manual</code>, key = job id, <code>envelope.job_id</code> = <code>message_id</code>. Payload <code>JobRequested</code>. Produced by the
-concierge when the person asks for research; consumed by the researcher.</p>
+concierge when the person asks for research (consumed by the researcher), and by <code>web</code> when the person asks for connections on the Agents tab (consumed by the connector). Each agent ignores the other type.</p>
 <table>
 <thead>
 <tr>
@@ -1441,12 +1484,12 @@ concierge when the person asks for research; consumed by the researcher.</p>
 <tr>
 <td><code>type</code></td>
 <td>string</td>
-<td><code>research_topic</code></td>
+<td><code>research_topic</code>, <code>build_connections</code> (v0.7)</td>
 </tr>
 <tr>
 <td><code>params</code></td>
 <td>JSON</td>
-<td><code>ResearchParams</code>: <code>topic</code>, <code>message</code> (the person's own message, at most 1000 characters; proposals are written in its language), <code>conversation_id</code>, <code>requested_by</code>, <code>max_items</code></td>
+<td><code>ResearchParams</code>: <code>topic</code>, <code>message</code> (the person's own message, at most 1000 characters; proposals are written in its language), <code>conversation_id</code>, <code>requested_by</code>, <code>max_items</code>; for <code>build_connections</code> <code>ConnectionParams</code>: <code>cohort_ids</code>, <code>all</code>, <code>conversation_id</code>, <code>requested_by</code>, <code>max_items</code> (default 10, at most 30)</td>
 </tr>
 <tr>
 <td><code>origin</code></td>
@@ -1721,6 +1764,12 @@ to show an agent as Online (a beat younger than 90 s); nothing stores it.</p>
 <td><code>cohort.candidates</code></td>
 <td>yes</td>
 <td><code>resolver.handle</code></td>
+</tr>
+<tr>
+<td><code>agent-connector</code> (+ <code>-retry-*</code>)</td>
+<td><code>jobs.manual</code></td>
+<td>yes</td>
+<td><code>connector.handle</code> (v0.7)</td>
 </tr>
 <tr>
 <td><code>store-query</code></td>

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"sync"
 	"time"
 
@@ -65,6 +66,7 @@ type Backend interface {
 	Locations() []model.Location
 	Cohorts() []model.Cohort
 	Connections() []model.Connection
+	Snapshots() []model.Snapshot // v0.7: the snapshots saved on the Map tab, newest first
 	Events() []EventRecord
 	// Dialogs lists the completed dialogs, newest first; Dialog returns the
 	// messages of one of them, oldest first (nil when id is not a completed dialog).
@@ -88,6 +90,7 @@ type Backend interface {
 const (
 	queryTimeout = 5 * time.Second
 	cacheTTL     = 30 * time.Second
+	snapshotTTL  = 5 * time.Second
 	// heartbeatTTL is how long after its last heartbeat an agent counts as online:
 	// the agents beat every 30 s, so three beats may be lost.
 	heartbeatTTL = 90 * time.Second
@@ -115,6 +118,7 @@ type RemoteBackend struct {
 	locsCache cache[[]model.Location]
 	cohCache  cache[[]model.Cohort]
 	connCache cache[[]model.Connection]
+	snapCache cache[[]model.Snapshot]
 }
 
 // EditEnabled reads the setting from the store; no row means on. When the
@@ -392,6 +396,22 @@ func (b *RemoteBackend) Connections() []model.Connection {
 					EditedBy: r.EditedBy, EditedAt: at(r.EditedAt),
 				})
 			}
+		}
+		return out, nil
+	})
+}
+
+// Snapshots fetches the snapshots from the store, newest first.
+func (b *RemoteBackend) Snapshots() []model.Snapshot {
+	return b.snapCache.get(snapshotTTL, b.log, "snapshots", func() ([]model.Snapshot, error) {
+		var rows []bus.SnapshotView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindSnapshots}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Snapshot, len(rows))
+		for i, r := range rows {
+			out[i] = model.Snapshot{ID: int(r.ID), Name: r.Name, Description: r.Description,
+				Filters: url.Values(r.Filters), CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
 		}
 		return out, nil
 	})

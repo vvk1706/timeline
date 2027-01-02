@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: db</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2027-01-02</p>
 <p>PostgreSQL with PostGIS, the single source of truth for history data. Reachable only from store and the migrate job on an internal network.</p>
 <p><span class="st built">built</span>Docker Compose and Kubernetes (StatefulSet). Image postgis/postgis:16-3.4, volume pgdata, internal network dbnet. Schema and mock data come from init scripts; the migrate job is not built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -81,9 +81,10 @@
 <li><a href="#migration-0003">5 Migration 0003: conversations and agent log</a></li>
 <li><a href="#migration-0004">6 Migration 0004: complete dialog</a></li>
 <li><a href="#migration-0005">7 Migration 0005: duplicate candidates</a></li>
-<li><a href="#health">8 Health</a></li>
-<li><a href="#backup">9 Backup</a></li>
-<li><a href="#sizing">10 Sizing</a></li>
+<li><a href="#migration-0008">8 Migration 0008: snapshots</a></li>
+<li><a href="#health">9 Health</a></li>
+<li><a href="#backup">10 Backup</a></li>
+<li><a href="#sizing">11 Sizing</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>db holds dictionaries, cohorts, sources, raw documents, the job projections and the messaging bookkeeping (<a href="data-model.html#overview">data model</a>). It is a plain database with no logic of its own. Every application read and write comes from <a href="store.html">store</a>; the <a href="db-companion.html">db-companion</a> only observes.</p>
@@ -119,11 +120,13 @@
 <p>Version 0.7 adds two columns to <code>conversation</code>, <code>completed_at</code> and <code>completed_by</code>, and an index on <code>completed_at</code> (<code>migrations/0004_dialog_complete.sql</code>, <code>ADD COLUMN IF NOT EXISTS</code>, so it can be run twice). The init scripts run it as <code>13-dialog-complete.sql</code> (Compose mount and Kubernetes <code>kustomization.yaml</code>), after 0003 and before <code>20-grants.sql</code>; no new table, so the grants need no change. An existing database needs it once with <code>make db-migrate</code>. Without it <code>conversation.complete</code> and the query <code>dialogs</code> fail with a database error, and the Command Centre shows an empty list.</p>
 <h2 id="migration-0005"><span class="n">7</span>Migration 0005: duplicate candidates</h2>
 <p>Version 0.7 adds one column to <code>cohort</code>, <code>duplicate_of</code> (bigint, foreign key to <code>cohort(id)</code>, <code>ON DELETE SET NULL</code>), and a partial index on it (<code>migrations/0005_duplicate_candidates.sql</code>, <code>ADD COLUMN IF NOT EXISTS</code>, so it can be run twice). The store sets it when an agent proposes a cohort that matches a <strong>published</strong> one (same title ignoring case, start year within 1): the proposal is stored as a candidate that repeats that cohort, and the published cohort is not touched. The init scripts run it as <code>14-duplicate-candidates.sql</code> (Compose mount and Kubernetes <code>kustomization.yaml</code>), after 0004 and before <code>20-grants.sql</code>; no new table, so the grants need no change. An existing database needs it once with <code>make db-migrate</code>. Without it <code>cohort.upsert</code>, the cohort queries and <code>review.decide</code> fail with a database error.</p>
-<h2 id="health"><span class="n">8</span>Health</h2>
+<h2 id="migration-0008"><span class="n">8</span>Migration 0008: snapshots</h2>
+<p>Version 0.7 adds the table <code>snapshot</code> (<code>migrations/0008_snapshots.sql</code>, <code>CREATE TABLE IF NOT EXISTS</code>, so it can be run twice): the filters of the Map tab that a person saved with a name (<a href="data-model.html#snapshots">data model</a>). A new database gets it from the init scripts (<code>34-snapshots.sql</code>, after <code>33-duplicate-connections.sql</code>, which mounts migration 0007 that was missing from the init list); an existing one needs <code>make db-migrate</code> once. The role <code>store_rw</code> gets its grants from the default privileges of <code>20-grants.sql</code>.</p>
+<h2 id="health"><span class="n">9</span>Health</h2>
 <p><code>pg_isready -U chronomap -d chronomap</code> every 5 s, 10 retries. The store starts only after the database is healthy (<a href="building-blocks.html#compose">start order</a>).</p>
-<h2 id="backup"><span class="n">9</span>Backup</h2>
+<h2 id="backup"><span class="n">10</span>Backup</h2>
 <p>Planned: a nightly <code>pg_dump</code> to a mounted volume with a documented restore. The Kafka log is not a backup of record, but it can rebuild the projections (<a href="building-blocks.html#deployment">deployment rules</a>); do not rely on it for dictionaries or cohorts that were edited by hand.</p>
-<h2 id="sizing"><span class="n">10</span>Sizing</h2>
+<h2 id="sizing"><span class="n">11</span>Sizing</h2>
 <p>Design target: up to 1 million cohorts with the indexes in <a href="data-model.html#indexes">data model</a>. Time-bucket page under 200 ms at the store (<a href="quality-roadmap.html#performance">performance</a>). Nothing is measured yet; the database holds 18 mock cohorts.</p>
 <div class="pn"><span>
 &larr; <a href="kafka-ui.html">Container: kafka-companion (Kafka UI)</a>

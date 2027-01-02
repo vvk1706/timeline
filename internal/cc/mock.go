@@ -199,6 +199,12 @@ func (b *MockBackend) Connections() []model.Connection {
 	return out
 }
 
+// Mock gives tests the web mock behind the Command Centre mock.
+func (b *MockBackend) Mock() *mock.Backend { return b.mock }
+
+// Snapshots returns the snapshots saved on the mock web backend.
+func (b *MockBackend) Snapshots() []model.Snapshot { return b.mock.Snapshots() }
+
 // Events returns the recorded events.
 func (b *MockBackend) Events() []EventRecord {
 	b.mu.RLock()

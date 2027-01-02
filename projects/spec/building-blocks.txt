@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - BUILDING BLOCKS (CONTAINERS)
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 The container catalogue with status, the diagram, networks and ports, images
@@ -85,30 +85,29 @@ has its own specification document; this page is the map.
   |              | Console,     |              | without KAFK |               |
   |              | SSE.         |              | A_BROKERS    |               |
   +--------------+--------------+--------------+--------------+---------------+
-  | command-cent | Control      | long-running | planned      | command-cente |
-  | er           | plane:       |              | (D24)        | r [command-ce |
-  |              | agents,      |              |              | nter.txt]     |
-  |              | settings,    |              |              |               |
-  |              | budgets,     |              |              |               |
-  |              | jobs, dead   |              |              |               |
-  |              | letters,     |              |              |               |
-  |              | audit.       |              |              |               |
+  | command-cent | Control      | long-running | partly built | command-cente |
+  | er           | plane: Data, |              | (0.7, stage  | r [command-ce |
+  |              | Events,      |              | 1)           | nter.txt]     |
+  |              | Agents,      |              |              |               |
+  |              | Controls     |              |              |               |
+  |              | (Edit        |              |              |               |
+  |              | Enabled;     |              |              |               |
+  |              | rest mock).  |              |              |               |
   +--------------+--------------+--------------+--------------+---------------+
   | agents       | The only     | long-running | partly built | agents        |
-  |              | component    |              | (0.6: no     | [agents.txt]  |
+  |              | component    |              | (0.6-0.7: no | [agents.txt]  |
   |              | that calls   |              | fetching or  |               |
   |              | the internet |              | scheduler)   |               |
   |              | and the LLM  |              |              |               |
   |              | (Gemini).    |              |              |               |
-  |              | Three        |              |              |               |
-  |              | agents:      |              |              |               |
+  |              | Four agents: |              |              |               |
   |              | concierge,   |              |              |               |
   |              | researcher,  |              |              |               |
-  |              | resolver;    |              |              |               |
-  |              | the          |              |              |               |
+  |              | resolver and |              |              |               |
+  |              | (0.7,        |              |              |               |
+  |              | interim) the |              |              |               |
   |              | connection   |              |              |               |
-  |              | builder is   |              |              |               |
-  |              | planned.     |              |              |               |
+  |              | builder.     |              |              |               |
   +--------------+--------------+--------------+--------------+---------------+
   | agents-compa | Read-only    | long-running | planned      | agents-compan |
   | nion         | view of the  |              |              | ion [agents-c |
@@ -119,13 +118,15 @@ has its own specification document; this page is the map.
   | store        | The only     | long-running | partly built | store         |
   |              | database     |              | (commands,   | [store.txt]   |
   |              | client:      |              | queries,     |               |
-  |              | commands,    |              | outbox; no   |               |
-  |              | projections, |              | projections  |               |
-  |              | queries,     |              | or lookups   |               |
-  |              | outbox.      |              | yet; Compose |               |
-  |              |              |              | only, no     |               |
-  |              |              |              | Kubernetes   |               |
-  |              |              |              | manifest)    |               |
+  |              | commands,    |              | outbox, conv |               |
+  |              | projections, |              | ersations,   |               |
+  |              | queries,     |              | settings; no |               |
+  |              | outbox.      |              | job          |               |
+  |              |              |              | projections  |               |
+  |              |              |              | or lookups   |               |
+  |              |              |              | yet; Compose |               |
+  |              |              |              | and          |               |
+  |              |              |              | Kubernetes)  |               |
   +--------------+--------------+--------------+--------------+---------------+
   | kafka        | Single KRaft | long-running | built        | kafka         |
   |              | broker, the  |              |              | [kafka.txt]   |

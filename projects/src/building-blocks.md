@@ -10,10 +10,10 @@ The system is a set of containers that talk only through Kafka. Each container h
 | Container | Role | Kind | Status | Specification |
 |---|---|---|---|---|
 | web | Presentation: pages, SVG map, query panel, Agent Console, SSE. | long-running | **built**; runs on the store over Kafka, or on a mock without `KAFKA_BROKERS` | [web](web), [web UI](web-ui) |
-| command-center | Control plane: agents, settings, budgets, jobs, dead letters, audit. | long-running | planned (D24) | [command-center](command-center) |
-| agents | The only component that calls the internet and the LLM (Gemini). Four agents: concierge, researcher, resolver and (0.7) the connection builder. | long-running | **partly built** (0.6: no fetching or scheduler) | [agents](agents) |
+| command-center | Control plane: Data, Events, Agents, Controls (Edit Enabled; rest mock). | long-running | **partly built** (0.7, stage 1) | [command-center](command-center) |
+| agents | The only component that calls the internet and the LLM (Gemini). Four agents: concierge, researcher, resolver and (0.7, interim) the connection builder. | long-running | **partly built** (0.6-0.7: no fetching or scheduler) | [agents](agents) |
 | agents-companion | Read-only view of the agents for the operator (D23). | long-running | planned | [agents-companion](agents-companion) |
-| store | The only database client: commands, projections, queries, outbox. | long-running | **partly built** (commands, queries, outbox; no projections or lookups yet; Compose only, no Kubernetes manifest) | [store](store) |
+| store | The only database client: commands, projections, queries, outbox. | long-running | **partly built** (commands, queries, outbox, conversations, settings; no job projections or lookups yet; Compose and Kubernetes) | [store](store) |
 | kafka | Single KRaft broker, the log of all commands and events. | long-running | **built** | [kafka](kafka) |
 | kafka-companion | Kafka UI for operators. | long-running | **built** | [kafka-ui](kafka-ui) |
 | db | PostgreSQL + PostGIS, source of truth. | long-running | **built** (Compose and Kubernetes; schema and mock data from init scripts) | [db](db) |

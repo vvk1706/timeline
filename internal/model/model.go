@@ -78,7 +78,8 @@ type Entity struct {
 	StartYear    *int
 	EndYear      *int
 	Significance int
-	Cohorts      int // cohorts that use it
+	Cohorts      int    // cohorts that use it
+	Status       string // verified | auto | disputed
 	EditedBy     string
 	EditedAt     time.Time
 }
@@ -93,6 +94,7 @@ type Location struct {
 	Precision    string // exact | approximate | area
 	Significance int
 	Cohorts      int
+	Status       string // verified | auto | disputed
 	EditedBy     string
 	EditedAt     time.Time
 }
@@ -111,6 +113,7 @@ type Connection struct {
 	Status        string
 	Confidence    float64 // v0.7: how sure the agent was; 0 for a connection typed by a person
 	Generated     bool    // v0.7: proposed by an agent
+	DuplicateOf   int     // v0.7: published connection id this candidate repeats (0 if none)
 	EditedBy      string
 	EditedAt      time.Time
 }
@@ -515,4 +518,80 @@ func (q Query) LinkConn(base string, sel, csel int) string {
 // Active reports whether any filter narrows the full set.
 func (q Query) Active() bool {
 	return q.Submitted || len(q.Ents) > 0 || len(q.Locs) > 0 || q.HasFrom || q.HasTo || q.Text != ""
+}
+
+// Snapshot is the set of filters applied on the Map tab at one moment, saved under
+// a name (v0.7). Filters is the query as URL parameters, the same ones the Map tab
+// keeps in its address (f, cat, ent, loc, from, to, q, hall, hc); the list searches
+// (cs, es, ls) and the selection (sel, csel) are not part of it.
+type Snapshot struct {
+	ID          int
+	Name        string
+	Description string
+	Filters     url.Values
+	CreatedBy   string
+	CreatedAt   time.Time
+}
+
+// SnapshotOf takes a snapshot of the filters of q.
+func SnapshotOf(q Query, name, description, by string) Snapshot {
+	q.CatSearch, q.EntSearch, q.LocSearch = "", "", ""
+	return Snapshot{Name: name, Description: description, Filters: q.Values(), CreatedBy: by}
+}
+
+// Query restores the filters of the snapshot.
+func (s Snapshot) Query() Query { return ParseQuery(s.Filters) }
+
+// Href is the Map tab address that restores the snapshot.
+func (s Snapshot) Href() string { return s.Query().Link(0) }
+
+// Summary describes the filters in one line, for lists.
+func (s Snapshot) Summary() string {
+	q := s.Query()
+	var parts []string
+	list := func(label string, m map[string]bool) {
+		if len(m) == 0 {
+			return
+		}
+		names := make([]string, 0, len(m))
+		for k := range m {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		parts = append(parts, label+": "+strings.Join(names, ", "))
+	}
+	if q.Submitted {
+		if len(q.Cats) == 0 {
+			parts = append(parts, "categories: none")
+		} else {
+			list("categories", q.Cats)
+		}
+	}
+	list("entities", q.Ents)
+	list("locations", q.Locs)
+	if q.HasFrom || q.HasTo {
+		from, to := "...", "..."
+		if q.HasFrom {
+			from = FormatYear(q.From)
+		}
+		if q.HasTo {
+			to = FormatYear(q.To)
+		}
+		parts = append(parts, "time: "+from+" - "+to)
+	}
+	if q.Text != "" {
+		parts = append(parts, "text: "+q.Text)
+	}
+	switch hc := len(q.HideConns); {
+	case q.HideAll && hc == 0:
+		parts = append(parts, "connection lines: all hidden")
+	case q.HideAll:
+		parts = append(parts, fmt.Sprintf("connection lines: all hidden except %d", hc))
+	case hc > 0:
+		parts = append(parts, fmt.Sprintf("connection lines: %d hidden", hc))
+	}
+	if len(parts) == 0 {
+		return "no filters (everything shown)"
+	}
+	return strings.Join(parts, " · ")
 }

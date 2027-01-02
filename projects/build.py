@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parent
 SRC = ROOT / "src"
 HUB = "specifications"
 VERSION = "0.7 (draft)"
-DATE = "2026-12-31"
+DATE = "2027-01-02"
 WIDTH = 79
 
 GROUPS = [("hub", "Hub"), ("general", "General part"), ("container", "Containers")]

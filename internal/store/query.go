@@ -95,6 +95,8 @@ func (s *Store) runQuery(ctx context.Context, q bus.QueryRun) (bus.QueryReply, e
 		total, rows, err = s.queryDialogs(ctx, q.Offset, limit)
 	case bus.KindSettings:
 		total, rows, err = s.querySettings(ctx)
+	case bus.KindSnapshots:
+		total, rows, err = s.querySnapshots(ctx, q.Offset, limit)
 	case bus.KindConversations:
 		total, rows, err = s.queryConversations(ctx, q.Offset, limit)
 	case bus.KindMessages:
@@ -214,7 +216,7 @@ const cohortSelect = `
 // queryCohorts runs cohortSelect with a where clause made of constants and
 // integers. A where of the form "c.id = n" is a single-cohort query.
 func (s *Store) queryCohorts(ctx context.Context, where string, offset, limit int) (int, []json.RawMessage, error) {
-	single := strings.HasPrefix(where, "c.id = ")
+	single := strings.HasPrefix(where, "c.id = ") || where == "c.generated"
 	var views []bus.CohortView
 	var total int
 	if err := s.DB.QueryRow(ctx, `SELECT count(*) FROM cohort c WHERE `+where).Scan(&total); err != nil {
@@ -298,7 +300,7 @@ func (s *Store) connectionRows(ctx context.Context, where string, args []any, of
 	n := len(args)
 	rows, err := s.DB.Query(ctx, `
 		SELECT k.id, k.from_cohort_id, k.to_cohort_id, fc.title, tc.title, k.direction::text, cc.slug, k.description, k.effect,
-		       COALESCE(k.effect_reverse, ''), k.status::text, k.confidence, k.generated, COALESCE(k.edited_by, ''), k.edited_at
+		       COALESCE(k.effect_reverse, ''), k.status::text, k.confidence, k.generated, COALESCE(k.duplicate_of, 0), COALESCE(k.edited_by, ''), k.edited_at
 		FROM connection k JOIN connection_category cc ON cc.id = k.category_id
 		JOIN cohort fc ON fc.id = k.from_cohort_id JOIN cohort tc ON tc.id = k.to_cohort_id
 		WHERE `+where+fmt.Sprintf(` ORDER BY k.id OFFSET $%d LIMIT $%d`, n+1, n+2), append(args, offset, limit)...)
@@ -310,7 +312,7 @@ func (s *Store) connectionRows(ctx context.Context, where string, args []any, of
 	for rows.Next() {
 		var v bus.ConnectionView
 		if err := rows.Scan(&v.ID, &v.FromCohortID, &v.ToCohortID, &v.FromTitle, &v.ToTitle, &v.Direction, &v.Category, &v.Description,
-			&v.Effect, &v.EffectReverse, &v.Status, &v.Confidence, &v.Generated, &v.EditedBy, &v.EditedAt); err != nil {
+			&v.Effect, &v.EffectReverse, &v.Status, &v.Confidence, &v.Generated, &v.DuplicateOf, &v.EditedBy, &v.EditedAt); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(v)
@@ -329,7 +331,7 @@ func (s *Store) queryEntities(ctx context.Context, offset, limit int) (int, []js
 	rows, err := s.DB.Query(ctx, `
 		SELECT e.id, e.kind::text, e.name, COALESCE(e.description, ''), e.start_year, e.end_year, e.significance,
 		       (SELECT count(DISTINCT cohort_id) FROM cohort_entity WHERE entity_id = e.id),
-		       COALESCE(e.edited_by, ''), e.edited_at
+		       e.status::text, COALESCE(e.edited_by, ''), e.edited_at
 		FROM entity e WHERE e.merged_into_id IS NULL ORDER BY lower(e.name), e.id OFFSET $1 LIMIT $2`, offset, limit)
 	if err != nil {
 		return 0, nil, err
@@ -339,7 +341,7 @@ func (s *Store) queryEntities(ctx context.Context, offset, limit int) (int, []js
 	for rows.Next() {
 		var v bus.EntityView
 		if err := rows.Scan(&v.ID, &v.Kind, &v.Name, &v.Description, &v.StartYear, &v.EndYear, &v.Significance,
-			&v.Cohorts, &v.EditedBy, &v.EditedAt); err != nil {
+			&v.Cohorts, &v.Status, &v.EditedBy, &v.EditedAt); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(v)
@@ -359,7 +361,7 @@ func (s *Store) queryLocations(ctx context.Context, offset, limit int) (int, []j
 		SELECT l.id, l.kind::text, l.name, COALESCE(ST_X(ST_PointOnSurface(l.geom)), 0), COALESCE(ST_Y(ST_PointOnSurface(l.geom)), 0),
 		       l.geom IS NOT NULL, l.precision, l.significance,
 		       (SELECT count(DISTINCT cohort_id) FROM cohort_location WHERE location_id = l.id),
-		       COALESCE(l.edited_by, ''), l.edited_at
+		       l.status::text, COALESCE(l.edited_by, ''), l.edited_at
 		FROM location l WHERE l.merged_into_id IS NULL ORDER BY lower(l.name), l.id OFFSET $1 LIMIT $2`, offset, limit)
 	if err != nil {
 		return 0, nil, err
@@ -369,7 +371,7 @@ func (s *Store) queryLocations(ctx context.Context, offset, limit int) (int, []j
 	for rows.Next() {
 		var v bus.LocationView
 		if err := rows.Scan(&v.ID, &v.Kind, &v.Name, &v.Lon, &v.Lat, &v.HasGeo, &v.Precision, &v.Significance,
-			&v.Cohorts, &v.EditedBy, &v.EditedAt); err != nil {
+			&v.Cohorts, &v.Status, &v.EditedBy, &v.EditedAt); err != nil {
 			return 0, nil, err
 		}
 		b, _ := json.Marshal(v)

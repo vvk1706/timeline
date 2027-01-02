@@ -43,6 +43,7 @@ const (
 	TypeConversationDone = "conversation.complete.v1"   // v0.7: a person completes the dialog; web starts a new one
 	TypeSettingSet       = "setting.set.v1"             // v0.7: the Command Centre sets a runtime setting (web.edit_enabled)
 	TypeConnCategoryNew  = "connection.category.new.v1" // v0.7: a person adds a connection category (Agents tab)
+	TypeSnapshotSave     = "snapshot.save.v1"           // v0.7: a person saves the filters of the Map tab as a snapshot
 
 	// query.requests / query.replies
 	TypeQueryRun      = "query.run.v1"
@@ -90,4 +91,5 @@ const (
 	KindMessages       = "conversation_messages" // v0.7: the conversation_message table, newest first (Command Centre)
 	KindAgentLogs      = "agent_logs"            // v0.7: the agent_log table, newest first (Command Centre)
 	KindAgentUsage     = "agent_usage"           // v0.7: tokens consumed per agent (Command Centre)
+	KindSnapshots      = "snapshots"             // v0.7: every snapshot, newest first (Map tab Load Snapshot, Command Centre Data tab)
 )

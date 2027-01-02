@@ -39,7 +39,7 @@ go test ./...                         # unit tests, no external services
 TEST_DB_URL=postgres://chronomap@127.0.0.1:5432/chronomap go test ./internal/store   # adds the database tests
 ```
 
-Last recorded run in v0.7: `go test ./...` passes for every package (`agents`, `bus`, `cc`, `llm`, `mapsvg`, `mock`, `model`, `remote`, `store`, `web`). The database tests need `TEST_DB_URL` and skip without it; they were run in v0.7 against a throwaway PostGIS database (see `reports/day-07-report.txt`).
+Last recorded run in v0.7: `go test ./...` passes for every package (`agents`, `bus`, `cc`, `llm`, `mapsvg`, `mock`, `model`, `remote`, `store`, `web`). The database tests need `TEST_DB_URL` and skip without it; they were run in v0.7 against a throwaway PostGIS database (see `reports/day-07-report.txt`). On day 9 the new `TestDBSnapshotSaveAndQuery` passed there, but three older database tests failed (`TestDBRepeatingCandidateIsNotAcceptedButCanBeRejected`, `TestDBConnectionRules`, `TestDBCandidateDeleteCleansUpOnlyNewUnusedDictionaryRows`); they belong to the duplicate-connection, duplicate-candidate and delete work that was uncommitted before the snapshots (migration `0007`); the committed `HEAD` passes all store database tests on migrations 0001 to 0006, and none of the three touches the snapshot code (see `reports/day-09-report.txt`).
 `cmd/*` and `data/naturalearth` have no tests. Database tests (`store_db_test.go`, `store_manual_test.go`, `commands_duplicate_test.go`, `conversation_test.go`) expect a database **without** the mock cohorts (`31-mock-cohorts.sql`) and with the connection categories; the older ones fail on a database that has the mock cohorts loaded.
 
 | Package | Coverage |
@@ -47,13 +47,13 @@ Last recorded run in v0.7: `go test ./...` passes for every package (`agents`, `
 | `internal/bus` | UUID, envelope round trip and `Reply`, `ParseEnvelope` rejections, retry topic names, `Requester.Query` paging and non-advancing `next`, error replies, command results, timeouts and waiter cleanup, publish errors |
 | `internal/model` | Query parsing, filtering, facets/skip, folding (`ё`), URL round trip, `LinkTo` |
 | `internal/llm` | Gemini client against a fake API server: request shape (`x-goog-api-key`, `responseJsonSchema`), token counts, errors, no key = not configured, daily budget |
-| `internal/agents` | Concierge (answer, hand-off, stale message skipped, LLM not configured), researcher (candidate cleaning, failures), resolver (name to id resolution, upserts, `needs_review`, summary), roster and log (Kafka with stderr fallback), all with a fake LLM and fake bus |
+| `internal/agents` | Concierge (answer, research hand-off, connect hand-off, stale message skipped, LLM not configured), researcher (candidate cleaning, failures), resolver (name to id resolution, upserts, `needs_review`, summary), connector (connection proposals, windowing, filtering, `needs_review`), roster and log (Kafka with stderr fallback), all with a fake LLM and fake bus |
 | `internal/mapsvg` | Projection, base path, marker rendering |
 | `internal/mock` | Manual editing rules (`edit_test.go`): cohort, connection, entity and location CRUD and delete usage checks |
-| `internal/remote` | Query-reply mapping, candidate status mapping and order (with `DuplicateOf`), cache until event, last good value on failure, review commands, `ResolveDuplicate`, `CompleteDialog` (sends the command, drops pending messages, refusal is an error), `Say` publishing `chat.message.v1`, `Chat` merging stored and pending messages, manual save/delete commands |
-| `internal/cc` | `backend_test.go`: agent indicators join the heartbeat and the token usage (newest beat wins, an old beat is Offline, no beat is Offline). `server_test.go`: every route, the Dialogs table and a selected dialog, the three database tables below it |
+| `internal/remote` | Snapshots (`SaveSnapshot` sends `snapshot.save.v1`, `Snapshots` reads kind `snapshots`), query-reply mapping, candidate status mapping and order (with `DuplicateOf`), cache until event, last good value on failure, review commands, `ResolveDuplicate`, `CompleteDialog` (sends the command, drops pending messages, refusal is an error), `Say` publishing `chat.message.v1`, `Chat` merging stored and pending messages, manual save/delete commands |
+| `internal/cc` | `backend_test.go`: agent indicators join the heartbeat and the token usage (newest beat wins, an old beat is Offline, no beat is Offline). `server_test.go`: every route, the Dialogs table and a selected dialog, the three database tables below it, the Snapshots table |
 | `internal/store` | Unit tests (time bucket edges, bucket lists, error classification); database tests (`store_db_test.go`, `store_manual_test.go`, skipped without `TEST_DB_URL`): entity/location matching, cohort create/merge/buckets, validation, connection rules, review batch, category edit, raw document, queries, manual edit tags and delete conflict checks; `conversation_test.go`: chat validation and, with a database, idempotent chat and agent log rows, the `conversation` query and completed dialogs (listed with messages, an open or empty one not, completing twice, a late message does not reopen it); `commands_duplicate_test.go` (database): a repeat becomes a candidate with `duplicate_of`, Accept is refused and the batch skips it, Replace and Merge settle it, deleting the cohort makes the candidate ordinary |
-| `internal/web` | Map/Agents tabs, query panel, facets, chips, review and chat forms (conversation cookie, auto-refresh while the agents work), Accept/Reject/Delete, "already existed" with Replace and Merge, Complete dialog (new conversation cookie), security headers, healthz, plus `edit_test.go` (Edit tab CRUD, duplicate refusal, delete checks, `EDITOR_ID`, cross-site `Origin` refusal) |
+| `internal/web` | Map/Agents tabs, query panel, facets, chips, unified review and chat forms (conversation cookie, auto-refresh while the agents work), Accept/Reject/Delete, "already existed" with Replace, Complete dialog (new conversation cookie), connection lines on map, connection review and category creation (`connections_test.go`), Map edit window (`GET /map/edit`, `POST /map/edit/...`, Edit Enabled gating), snapshot save and load windows (`snapshot_test.go`), security headers, healthz |
 
 The database tests run each case inside a transaction through `Store.apply` and roll it back, so they leave no data behind.
 
@@ -78,26 +78,26 @@ Environment: `MERMAID_JS` (path to `mermaid.min.js`, default: looked up in `doc/
 
 | Area | Status |
 |---|---|
-| Map, Agents and Edit tabs, query panel, time gauge, zoom and pan | done |
-| Kafka message set for the store (12 commands, 17 query kinds, 3 event types) | done |
+| Map (with edit window) and Agents tabs, query panel, time gauge, zoom and pan | done (Edit tab removed in v0.7) |
+| Kafka message set for the store (15 commands, 20 query kinds, 3 event types) | done |
 | Store: idempotency, outbox, retry tiers, dead letters, pruning, health, manual edit & delete rules | done |
 | Web over Kafka with caching and event invalidation (`cohort.published`, `dictionary.changed`) | done |
-| Database schema (`0001_init.sql` to `0006_connection_categories.sql`), roles, mock data, pgAdmin | done |
+| Database schema (`0001_init.sql` to `0008_snapshots.sql`), roles, mock data, pgAdmin | done |
 | Docker Compose stack | done (web, store, agents, command-center) |
 | Kubernetes: Kafka, web (with `KAFKA_BROKERS`), store, agents, command-center, Kafka UI, database, `make db-migrate` | done |
-| Connections: command, delete, query, review, Edit tab UI | done; no map visualization or connection-category UI |
-| Entity and location dictionaries: commands, deletes, queries, Edit tab UI | done |
-| Categories & connection categories: Edit tab forms | not started (command only) |
-| Agents | partly done: concierge, researcher, resolver and connector call Gemini (checked live on Docker and Kubernetes in v0.7; candidates come back in the language of the person's message with at least 100 words); extraction and scheduler not started; the connection builder (v0.7) proposes connections that a person accepts or rejects on the Agents tab |
-| Duplicate candidates (v0.7) | done: a proposal that repeats a published cohort becomes a candidate with `duplicate_of`; Replace, Merge, Reject, Delete in the review list |
+| Connections: command, delete, query, review, map lines, category creation | done (map visualization, unified review, `connection.category.new.v1`; connector design flagged as interim and to be re-thought) |
+| Entity, location and category editing | done (Map tab double-click edit window `/map/edit`, gated by Edit Enabled) |
+| Agents | partly done: concierge, researcher, resolver and connector (interim) call Gemini (checked live on Docker and Kubernetes in v0.7; candidates come back in the language of the person's message with at least 100 words); extraction and scheduler not started; the connection builder (v0.7, interim) proposes connections via dialog hand-off or `/agents/connections` |
+| Duplicate candidates (v0.7) | done: a proposal that repeats a published cohort becomes a candidate with `duplicate_of`; Replace, Reject, Delete in the review list (Merge button removed; store still accepts `merge`) |
 | Complete dialog (v0.7) | done: `conversation.complete.v1`, `conversation.completed_at`, Dialogs table in the Command Centre |
-| Command Centre (v0.7) | Data, Events and Agents tabs done (listener on ten topics, agent health, dialogs and database tables); Controls tab is a mock with disabled buttons. See [Command Centre](command-center.md) |
+| Command Centre (v0.7) | Data, Events and Agents tabs done (listener on ten topics, agent health, dialogs and database tables); Controls tab has the working **Edit Enabled** switch (`setting.set.v1`), rest is mock. See [Command Centre](command-center.md) |
 | Conversation and agent log | done (v0.6): Kafka topics `chat.messages`, `agent.log`, tables `conversation`, `conversation_message`, `agent_log` |
 | Job, job event, agent status projections | tables only |
 | `migrate` container | not started; schema applied by init scripts / `make db-migrate` |
 | Authentication and authorisation | none (single local user, `EDITOR_ID` label, ports bound to loopback) |
 | Settings | done for one key (v0.7): `setting.set.v1` writes `web.edit_enabled`, query `settings` reads it |
-| Saved views | table only |
+| Saved views | table only (unused) |
+| Snapshots (v0.7) | done: **Snapshot** and **Load Snapshot** on the Map tab, table `snapshot` (`0008_snapshots.sql`), `snapshot.save.v1`, query kind `snapshots`, list in the Data tab of the Command Centre. No edit or delete |
 
 ## Known gaps and observations
 

@@ -20,8 +20,8 @@ import (
 type connector struct{ env *Env }
 
 const (
-	defaultMaxConnections = 10
-	maxConnectionsCap     = 30
+	defaultMaxConnections = 25
+	maxConnectionsCap     = 50
 	connChunk             = 40 // cohorts shown to the model in one call
 	connStep              = 20 // the next call starts this many cohorts later, so neighbours in time are seen together
 	connMaxCalls          = 6  // model calls of one job
@@ -35,7 +35,7 @@ Rules:
 - A connection links two cohorts of the list. Use the ids given. Never invent an id and never connect a cohort to itself.
 - from_id is the cohort that acts on to_id. direction is "forward" for a one-way link. Use "both" only when the link is naturally two-way (for example two parallel developments); then from_id is the lower id.
 - category is one slug from the category list. One pair gets one category: the best one.
-- Propose a connection only when history supports it: a real cause, response, influence or succession. Never connect cohorts only because they are near in time or place. Fewer is better; an empty list is a valid answer.
+- Propose a connection whenever history supports it: a real cause, response, influence, parallel development or succession. Do not omit genuine historical connections between the given cohorts, but never connect cohorts only because they are near in time or place. An empty list is valid only when no genuine connections exist.
 - A cause or influence cannot come after its effect in time.
 - description is one to three sentences on why the two are connected. Use only what the cohort texts say or what you are confident of. effect is one sentence: the effect of from_id on to_id. effect_reverse is the effect of to_id on from_id, for "both" only.
 - confidence is a number from 0 to 1: how sure you are that the connection is real. Below 0.5 means you doubt it.
@@ -137,9 +137,11 @@ func (c *connector) handle(ctx context.Context, _ string, env bus.Envelope) erro
 		return err
 	}
 
-	known := map[string]bool{} // unordered pairs that already have a connection of any status, or were proposed in this job
+	known := map[string]bool{} // unordered pairs that already wait for review or were proposed in this job
 	for _, k := range existing {
-		known[pairKey(k.FromCohortID, k.ToCohortID)] = true
+		if k.Status != bus.StatusPublished {
+			known[pairKey(k.FromCohortID, k.ToCohortID)] = true
+		}
 	}
 	slugs := map[string]bool{}
 	for _, cat := range cats {
@@ -242,13 +244,16 @@ func (c *connector) handle(ctx context.Context, _ string, env bus.Envelope) erro
 }
 
 // scope returns the published cohorts the job looks at: the ones named in the
-// job, or all of them.
+// job, or all of them (narrowed by p.Topic when present).
 func (c *connector) scope(ctx context.Context, p bus.ConnectionParams) ([]bus.CohortView, error) {
 	var all []bus.CohortView
 	if _, err := c.env.Req.Query(ctx, bus.QueryRun{Kind: bus.KindCohorts}, &all, c.env.storeTimeout()*2); err != nil {
 		return nil, err
 	}
 	if p.All {
+		if topic := strings.TrimSpace(p.Topic); topic != "" {
+			return filterCohortsByTopic(all, topic), nil
+		}
 		return all, nil
 	}
 	want := map[int64]bool{}
@@ -262,6 +267,112 @@ func (c *connector) scope(ctx context.Context, p bus.ConnectionParams) ([]bus.Co
 		}
 	}
 	return out, nil
+}
+
+var topicStopWords = map[string]bool{
+	"the": true, "and": true, "for": true, "with": true, "from": true, "that": true,
+	"this": true, "about": true, "between": true, "among": true, "into": true,
+	"connection": true, "connections": true, "link": true, "links": true,
+	"cohort": true, "cohorts": true, "find": true, "search": true, "build": true,
+}
+
+func filterCohortsByTopic(all []bus.CohortView, topic string) []bus.CohortView {
+	tokens := topicTokens(topic)
+	if len(tokens) == 0 {
+		return all
+	}
+	var out []bus.CohortView
+	for _, co := range all {
+		hay := strings.ToLower(co.Title + " " + co.Summary + " " + co.Entity + " " + co.Place + " " + co.Category)
+		if cohortMatchesTokens(hay, tokens) {
+			out = append(out, co)
+		}
+	}
+	return out
+}
+
+func topicTokens(s string) []string {
+	var out []string
+	for _, raw := range strings.FieldsFunc(strings.ToLower(s), func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127)
+	}) {
+		if topicStopWords[raw] {
+			continue
+		}
+		if mapped, ok := numeralAlias[raw]; ok {
+			out = append(out, mapped)
+			continue
+		}
+		if len([]rune(raw)) >= 2 {
+			out = append(out, raw)
+		}
+	}
+	return out
+}
+
+var numeralAlias = map[string]string{
+	"1": "i", "2": "ii", "3": "iii", "4": "iv", "5": "v",
+	"6": "vi", "7": "vii", "8": "viii", "9": "ix", "10": "x",
+}
+
+func cohortMatchesTokens(hay string, tokens []string) bool {
+	words := strings.FieldsFunc(hay, func(r rune) bool {
+		return !((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r > 127)
+	})
+	for _, tok := range tokens {
+		matched := false
+		for _, w := range words {
+			if w == tok || (len([]rune(tok)) >= 4 && strings.Contains(w, tok)) || (len([]rune(tok)) >= 5 && editDistLE2(w, tok)) {
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func editDistLE2(a, b string) bool {
+	ra, rb := []rune(a), []rune(b)
+	if len(ra) < len(rb) {
+		ra, rb = rb, ra
+	}
+	if len(ra)-len(rb) > 2 {
+		return false
+	}
+	prev := make([]int, len(rb)+1)
+	curr := make([]int, len(rb)+1)
+	for j := range prev {
+		prev[j] = j
+	}
+	for i := 1; i <= len(ra); i++ {
+		curr[0] = i
+		rowMin := curr[0]
+		for j := 1; j <= len(rb); j++ {
+			cost := 1
+			if ra[i-1] == rb[j-1] {
+				cost = 0
+			}
+			m := prev[j] + 1
+			if curr[j-1]+1 < m {
+				m = curr[j-1] + 1
+			}
+			if prev[j-1]+cost < m {
+				m = prev[j-1] + cost
+			}
+			curr[j] = m
+			if m < rowMin {
+				rowMin = m
+			}
+		}
+		if rowMin > 2 {
+			return false
+		}
+		prev, curr = curr, prev
+	}
+	return prev[len(rb)] <= 2
 }
 
 // fail tells the conversation and the job events that the job ended without a result.
@@ -298,7 +409,7 @@ func connectorPrompt(cohorts []bus.CohortView, cats []bus.ConnectionCategoryView
 	}
 	var pairs []string
 	for _, k := range existing {
-		if in[k.FromCohortID] && in[k.ToCohortID] {
+		if k.Status != bus.StatusPublished && in[k.FromCohortID] && in[k.ToCohortID] {
 			pairs = append(pairs, fmt.Sprintf("%d-%d", k.FromCohortID, k.ToCohortID))
 		}
 	}

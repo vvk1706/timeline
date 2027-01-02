@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CHRONOMAP SPECIFICATION (HUB)
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 Entry point of the specification set. Chronomap is a server-rendered Earth map
@@ -11,13 +11,16 @@ everything, a store owns the database, companions let the operator look inside
 and one command-center steers.
 
 Status: partial Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI,
-Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db,
-db-companion, the bus code, connection storage, manual create, edit and delete
-of all four data entities (D27), and since 0.6 the agents container (concierge,
-researcher, resolver on the Gemini API), the dialog between people and agents,
-and the conversation and agent log in the database. Not built: the fetch
-pipeline stages, agents-companion, command-center, migrate job, the store on
-Kubernetes.
+Kubernetes), web (Map and Agents tabs, with the Map edit window replacing the
+Edit tab), command-center (Data, Events, Agents, and Edit Enabled in Controls),
+store (commands, queries, outbox, conversations, settings), db (migrations
+0001-0008), db-companion, the bus code, connection storage and map lines,
+manual create, edit and delete of all data entities and categories (D27),
+snapshots of the Map filters (save, load, list in the Command Centre), and the
+agents container (concierge, researcher, resolver, connector on the Gemini
+API), the dialog between people and agents, and the conversation and agent log
+in the database. Not built: the fetch pipeline stages, agents-companion,
+migrate job, full Controls in command-center.
 
 THE SPECIFICATION SET (* = this file)
   Hub:
@@ -112,41 +115,42 @@ else describes what exists in the repository.
 
 2.1 General part
 
-  +------------------------------+------------------------+-------------------+
-  | Document                     | Content                | Status            |
-  +==============================+========================+===================+
-  | Principles, goals and        | Vision, goals,         | current           |
-  | decisions                    | principles P1-P13,     |                   |
-  | [spec/principles-goals.txt]  | scope, decisions       |                   |
-  |                              | D1-D27, glossary.      |                   |
-  +------------------------------+------------------------+-------------------+
-  | Data model                   | Dictionaries, cohort,  | schema built,     |
-  | [spec/data-model.txt]        | description fields,    | manual editing    |
-  |                              | connections, time,     | built (0.5);      |
-  |                              | categories, sources,   | agents not        |
-  |                              | jobs, the SQL schema,  |                   |
-  |                              | what is built today.   |                   |
-  +------------------------------+------------------------+-------------------+
-  | Event-driven design [spec/ev | Why Kafka only, the 44 | topics and bus    |
-  | ent-driven-design.txt]       | topics, the envelope,  | code built;       |
-  |                              | patterns, reliability, | carries web and   |
-  |                              | rules.                 | store traffic     |
-  +------------------------------+------------------------+-------------------+
-  | APIs [spec/apis.txt]         | HTTP routes, query     | routes and store  |
-  |                              | string, SSE, JSON API, | messages built    |
-  |                              | bus API, headers.      |                   |
-  +------------------------------+------------------------+-------------------+
-  | Building blocks              | Containers, diagram,   | current           |
-  | [spec/building-blocks.txt]   | networks, ports,       |                   |
-  |                              | images, hardening,     |                   |
-  |                              | Compose, Kubernetes,   |                   |
-  |                              | build order.           |                   |
-  +------------------------------+------------------------+-------------------+
-  | Quality, roadmap and risks   | Non-functional         | current           |
-  | [spec/quality-roadmap.txt]   | targets, tests,        |                   |
-  |                              | milestones, risks,     |                   |
-  |                              | open questions.        |                   |
-  +------------------------------+------------------------+-------------------+
+  +-----------------------------+-----------------------+---------------------+
+  | Document                    | Content               | Status              |
+  +=============================+=======================+=====================+
+  | Principles, goals and       | Vision, goals,        | current             |
+  | decisions                   | principles P1-P13,    |                     |
+  | [spec/principles-goals.txt] | scope, decisions      |                     |
+  |                             | D1-D27, glossary.     |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | Data model                  | Dictionaries, cohort, | schema built        |
+  | [spec/data-model.txt]       | description fields,   | (0001-0008), manual |
+  |                             | connections, time,    | editing built;      |
+  |                             | categories, sources,  | fetch pipeline not  |
+  |                             | jobs, the SQL schema, |                     |
+  |                             | what is built today.  |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | Event-driven design [spec/e | Why Kafka only, the   | topics and bus code |
+  | vent-driven-design.txt]     | 44 topics, the        | built; carries web, |
+  |                             | envelope, patterns,   | agents, cc and      |
+  |                             | reliability, rules.   | store traffic       |
+  +-----------------------------+-----------------------+---------------------+
+  | APIs [spec/apis.txt]        | HTTP routes, query    | routes and          |
+  |                             | string, SSE, JSON     | store/agents        |
+  |                             | API, bus API,         | messages built      |
+  |                             | headers.              |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | Building blocks             | Containers, diagram,  | current             |
+  | [spec/building-blocks.txt]  | networks, ports,      |                     |
+  |                             | images, hardening,    |                     |
+  |                             | Compose, Kubernetes,  |                     |
+  |                             | build order.          |                     |
+  +-----------------------------+-----------------------+---------------------+
+  | Quality, roadmap and risks  | Non-functional        | current             |
+  | [spec/quality-roadmap.txt]  | targets, tests,       |                     |
+  |                             | milestones, risks,    |                     |
+  |                             | open questions.       |                     |
+  +-----------------------------+-----------------------+---------------------+
 
 
 2.2 Containers
@@ -159,22 +163,24 @@ else describes what exists in the repository.
   |                             | over Kafka or mock),  |                     |
   |                             | security, process.    |                     |
   +-----------------------------+-----------------------+---------------------+
-  | Web UI [spec/web-ui.txt]    | Pages (Map, Agents,   | built (stage 1)     |
-  |                             | Edit), map, query     |                     |
-  |                             | panel, time gauge,    |                     |
-  |                             | scripts, HTML rules.  |                     |
+  | Web UI [spec/web-ui.txt]    | Pages (Map with edit  | built (stage 1)     |
+  |                             | window, Agents), map, |                     |
+  |                             | query panel, time     |                     |
+  |                             | gauge, scripts, HTML  |                     |
+  |                             | rules.                |                     |
   +-----------------------------+-----------------------+---------------------+
-  | command-center              | Control plane:        | planned (D24)       |
-  | [spec/command-center.txt]   | agents, settings,     |                     |
-  |                             | budgets, jobs, dead   |                     |
-  |                             | letters, audit.       |                     |
+  | command-center              | Control plane: Data,  | partial (stage 1)   |
+  | [spec/command-center.txt]   | Events, Agents,       |                     |
+  |                             | Controls (Edit        |                     |
+  |                             | Enabled built; rest   |                     |
+  |                             | mock).                |                     |
   +-----------------------------+-----------------------+---------------------+
-  | agents [spec/agents.txt]    | Agents (0.6:          | partial (no         |
-  |                             | concierge,            | fetching, scheduler |
-  |                             | researcher, resolver; | or connection       |
-  |                             | Gemini API),          | builder)            |
-  |                             | conversation and      |                     |
-  |                             | agent log, research   |                     |
+  | agents [spec/agents.txt]    | Agents (concierge,    | partial (no         |
+  |                             | researcher, resolver, | fetching or         |
+  |                             | interim connector;    | scheduler;          |
+  |                             | Gemini API),          | connector is        |
+  |                             | conversation and      | interim and to be   |
+  |                             | agent log, research   | redesigned)         |
   |                             | pipeline, publishing  |                     |
   |                             | policy, LLM           |                     |
   |                             | configuration, Agent  |                     |
@@ -217,13 +223,15 @@ else describes what exists in the repository.
 3. CHANGES IN 0.7
 -------------------------------------------------------------------------------
 
-Version 0.7 refines the Agents tab and adds a review of stored dialogs to the
-Command Centre. Built and tested.
+Version 0.7 refines the Agents tab, replaces the Edit tab with the Map edit
+window, adds the Edit Enabled switch and dialog review to the Command Centre,
+draws connections on the map, and introduces an interim connection builder
+(connector).
 
   - Candidate buttons. Each candidate has Accept, Reject and Delete. Delete
     removes the cohort, its links and its connections from the database for
     good (the existing cohort.delete command); Reject still keeps the row (web
-    UI [spec/web-ui.txt, section 8]).
+    UI [spec/web-ui.txt, section 9]).
   - The dialog always shows its last record, without a script (CSS only).
   - Complete dialog. A button that completes the conversation and starts a new
     one. The messages were already stored, so the only new data is two columns
@@ -248,13 +256,42 @@ Command Centre. Built and tested.
     0.7; the store still accepts the merge decision); Accept and "Approve all"
     skip it. Command review.decide gained the decisions replace and merge,
     cohort.upsert answers duplicate_of (store [spec/store.txt, section 4], web
-    UI [spec/web-ui.txt, section 8]).
+    UI [spec/web-ui.txt, section 9]).
   - Edit Enabled. The Controls tab of the Command Centre got its first working
     control, a switch that allows or forbids editing in web. The command
     setting.set.v1 writes the setting web.edit_enabled to the setting table;
     web reads it with the new query kind settings and refuses edits while it is
     off (command-center [spec/command-center.txt, section 4], web UI
-    [spec/web-ui.txt, section 7], APIs [spec/apis.txt, section 7]).
+    [spec/web-ui.txt, section 8], APIs [spec/apis.txt, section 7]).
+  - Map edit window and removal of the Edit tab. On the Map tab,
+    double-clicking any row of the five lists (categories, entities, locations,
+    cohorts, connections) opens a pop-up edit window (/map/edit). The separate
+    /edit tab and its routes were removed (web UI [spec/web-ui.txt, section 8],
+    APIs [spec/apis.txt, section 2]).
+  - Connections on the map and interim connection review (work in progress).
+    Published connections are drawn as curved coloured lines on the Map tab
+    with Hide/Show controls and legend entries. On the Agents tab, the
+    connector agent (build_connections job) proposes connection candidates that
+    are shown with cohort candidates in the unified Review results list (with
+    Cohort / Connection badges, unified /agents/review, and "Approve all"
+    handling both), triggered via the concierge dialog ("find connections").
+    Migration 0006_connection_categories.sql adds response and following
+    categories, and connection.category.new.v1 lets a person add categories.
+    Note: the connections design is flagged as interim and will be re-thought
+    (agents [spec/agents.txt, section 5.9]).
+  - Snapshots of the Map filters. A snapshot is the set of filters applied on
+    the Map tab at one moment (categories, entities, locations, years, text
+    search and the hidden connection lines). The Snapshot button opens a save
+    window with a name (default: the time of the save, UTC) and an optional
+    description; Load Snapshot opens a window that lists the saved snapshots,
+    and Load restores the filters on the Map tab. The snapshots are rows of the
+    new table snapshot (migration 0008_snapshots.sql), written by the store
+    with the command snapshot.save.v1 and read with the query kind snapshots.
+    The Data tab of the Command Centre lists every snapshot with a card (web UI
+    [spec/web-ui.txt, section 6], store [spec/store.txt, section 6], data model
+    [spec/data-model.txt, section 13], db [spec/db.txt, section 8],
+    command-center [spec/command-center.txt], APIs [spec/apis.txt, section 2]).
+    The unused table saved_view stays as it was.
   - Decision D30 (principles [spec/principles-goals.txt, section 6]).
 
 
@@ -281,7 +318,7 @@ it is specified.
     shows each agent by name, the hand-offs and every model call with its
     tokens and time, and reloads itself while the agents work (no script, R1).
     One conversation per browser (cookie, D11: no login) (web UI
-    [spec/web-ui.txt, section 8], routes [spec/apis.txt, section 2]).
+    [spec/web-ui.txt, section 9], routes [spec/apis.txt, section 2]).
   - Logging over Kafka, stored in the database. Two new topics, chat.messages
     (the dialog, hand-offs and model calls) and agent.log (operational lines).
     The store consumes both and keeps them in the new tables conversation,
@@ -317,7 +354,7 @@ specified.
 
   - A fourth tab, Edit, with the same layout as Map: the map, the query panel
     and the results list, plus an editor under the map (Edit tab
-    [spec/web-ui.txt, section 6]). One page edits all four data entities:
+    [spec/web-ui.txt, section 7]). One page edits all four data entities:
     cohort, entity, location and connection. Each can be created, changed and
     deleted.
   - Delete checks the connections. A cohort that still has connections is
@@ -525,7 +562,7 @@ and the db and db-companion containers.
 
   1. The migrate job (store migrate) in place of the db init scripts (migrate
      [spec/migrate.txt]), and the store on Kubernetes (store [spec/store.txt,
-     section 10]).
+     section 11]).
   2. Job projections, lookup requests and the query AST in the store (store
      [spec/store.txt]).
   3. agents, starting with the Wikidata path (agents [spec/agents.txt, section

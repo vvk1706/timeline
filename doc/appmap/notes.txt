@@ -1,0 +1,178 @@
+# Descriptions for symbols that have no Go doc comment. Format: "<id> <text>", one per line.
+# The id is <package path>.<Name> or <package path>.<Type>.<Method>. A doc comment in the
+# code always wins over a line here; delete the line when the comment is written.
+# Run "go run ./doc/appmap" to refresh doc/app-map.html.
+
+# ---------- cmd ----------
+cmd/web.main Starts the web container. With KAFKA_BROKERS set it connects remote.Backend to the store over Kafka, otherwise it runs on mock.Backend with seed data. It builds web.Server, serves it on HTTP_ADDR (default :8080) and shuts down on SIGINT/SIGTERM. With -healthcheck it only probes /healthz and exits.
+cmd/command-center.main Starts the command-center container: connects to Kafka with cc.Start (or uses cc.MockBackend when KAFKA_BROKERS is empty), builds cc.Server and serves it on HTTP_ADDR. With -healthcheck it probes /healthz and exits.
+cmd/agents.main Starts the agents container. It reads the settings from the environment (broker list, Gemini key file, model, daily token budget, instance name), builds the shared agents.Env and runs the four agents (concierge, researcher, resolver, connector) in one process through agents.Runtime. It serves a small /healthz on HEALTH_ADDR (default :8082) and stops on SIGINT/SIGTERM.
+cmd/agents.env Reads an environment variable, trims it, and returns the default when it is empty.
+cmd/agents.envInt Reads an integer environment variable; the default when it is empty or not a number.
+cmd/agents.envFloat Reads a decimal environment variable; the default when it is empty or not a number.
+cmd/agents.healthcheck Probes /healthz on the local health listener and returns the process exit code (0 = healthy). The image is distroless, so the binary checks itself.
+cmd/store.main Starts the store container: opens the database pool and the Kafka producer (store.Open), starts the consumers of store.commands, chat.messages, agent.log and query.requests with their retry tiers, the outbox relay and the hourly pruning, and serves /healthz on HEALTH_ADDR (default :8081). It stops on SIGINT/SIGTERM.
+cmd/store.env Reads an environment variable and returns the default when it is empty.
+cmd/store.duration Reads a duration environment variable (for example OUTBOX_POLL) and exits the process with code 2 when it is not a positive duration.
+cmd/store.healthcheck Probes /healthz on the local health listener and returns the process exit code (0 = healthy).
+
+# ---------- internal/web ----------
+internal/web.Server.mapPage Renders the Map tab. Parses the query panel from the URL (model.ParseQuery), asks the backend for the published cohorts and connections, filters them, draws the SVG map with markers and connection lines (mapsvg), builds the category, entity and place facets, the result list (first 200 matches by year) and the card of the selected cohort.
+internal/web.Server.agentsPage Renders the Agents tab: the dialog with the agents, the unified review list of cohort and connection candidates, and the map with published (solid) and pending (hollow, dashed) markers and lines. While the agents are probably still working it adds a self-reload every 4 s so no JavaScript is needed.
+internal/web.Server.chat POST /agents/chat. Reads the person's text (limited to 8 KB), sends it into the browser's conversation on chat.messages through Backend.Say and redirects to /agents#chat-end. The concierge agent answers it.
+internal/web.Server.review POST /agents/review. Applies a decision on a candidate: approve, reject, delete, replace or merge, for a cohort or a connection (field kind). It ends with a redirect carrying a notice; an unknown action or a non-numeric id is answered with 400.
+internal/web.Server.saveCategory Saves the category edit window (slug, name, description, colour, glyph, sort order). On success it answers 204; on a refusal it re-renders the window with the reason (422) and keeps what the person typed.
+internal/web.Server.render Renders a full page template with status 200.
+internal/web.Server.renderStatus Renders a page template with the given HTTP status. A template error is logged.
+internal/web.Server.renderPopup Renders the edit window fragment (template popup) with the given status code.
+internal/web.Server.renderSnap Renders the snapshot window. For a request made by map.js (X-Requested-With: fetch) it answers only the fragment (snapsave or snapload); otherwise it renders a complete page so the feature also works without JavaScript.
+internal/web.Server.marker Builds the map marker of a cohort: colour and glyph from its category (falling back to "other"), size from its significance, a title with place and year, a link, and the pending and selected flags.
+internal/web.Server.legend Builds the legend of the map: one swatch per cohort category and one line swatch per connection category.
+internal/web.Server.swatch The small inline SVG icon (glyph and colour) of a category slug, used in lists and facets.
+internal/web.Server.catName The display name of a category slug, or the slug itself when the category is unknown.
+internal/web.Server.cohortSnippet Builds the snippet of a cohort for the Agents tab: its name, swatch and whether it is new (not yet on the map).
+internal/web.popupView.setCategory Fills the edit window with a category.
+internal/web.popupView.setEntity Fills the edit window with an entity.
+internal/web.popupView.setLocation Fills the edit window with a location.
+internal/web.popupView.setCohort Fills the edit window with a cohort form, including the pickers of the entities and places the form needs.
+internal/web.pageData The view model of every full page: the active tab, the map SVG, the query and its facets and chips, the result rows, the selected cohort, the chat, the review candidates, notices and the snapshot window. Unexported; the templates render it.
+internal/web.facet One row of the category facet: the category, how many matches it has, whether it is checked, and its swatch.
+internal/web.chip A removable filter shown above the results: its label and the link that removes it.
+internal/web.legendItem One entry of the map legend: a name and its inline SVG swatch.
+internal/web.cohortRow One cohort in the result list: the cohort plus its category name, swatch, link, selection flag and the status flag of a cohort that is not published.
+internal/web.candRow One candidate in the review list. It is either a cohort or a connection (IsConnection); it carries the titles of both ends and the link to the existing cohort it repeats.
+internal/web.connRow One connection in the list under the result list: link, selection flag, whether its line is hidden on the map, the toggle link, category name and line colour.
+internal/web.snippetItem A name with a swatch and a flag telling whether it is new; part of the snippets of a cohort.
+internal/web.agentSnippets The snippets shown next to a selected candidate on the Agents tab: category, places, entities and the two ends of a connection.
+internal/web.kv A key/value pair; the filters of a snapshot carried by the save form as hidden inputs.
+internal/web.snapItem One saved snapshot in the Load Snapshot list: name, description, who and when, a summary of the filters and the link to the Map tab with those filters.
+internal/web.snapView The view model of the snapshot window (save or load): name, description, an error text, the filters in words and as hidden fields, the way back and the saved snapshots.
+internal/web.popupView The view model of the edit window: kind (category, entity, location, cohort or connection), the row being edited, the pickers and an error text.
+internal/web.atoi Converts a form or query value to an int, 0 when it is empty or not a number.
+internal/web.atoiAll Converts a list of form values to ints and skips the ones that are not numbers.
+internal/web.contains Reports whether a string is in a list.
+internal/web.selID The id of the selected cohort, read from the sel query parameter (0 = none).
+internal/web.cselID The id of the selected connection candidate, read from the csel query parameter (0 = none).
+internal/web.newConvID Makes a random UUID (version 4) for a new conversation; the browser keeps it in a cookie.
+internal/web.optYear Converts an optional year field: a pointer to the number, or nil when it is empty or 0 (there is no year 0).
+internal/web.refs Rebuilds the list of entity or place references of a cohort from the form: the main one first, then the extra ones without duplicates, keeping the role of a reference that was already there.
+internal/web.newCohortForm Turns a cohort into its edit form: the first entity and place become the main ones and the rest become the "more" sets.
+internal/web.buildEntSnippets Builds the entity snippets of a cohort, looking each one up in the dictionary by id and by name.
+internal/web.buildLocSnippets Builds the place snippets of a cohort, looking each one up in the dictionary by id and by name.
+
+# ---------- internal/remote ----------
+internal/remote.Backend.decide Sends a review.decide.v1 command and waits for its result; returns the count it changed (0 on a failure). It clears the cohort caches at once so the next page already shows the decision.
+internal/remote.Backend.invalidateCohorts Clears the cohort, candidate, all-cohort and all-connection caches.
+internal/remote.agentName The name of the agent that wrote a chat row, or an empty string when a person wrote it.
+internal/remote.at Dereferences an optional time; the zero time when it is nil.
+internal/remote.trim Removes leading and trailing spaces, tabs and line breaks.
+internal/remote.toCohort Converts a bus.CohortView (a row of the store) to the UI model.Cohort.
+internal/remote.toConnection Converts a bus.ConnectionView to the UI model.Connection.
+internal/remote.cache.get Returns the cached value while it is younger than ttl; otherwise fetches a new one. A failed fetch is logged and the last good value is returned, so a stopped store does not blank the page.
+internal/remote.cache.clear Drops the cached value so the next get fetches again.
+
+# ---------- internal/mapsvg ----------
+internal/mapsvg.poly Writes one SVG polygon element from a list of projected points and an attribute string.
+internal/mapsvg.geometry The geometry of a GeoJSON feature: its type (Polygon or MultiPolygon) and the raw coordinates.
+internal/mapsvg.collection A GeoJSON FeatureCollection as far as BasePath needs it: the geometry of each feature.
+
+# ---------- internal/mock ----------
+internal/mock.Backend.candUsesEnt Reports whether a pending candidate still uses the entity.
+internal/mock.Backend.candUsesLoc Reports whether a pending candidate still uses the place.
+internal/mock.Backend.cleanupMockCandidateDict Removes the automatically created entities and places of a deleted candidate when nothing else uses them.
+internal/mock.Backend.cohortCount Counts the cohorts that reference a dictionary row (through the refs selector).
+internal/mock.Backend.cohortIdx The index of a cohort in the slice, or -1.
+internal/mock.Backend.connCount Counts the connections that touch a cohort.
+internal/mock.Backend.entIdx The index of an entity in the slice, or -1.
+internal/mock.Backend.locIdx The index of a place in the slice, or -1.
+internal/mock.c Shorthand that builds one seed cohort.
+internal/mock.entRefs Selects the entity references of a cohort.
+internal/mock.locRefs Selects the place references of a cohort.
+internal/mock.seedCohorts The built-in sample cohorts of the mock backend.
+internal/mock.tag Returns the editor id and the current time: the stamp of a change.
+
+# ---------- internal/cc ----------
+internal/cc.Server.dataPage Renders the Data tab: entities, locations, cohorts, connections and snapshots in read-only tables; a click on a row opens its card (sel_type, sel_id).
+internal/cc.Server.eventsPage Renders the Events tab: the last 500 events seen on Kafka, newest first; a click on a row shows its payload as JSON.
+internal/cc.Server.agentsPage Renders the Agents tab: the status of each agent, the completed dialogs with the selected dialog, and the raw conversation, message and agent-log tables.
+internal/cc.Server.controlsPage Renders the Controls tab with the Edit Enabled state and any notice or error. The other controls are mocks.
+internal/cc.Server.render Renders a template with status 200.
+internal/cc.MockBackend.initMockEvents Fills the mock backend with sample events so the Events tab is not empty without Kafka.
+internal/cc.at Dereferences an optional time; the zero time when it is nil.
+internal/cc.toCohort Converts a bus.CohortView to the UI model.Cohort.
+internal/cc.hasDialog Reports whether a dialog id is in the list.
+internal/cc.cache.get Returns the cached value while it is younger than ttl; otherwise fetches a new one. A failed fetch is logged and the last good value is returned.
+internal/cc.cache.clear Drops the cached value so the next get fetches again.
+internal/cc.cache A cached value with a mutex and the time it was fetched; used for the query results of the Command Centre.
+internal/cc.dataPageData The view model of the Data tab.
+internal/cc.eventsPageData The view model of the Events tab: the events and the selected one.
+internal/cc.agentsPageData The view model of the Agents tab: agent status, dialogs, the selected dialog and the raw tables.
+
+# ---------- internal/agents ----------
+internal/agents.concierge.handle Handles one chat.message.v1 for the concierge: skips messages that are not from a person or are older than 15 minutes, loads the last turns, asks Gemini for a JSON answer and replies, or hands a research or connections job to the right agent.
+internal/agents.researcher.handle Handles one job.requested.v1 of type research_topic: reads the category list, asks Gemini for dated proposals by name, cleans them and publishes one cohort.candidates.v1 for the whole job.
+internal/agents.resolver.handle Handles one cohort.candidates.v1: resolves the names to dictionary ids (creating what is missing), sends a cohort.upsert.v1 for each candidate and reports the result in the conversation.
+internal/agents.connector.handle Handles one job.requested.v1 of type build_connections: loads cohorts, categories and existing connections, asks Gemini for pairs in windows, and sends each valid pair as a connection.upsert.v1 with status needs_review.
+internal/agents.conciergeAnswer The JSON answer the concierge asks Gemini for: an action (reply, research or connect), a reply text and a topic.
+internal/agents.Env.storeTimeout How long an agent waits for the store to answer a query.
+internal/agents.Log.Error Writes an error line to agent.log.
+internal/agents.Log.Warn Writes a warning line to agent.log.
+internal/agents.Log.pump The goroutine that publishes queued log lines to Kafka; when Kafka cannot be reached the line goes to stderr.
+internal/agents.Runtime.heartbeat Publishes agent.heartbeat.v1 every 30 s (agent id, types, model, tokens today) until the context ends.
+internal/agents.clipRunes Cuts a text to n characters without splitting a multi-byte character.
+internal/agents.cohortMatchesTokens Reports whether a cohort text contains all topic tokens; a token also matches a word within edit distance 2.
+internal/agents.editDistLE2 Reports whether two words differ by at most two single-character edits.
+internal/agents.filterCohortsByTopic Keeps the cohorts whose title, summary, entity, place or category match the words of the topic; with no usable word it returns all of them.
+internal/agents.topicTokens Splits a topic into lower-case words, drops stop words and maps numerals to one form.
+internal/agents.index A lower-case name to dictionary id map. A name that points to two ids is marked ambiguous.
+internal/agents.index.add Adds a name; when the name already points to another id it is marked ambiguous.
+internal/agents.index.find Finds the id of a name, ignoring case and spaces; false for an unknown or ambiguous name.
+internal/agents.resolver.nameIndex Reads a dictionary (entities or locations) from the store and builds the name index.
+internal/agents.invalidError The error of a command the store refused (invalid, conflict or not found); the caller skips it instead of retrying.
+internal/agents.invalidError.Error The text of the refusal.
+internal/agents.isInvalid Reports whether an error is a store refusal (invalidError).
+internal/agents.orOther Returns "other" for an empty category slug.
+internal/agents.raw Marshals a value to raw JSON; nil when it cannot be marshalled.
+internal/agents.set Builds a string set from a list of values.
+internal/agents.titleOf The title of a cohort by id, cut to 60 characters, or the id itself when it is unknown.
+internal/llm.Gemini.post Sends one request to the Gemini REST API with the key in the x-goog-api-key header and returns the body and the status. The key is removed from any error text.
+internal/llm.apiError Builds an error from the body of a Gemini error answer.
+internal/llm.Budget.roll Starts a new day (UTC) with a fresh counter of used tokens when the date has changed.
+internal/llm.gRequest The body of a generateContent request.
+internal/llm.gContent One content block of a request or a reply: a role and its parts.
+internal/llm.gPart One part of a content block: the text.
+internal/llm.gGenConfig The generation settings of a request: the JSON response type and the response schema.
+internal/llm.gResponse The body of a generateContent reply: candidates and token usage.
+internal/llm.gError The error body of the Gemini API: status and message.
+
+# ---------- internal/bus ----------
+internal/bus.Consumer.fail Moves a record that could not be handled to the next retry tier (1m, 10m, 1h) or to the DLQ, after a poison or the last tier. A topic without retry tiers drops the record with a warning.
+internal/bus.marshalEnvelope Encodes an Envelope to the JSON that is the value of a Kafka record.
+internal/bus.splitList Splits a comma-separated list and drops empty items.
+
+# ---------- internal/store ----------
+internal/store.Store.runCommand Runs one command in a single transaction: inserts the processed_message row (a repeat is a no-op answered with duplicate: true), applies the command through apply, and commits. A refusal (cmdError) is rolled back and returned as a CommandResult with ok: false; any other error is returned so the consumer retries. The outbox event of a change is written inside apply, in the same transaction.
+internal/store.Store.linkCohortAdd Inserts the entity, place and source links that a cohort upsert carries (default entity role actor). linkCohort calls it after deleting the old links; a merge calls it to add links only.
+internal/store.Store.queryCategories The categories query kind: the active categories, paged, with their total.
+internal/store.Store.queryConnections The connections query: the connections that touch one cohort, optionally only the published ones.
+internal/store.usage.view Converts the usage counters of a row to the bus.UsageView answer of the usage query.
+internal/store.bucketWidth The width in years of a cohort_decade bucket for a year: 10 years for recent times, wider for the deep past, so a span of 100,000 years costs about 100 rows.
+internal/store.checkChat Validates a chat message before it is stored: conversation id, sender kind, sender, kind and content length.
+internal/store.checkMonthDay Validates an optional month (1 to 12) and day (1 to 31).
+internal/store.checkYear Validates a signed year: there is no year 0 and nothing before -300000.
+internal/store.cmdError A command refusal with a result code (invalid, conflict or not_found). It is answered to the caller and is not retried.
+internal/store.cmdError.Error The text of the refusal.
+internal/store.invalid Makes an "invalid" refusal from a format and arguments.
+internal/store.conflict Makes a "conflict" refusal from a format and arguments.
+internal/store.notFound Makes a "not_found" refusal from a format and arguments.
+internal/store.decode Decodes the payload of an envelope; a payload that does not fit becomes an "invalid" refusal.
+internal/store.detail Formats the detail of a PostgreSQL error as text to append to a message.
+internal/store.has Reports whether a string is in a list.
+internal/store.idStr Formats a database id as text (the key of a Kafka record).
+internal/store.linkedIDs Runs a query that returns ids (for example the connections of a cohort) inside a transaction.
+internal/store.nilIfZero Returns nil for 0, else a pointer to the number; used to store an empty id as NULL.
+
+internal/store.dbq The part of the database API that both a connection pool and a transaction offer (Exec, Query, QueryRow), so helper functions work in either.
+internal/store.dbq.Exec Runs a statement that returns no rows and reports the command tag.
+internal/store.dbq.Query Runs a query that returns rows.
+internal/store.dbq.QueryRow Runs a query that returns at most one row.

@@ -137,8 +137,23 @@ func (s *Store) cohortDelete(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if err != nil {
 		return bus.CommandResult{}, err
 	}
-	if err := requireRow(ctx, tx, "cohort", d.ID); err != nil {
+	var generated bool
+	var status string
+	err = tx.QueryRow(ctx, `SELECT generated, status::text FROM cohort WHERE id = $1 FOR UPDATE`, d.ID).Scan(&generated, &status)
+	if err == pgx.ErrNoRows {
+		return bus.CommandResult{}, notFound("cohort %d does not exist", d.ID)
+	}
+	if err != nil {
 		return bus.CommandResult{}, err
+	}
+	var entIDs, locIDs []int64
+	if generated && status != bus.StatusPublished {
+		if entIDs, err = linkedIDs(ctx, tx, `SELECT DISTINCT entity_id FROM cohort_entity WHERE cohort_id = $1`, d.ID); err != nil {
+			return bus.CommandResult{}, err
+		}
+		if locIDs, err = linkedIDs(ctx, tx, `SELECT DISTINCT location_id FROM cohort_location WHERE cohort_id = $1`, d.ID); err != nil {
+			return bus.CommandResult{}, err
+		}
 	}
 	u, err := usageOf(ctx, tx, "cohort", d.ID)
 	if err != nil {
@@ -178,8 +193,64 @@ func (s *Store) cohortDelete(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 	if _, err := tx.Exec(ctx, `DELETE FROM cohort WHERE id = $1`, d.ID); err != nil {
 		return bus.CommandResult{}, err
 	}
+	if err := s.cleanupCandidateDict(ctx, tx, env, d.EditedBy, "entity", entIDs); err != nil {
+		return bus.CommandResult{}, err
+	}
+	if err := s.cleanupCandidateDict(ctx, tx, env, d.EditedBy, "location", locIDs); err != nil {
+		return bus.CommandResult{}, err
+	}
 	return bus.CommandResult{ID: d.ID, Count: removed}, s.emit(ctx, tx, env, bus.TopicCohortPublished, idStr(d.ID), bus.TypeCohortPublished,
 		bus.CohortPublished{CohortID: d.ID, Status: "deleted", Change: "deleted", EditedBy: d.EditedBy})
+}
+
+func linkedIDs(ctx context.Context, tx pgx.Tx, query string, cohortID int64) ([]int64, error) {
+	rows, err := tx.Query(ctx, query, cohortID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []int64
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}
+
+// cleanupCandidateDict deletes newly auto-created dictionary rows (status = 'auto',
+// never manually edited) that were only used by the deleted candidate cohort.
+func (s *Store) cleanupCandidateDict(ctx context.Context, tx pgx.Tx, env bus.Envelope, editedBy, table string, ids []int64) error {
+	for _, id := range ids {
+		var status, by string
+		err := tx.QueryRow(ctx, `SELECT status::text, COALESCE(edited_by, '') FROM `+table+` WHERE id = $1 FOR UPDATE`, id).Scan(&status, &by)
+		if err == pgx.ErrNoRows {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if status != "auto" || by != "" {
+			continue
+		}
+		u, err := usageOf(ctx, tx, table, id)
+		if err != nil {
+			return err
+		}
+		if u.cohorts > 0 || u.children > 0 {
+			continue
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE id = $1`, id); err != nil {
+			return err
+		}
+		if err := s.emit(ctx, tx, env, bus.TopicDictionaryChange, idStr(id), bus.TypeDictionaryChange,
+			bus.DictionaryChanged{Dictionary: table, ID: id, Change: "deleted", EditedBy: editedBy}); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // connectionDelete removes one connection.

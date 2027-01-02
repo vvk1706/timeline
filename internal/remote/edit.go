@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
 	"time"
 
 	"chronomap/internal/bus"
@@ -47,7 +48,7 @@ func (b *Backend) Entities() []model.Entity {
 		for i, r := range rows {
 			out[i] = model.Entity{ID: int(r.ID), Kind: r.Kind, Name: r.Name, Description: r.Description,
 				StartYear: r.StartYear, EndYear: r.EndYear, Significance: r.Significance, Cohorts: r.Cohorts,
-				EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+				Status: r.Status, EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
 		}
 		return out, nil
 	})
@@ -64,7 +65,7 @@ func (b *Backend) Locations() []model.Location {
 		for i, r := range rows {
 			out[i] = model.Location{ID: int(r.ID), Kind: r.Kind, Name: r.Name, Lon: r.Lon, Lat: r.Lat, HasGeo: r.HasGeo,
 				Precision: r.Precision, Significance: r.Significance, Cohorts: r.Cohorts,
-				EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+				Status: r.Status, EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
 		}
 		return out, nil
 	})
@@ -89,7 +90,7 @@ func toConnection(r bus.ConnectionView) model.Connection {
 	return model.Connection{ID: int(r.ID), From: int(r.FromCohortID), To: int(r.ToCohortID),
 		FromTitle: r.FromTitle, ToTitle: r.ToTitle, Direction: r.Direction, Category: r.Category,
 		Description: r.Description, Effect: r.Effect, EffectReverse: r.EffectReverse, Status: r.Status,
-		Confidence: r.Confidence, Generated: r.Generated, EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
+		Confidence: r.Confidence, Generated: r.Generated, DuplicateOf: int(r.DuplicateOf), EditedBy: r.EditedBy, EditedAt: at(r.EditedAt)}
 }
 
 // Connections returns every connection that touches a cohort, whatever its status.
@@ -306,4 +307,29 @@ func (b *Backend) DeleteCategory(by, slug string) error {
 	_, err := b.command(bus.TypeCategoryEdit, bus.CategoryEdit{Action: bus.ActionDelete, Slug: slug})
 	b.cats.clear()
 	return err
+}
+
+// SaveSnapshot stores the filters q as a snapshot as the person by (v0.7). An empty
+// name becomes the timestamp of the save; the store does that.
+func (b *Backend) SaveSnapshot(by, name, description string, q model.Query) (int, error) {
+	s := model.SnapshotOf(q, name, description, by)
+	id, err := b.command(bus.TypeSnapshotSave, bus.SnapshotSave{Name: s.Name, Description: s.Description, Filters: s.Filters, CreatedBy: by})
+	b.snaps.clear()
+	return id, err
+}
+
+// Snapshots lists every snapshot, newest first.
+func (b *Backend) Snapshots() []model.Snapshot {
+	return b.snaps.get(snapshotTTL, b.log, "snapshots", func() ([]model.Snapshot, error) {
+		var rows []bus.SnapshotView
+		if _, err := b.req.Query(context.Background(), bus.QueryRun{Kind: bus.KindSnapshots}, &rows, queryTimeout); err != nil {
+			return nil, err
+		}
+		out := make([]model.Snapshot, len(rows))
+		for i, r := range rows {
+			out[i] = model.Snapshot{ID: int(r.ID), Name: r.Name, Description: r.Description,
+				Filters: url.Values(r.Filters), CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
+		}
+		return out, nil
+	})
 }

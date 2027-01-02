@@ -22,6 +22,7 @@ type fakeBus struct {
 	cats     []bus.CategoryView
 	cands    []bus.CohortView
 	conns    []bus.ConnectionView
+	snaps    []bus.SnapshotView
 	queries  int
 	commands []bus.Envelope
 	jobs     []bus.Envelope
@@ -67,6 +68,8 @@ func (f *fakeBus) Publish(_ context.Context, topic, key string, env bus.Envelope
 			rows = f.cands
 		case bus.KindConversation:
 			rows = f.convRows
+		case bus.KindSnapshots:
+			rows = f.snaps
 		case bus.KindConnectionsAll:
 			rows = f.conns
 		case bus.KindCohort:
@@ -472,5 +475,43 @@ func TestConnectionCandidatesAreReadReviewedAndSearched(t *testing.T) {
 	_ = last.Decode(&cn)
 	if last.Type != bus.TypeConnCategoryNew || cn.Slug != "trade" || !cn.IsDirected || cn.Colour != "#112233" {
 		t.Fatalf("%+v %+v", last, cn)
+	}
+}
+
+func TestSnapshotsAreSavedAndRead(t *testing.T) {
+	b, f := newBackend()
+	f.snaps = []bus.SnapshotView{{ID: 2, Name: "B", Filters: map[string][]string{"f": {"1"}, "cat": {"war"}}, CreatedBy: "alice"}}
+	q := model.ParseQuery(map[string][]string{"f": {"1"}, "cat": {"art"}, "from": {"-10"}, "cs": {"x"}})
+	if _, err := b.SaveSnapshot("alice", "  My view ", "why", q); err != nil {
+		t.Fatal(err)
+	}
+	var c bus.SnapshotSave
+	last := f.commands[len(f.commands)-1]
+	if last.Type != bus.TypeSnapshotSave {
+		t.Fatalf("%s", last.Type)
+	}
+	_ = last.Decode(&c)
+	if c.CreatedBy != "alice" || c.Description != "why" || c.Filters["cat"][0] != "art" || c.Filters["from"][0] != "-10" || len(c.Filters["cs"]) != 0 {
+		t.Fatalf("%+v", c)
+	}
+	got := b.Snapshots()
+	if len(got) != 1 || got[0].ID != 2 || got[0].Filters.Get("cat") != "war" || got[0].CreatedBy != "alice" {
+		t.Fatalf("%+v", got)
+	}
+	before := f.queries
+	b.Snapshots()
+	if f.queries != before {
+		t.Fatal("the list is cached")
+	}
+	if _, err := b.SaveSnapshot("alice", "n", "", q); err != nil {
+		t.Fatal(err)
+	}
+	b.Snapshots()
+	if f.queries != before+1 {
+		t.Fatal("a save must clear the snapshot cache")
+	}
+	f.failNext = true
+	if _, err := b.SaveSnapshot("alice", "n", "", q); err == nil {
+		t.Fatal("a refusal of the store must reach the page")
 	}
 }

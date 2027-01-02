@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - QUALITY, ROADMAP AND RISKS
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 Non-functional requirements, the test strategy with what exists today, the
@@ -104,7 +104,7 @@ Measured earlier on the mock (single web container, 75 cohorts), which says
 nothing about the Kafka path: /map is 234 KB (215 KB before the Locations list,
 whose 57 rows add about 19 KB) and /agents 153 KB, both uncompressed (web does
 not gzip yet). The inline SVG is 148 KB, of which 124 KB is the base land path,
-so it is already at the 150 KB limit of rule R6 [web-ui.txt, section 10] with
+so it is already at the 150 KB limit of rule R6 [web-ui.txt, section 11] with
 75 markers. Compression and a simpler base path (or a cached map.svg file) are
 needed before the marker count grows.
 
@@ -142,7 +142,7 @@ step and surfaced in review.
     <title>.
   - UI in English first. entity_name and location_name already hold
     per-language names. Search already treats Cyrillic correctly (data model
-    [data-model.txt, section 14]).
+    [data-model.txt, section 15]).
   - No tracking, no accounts, no login cookie. CSRF tokens on POST are planned.
 
 
@@ -483,7 +483,7 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   | with access to the page can use, | any non-local use add authentication   |
   | and anyone who can open the page | and take the id from it (Q25, Q14).    |
   | can delete data (the checks      | Backup of the database is still        |
-  | protect links, not intent).      | missing (db [db.txt, section 9]); a    |
+  | protect links, not intent).      | missing (db [db.txt, section 10]); a   |
   |                                  | delete cannot be undone.               |
   +----------------------------------+----------------------------------------+
   | New in 0.5. Only the last manual | One user by design (D11). The events   |
@@ -515,7 +515,7 @@ Re-based on what is built (see the build order [building-blocks.txt, section
   | KB) exceed the old 3 KB rule.    | each release.                          |
   +----------------------------------+----------------------------------------+
   | New in 0.4. The mock data (18    | Marked temporary in data model         |
-  | cohorts in the database, 75 in   | [data-model.txt, section 14]; the      |
+  | cohorts in the database, 75 in   | [data-model.txt, section 15]; the      |
   | the web mock) gives a false      | database mock data is development only |
   | sense of coverage, and the web   | and the web mock is removed at M2.     |
   | mock keeps state in memory.      |                                        |

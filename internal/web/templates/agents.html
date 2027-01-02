@@ -2,22 +2,75 @@
 <main class="split">
   <section class="mapcol" aria-label="Map">
     <div class="mapbox">{{.Map}}</div>
-    {{template "legend" .}}
-    <form method="get" action="/agents" class="timefilter">
-      <fieldset>
-        <legend>Years (BCE &lt; 0)</legend>
-        <div class="row">
-          <label class="sr" for="from">from year</label>
-          <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
-          <label class="sr" for="to">to year</label>
-          <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
-          <button type="submit" class="btn">Show</button>
-        </div>
-      </fieldset>
-    </form>
+    <section class="cand-snippets" aria-label="Selected candidate objects">
+      <div class="snippet">
+        <h3>Category</h3>
+        {{with .AgentSnippets.Category}}
+          <p>{{.Swatch}} {{.Name}} <span class="tag {{if .IsNew}}tag-new{{else}}tag-existing{{end}}">{{if .IsNew}}New{{else}}Existing{{end}}</span></p>
+        {{else}}
+          <p class="empty">None</p>
+        {{end}}
+      </div>
+      <div class="snippet">
+        <h3>Location</h3>
+        {{if .AgentSnippets.Locations}}
+          <ul>
+          {{range .AgentSnippets.Locations}}
+            <li>{{.Name}} <span class="tag {{if .IsNew}}tag-new{{else}}tag-existing{{end}}">{{if .IsNew}}New{{else}}Existing{{end}}</span></li>
+          {{end}}
+          </ul>
+        {{else}}
+          <p class="empty">None</p>
+        {{end}}
+      </div>
+      <div class="snippet">
+        <h3>Entity</h3>
+        {{if .AgentSnippets.Entities}}
+          <ul>
+          {{range .AgentSnippets.Entities}}
+            <li>{{.Name}} <span class="tag {{if .IsNew}}tag-new{{else}}tag-existing{{end}}">{{if .IsNew}}New{{else}}Existing{{end}}</span></li>
+          {{end}}
+          </ul>
+        {{else}}
+          <p class="empty">None</p>
+        {{end}}
+      </div>
+      <div class="snippet">
+        <h3>From</h3>
+        {{with .AgentSnippets.From}}
+          <p>{{.Swatch}} {{.Name}} <span class="tag {{if .IsNew}}tag-new{{else}}tag-existing{{end}}">{{if .IsNew}}New{{else}}Existing{{end}}</span></p>
+        {{else}}
+          <p class="empty">None</p>
+        {{end}}
+      </div>
+      <div class="snippet">
+        <h3>To</h3>
+        {{with .AgentSnippets.To}}
+          <p>{{.Swatch}} {{.Name}} <span class="tag {{if .IsNew}}tag-new{{else}}tag-existing{{end}}">{{if .IsNew}}New{{else}}Existing{{end}}</span></p>
+        {{else}}
+          <p class="empty">None</p>
+        {{end}}
+      </div>
+    </section>
   </section>
 
   <aside class="side agents" aria-label="Agents">
+    <div class="years-snippet">
+      <form method="get" action="/agents" class="timefilter">
+        {{if .SelID}}<input type="hidden" name="sel" value="{{.SelID}}">{{end}}
+        {{if .CselID}}<input type="hidden" name="csel" value="{{.CselID}}">{{end}}
+        <fieldset>
+          <legend>Years (BCE &lt; 0)</legend>
+          <div class="row">
+            <label class="sr" for="from">from year</label>
+            <input id="from" type="number" name="from" value="{{if .Q.HasFrom}}{{.Q.From}}{{end}}" placeholder="from -3000">
+            <label class="sr" for="to">to year</label>
+            <input id="to" type="number" name="to" value="{{if .Q.HasTo}}{{.Q.To}}{{end}}" placeholder="to 2025">
+            <button type="submit" class="btn">Show</button>
+          </div>
+        </fieldset>
+      </form>
+    </div>
     <section class="chatbox" aria-label="Dialog with the AI agent">
       <div class="panelhead"><h2>Dialog with the AI agents</h2>{{if .Refresh}}<span class="meta" role="status">The agents are working &ndash; this page updates itself.</span>{{end}}
         <form method="post" action="/agents/complete" class="inline"><button type="submit" class="btn">Complete dialog</button></form>
@@ -80,13 +133,13 @@
           <div class="ctitle">
             <span class="badge {{if .IsConnection}}badge-conn{{else}}badge-cohort{{end}}">{{if .IsConnection}}Connection{{else}}Cohort{{end}}</span>
             {{if .IsConnection}}
-            <span>{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
+            <a href="{{.Href}}">{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</a>
             {{else}}
             <a href="{{.Href}}">{{.Swatch}} {{.Title}}</a>
             {{end}}
             <span class="conf" title="Confidence">{{pct .Confidence}}%</span>
           </div>
-          {{if .Existing}}<p class="existed"><strong>already existed</strong> &middot; <a href="{{.Existing}}">view the existing cohort #{{.DuplicateOf}}</a></p>{{end}}
+          {{if .Existing}}<p class="existed"><strong>already existed</strong> &middot; <a href="{{.Existing}}">view the existing {{if .IsConnection}}connection{{else}}cohort{{end}} #{{.DuplicateOf}}</a></p>{{end}}
           {{if .IsConnection}}
           <p class="meta">{{.CatName}}</p>
           <p>{{.Summary}}</p>
@@ -100,7 +153,7 @@
           <form method="post" action="/agents/review" class="inline">
             <input type="hidden" name="id" value="{{.ID}}">
             <input type="hidden" name="kind" value="{{if .IsConnection}}connection{{else}}cohort{{end}}">
-            {{if and (not .IsConnection) .Existing}}
+            {{if .Existing}}
             <button type="submit" name="action" value="replace" class="btn ok">Replace</button>
             {{else}}
             <button type="submit" name="action" value="approve" class="btn ok">Accept</button>

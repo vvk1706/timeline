@@ -3,10 +3,13 @@ package cc_test
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 
 	"chronomap/internal/cc"
+	"chronomap/internal/model"
 )
 
 func TestCommandCentreRoutes(t *testing.T) {
@@ -41,7 +44,7 @@ func TestCommandCentreRoutes(t *testing.T) {
 		t.Errorf("GET /data: status %d", rec.Code)
 	}
 	body := rec.Body.String()
-	for _, expected := range []string{"Entities Dictionary", "Locations Dictionary", "Cohorts", "Connections"} {
+	for _, expected := range []string{"Entities Dictionary", "Locations Dictionary", "Cohorts", "Connections", "Snapshots", "No snapshots found."} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("GET /data: missing %q", expected)
 		}
@@ -166,5 +169,37 @@ func TestCommandCentreRoutes(t *testing.T) {
 	handler.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden || !be.EditEnabled() {
 		t.Errorf("cross-site POST must be refused: %d", rec.Code)
+	}
+}
+
+func TestDataTabListsSnapshots(t *testing.T) {
+	be := cc.NewMockBackend()
+	b := be.Mock()
+	q := model.ParseQuery(url.Values{"f": {"1"}, "cat": {"war"}, "q": {"silk"}})
+	id, err := b.SaveSnapshot("alice", "Silk and war", "talk", q)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv, err := cc.NewServer(be)
+	if err != nil {
+		t.Fatal(err)
+	}
+	get := func(target string) string {
+		rec := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(rec, httptest.NewRequest("GET", target, nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d", target, rec.Code)
+		}
+		return rec.Body.String()
+	}
+	body := get("/data")
+	for _, want := range []string{"Silk and war", "talk", "alice", "categories: war", "text: silk"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("Data tab lacks %q", want)
+		}
+	}
+	card := get("/data?sel_type=snapshot&sel_id=" + strconv.Itoa(id))
+	if !strings.Contains(card, "Snapshot Card #"+strconv.Itoa(id)) || !strings.Contains(card, "cat=war") {
+		t.Error("the snapshot card must show the stored filters")
 	}
 }

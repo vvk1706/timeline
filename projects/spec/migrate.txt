@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - JOB: MIGRATE
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 The one-shot job that creates and upgrades the database schema and inserts the
@@ -86,7 +86,7 @@ that holds the database password, and it is the only one that runs DDL.
   2. Take an advisory lock so two runs cannot overlap.
   3. Apply the numbered SQL files in migrations/ that are not yet recorded in a
      schema_migration table, each in a transaction. The first migration is the
-     schema in data model [data-model.txt, section 15].
+     schema in data model [data-model.txt, section 16].
   4. On an empty database insert the starter categories (categories
      [data-model.txt, section 8]). The dictionaries stay empty (D7).
   5. Release the lock and exit with 0, or non-zero on any error.
@@ -100,7 +100,7 @@ removed only after a release in which nothing reads it.
 -------------------------------------------------------------------------------
 
   - Same image as store: chronomap-store, command /app/store migrate (store
-    [store.txt, section 10]).
+    [store.txt, section 11]).
   - Compose service migrate: depends_on: db: service_healthy, network dbnet,
     secret db_password, environment
     DB_URL=postgres://chronomap@db:5432/chronomap (target additions
@@ -119,7 +119,8 @@ removed only after a release in which nothing reads it.
     store cannot change the schema.
   - A failed migration leaves the transaction rolled back and the store does
     not start.
-  - Before a destructive migration take a pg_dump (backup [db.txt, section 9]).
+  - Before a destructive migration take a pg_dump (backup [db.txt, section
+    10]).
 
 
 -------------------------------------------------------------------------------

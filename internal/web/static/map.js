@@ -343,3 +343,74 @@
     }).catch(function () { fail(form, 'The server did not answer.'); });
   });
 })();
+
+// Snapshots (v0.7). Snapshot opens a window to name and save the filters that are
+// applied now; Load Snapshot opens the list of saved snapshots. The server renders both
+// (/map/snapshot/save, /map/snapshot/load) and does every check. The filters are read from
+// the query form when the button is pressed, so they are the ones on the screen, not the
+// ones the page was loaded with. Without this script the two buttons are plain links.
+(function () {
+  'use strict';
+  var win = document.getElementById('snapwin');
+  var form = document.querySelector('form.query');
+  if (!win || typeof win.showModal !== 'function') return;
+
+  function filters() {
+    var p = new URLSearchParams(form ? new FormData(form) : location.search);
+    ['cs', 'es', 'ls'].forEach(function (k) { p.delete(k); }); // list searches are not filters
+    return p.toString();
+  }
+
+  function show(html) {
+    win.innerHTML = html;
+    if (!win.open) win.showModal();
+    var name = win.querySelector('input[name=name]');
+    if (name) { name.focus(); name.select(); }
+  }
+
+  function open(kind) {
+    fetch('/map/snapshot/' + kind + '?' + filters(), { headers: { 'X-Requested-With': 'fetch' } })
+      .then(function (r) { return r.ok ? r.text() : r.text().then(function (t) { throw new Error(t || r.status); }); })
+      .then(show)
+      .catch(function (err) { window.alert('Snapshot: ' + err.message); });
+  }
+
+  document.addEventListener('click', function (e) {
+    var a = e.target.closest && e.target.closest('a[data-snap]');
+    if (!a || a.closest('#snapwin') || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    open(a.getAttribute('data-snap'));
+  });
+
+  win.addEventListener('click', function (e) {
+    var c = e.target.closest && e.target.closest('[data-act=cancel]');
+    if (!c) return;
+    e.preventDefault();
+    win.close();
+  });
+
+  win.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var f = e.target;
+    fetch(f.getAttribute('action'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded', 'X-Requested-With': 'fetch' },
+      body: new URLSearchParams(new FormData(f))
+    }).then(function (r) {
+      if (r.status === 204) {
+        win.close();
+        var note = document.getElementById('snapnote');
+        if (note) note.textContent = 'Snapshot saved.';
+        return;
+      }
+      if (r.status === 422) return r.text().then(show); // refused: the window again, with the reason
+      return r.text().then(function (t) {
+        var box = f.querySelector('.poperr');
+        if (box) { box.textContent = t; box.hidden = false; }
+      });
+    }).catch(function () {
+      var box = f.querySelector('.poperr');
+      if (box) { box.textContent = 'The server did not answer.'; box.hidden = false; }
+    });
+  });
+})();

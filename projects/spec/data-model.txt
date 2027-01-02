@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - DATA MODEL
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 The dictionaries, the cohort, connections between cohorts, time and calendar
@@ -74,9 +74,10 @@ CONTENTS
   10  Jobs and agent bookkeeping
   11  Conversations and agent log
   12  Messaging bookkeeping
-  13  Indexes, deduplication
-  14  What is built today
-  15  SQL schema
+  13  Snapshots
+  14  Indexes, deduplication
+  15  What is built today
+  16  SQL schema
 
 
 -------------------------------------------------------------------------------
@@ -94,11 +95,11 @@ only; other containers see this data as Kafka messages (APIs [apis.txt, section
 7]).
 
   | Implementation status. The PostgreSQL schema in the SQL appendix [section
-  | 15] is the target. migrations/0001_init.sql creates it and the db container
+  | 16] is the target. migrations/0001_init.sql creates it and the db container
   | applies it; the store container reads and writes it (store [store.txt]).
   | web shows the database content through the store when KAFKA_BROKERS is set,
   | otherwise it runs on an in-memory model, internal/model, with a reduced
-  | cohort (see what is built [section 14]).
+  | cohort (see what is built [section 15]).
 
 
 -------------------------------------------------------------------------------
@@ -514,7 +515,7 @@ bucket(year) = floor(year / w) * w, where w is the width of the era the year
 falls in. Examples: 1994 gives 1990, -44 gives -50, -3000 gives -3000, -3001
 gives -3100, -10001 gives -11000, -100001 gives -110000. These edge conventions
 are fixed and tested. The function exists as time_bucket(y) in the SQL appendix
-[section 15].
+[section 16].
 
 
 7.2 WHEN: three levels
@@ -706,7 +707,7 @@ groups) and are not stored here.
 D28, version 0.6, migration 0003_conversations.sql (completion columns: D30,
 0.7, 0004_dialog_complete.sql). The store writes these three tables from the
 topics chat.messages and agent.log; they are the queryable copy of the Kafka
-log. The SQL is in the schema [section 15].
+log. The SQL is in the schema [section 16].
 
   +----------------------+----------------------------------------------------+
   | Table                | Content                                            |
@@ -766,7 +767,54 @@ it never holds secrets. saved_view holds bookmarked query states.
 
 
 -------------------------------------------------------------------------------
-13. INDEXES, DEDUPLICATION
+13. SNAPSHOTS
+-------------------------------------------------------------------------------
+
+(0.7, migration 0008_snapshots.sql.) A snapshot is the set of filters applied
+on the Map tab at one moment, saved by a person under a name so that it can be
+restored later. The table snapshot is written by the store only, from the
+command snapshot.save.v1.
+
+  +-------------+--------------------------+----------------------------------+
+  | Column      | Type                     | Meaning                          |
+  +=============+==========================+==================================+
+  | id          | bigserial, primary key   |                                  |
+  +-------------+--------------------------+----------------------------------+
+  | name        | text, not empty, at most | What the person typed; an empty  |
+  |             | 200 characters           | name becomes the time of the     |
+  |             |                          | save, YYYY-MM-DD HH:MM:SS (UTC). |
+  +-------------+--------------------------+----------------------------------+
+  | description | text, at most 2000       | Optional.                        |
+  |             | characters, default      |                                  |
+  |             | empty                    |                                  |
+  +-------------+--------------------------+----------------------------------+
+  | filters     | jsonb object             | The query of the Map tab as URL  |
+  |             |                          | parameters, each key with a list |
+  |             |                          | of values: f (the query was      |
+  |             |                          | submitted), cat, ent, loc, from, |
+  |             |                          | to, q, hall and hc (the          |
+  |             |                          | connection lines hidden). No     |
+  |             |                          | other key is accepted: the list  |
+  |             |                          | searches (cs, es, ls) and the    |
+  |             |                          | selection (sel, csel) are not    |
+  |             |                          | filters.                         |
+  +-------------+--------------------------+----------------------------------+
+  | created_by  | text                     | The configured person id (D11    |
+  |             |                          | [principles-goals.txt, section   |
+  |             |                          | 6], D27).                        |
+  +-------------+--------------------------+----------------------------------+
+  | created_at  | timestamptz, default now |                                  |
+  +-------------+--------------------------+----------------------------------+
+
+Index snapshot_by_time on (created_at DESC, id DESC). Snapshots are not edited
+or deleted by the application yet. The filters are kept as the same URL
+parameters the Map tab has in its address, so that restoring a snapshot is a
+link to /map?... and no second format exists. The older table saved_view (slug,
+title, query) is not used by it and stays unused.
+
+
+-------------------------------------------------------------------------------
+14. INDEXES, DEDUPLICATION
 -------------------------------------------------------------------------------
 
 Key indexes:
@@ -797,7 +845,7 @@ Resolution keys:
 
 
 -------------------------------------------------------------------------------
-14. WHAT IS BUILT TODAY
+15. WHAT IS BUILT TODAY
 -------------------------------------------------------------------------------
 
 The database is built: migrations/0001_init.sql creates 27 tables, the db
@@ -811,7 +859,7 @@ reduced shape behind the seam (web [web.txt, section 3]).
   | Real model                      | Built today                             |
   +=================================+=========================================+
   | Full schema (section SQL schema | Created in the database by              |
-  | [section 15])                   | migrations/0001_init.sql (27 tables,    |
+  | [section 16])                   | migrations/0001_init.sql (27 tables,    |
   |                                 | PostGIS, pg_trgm). Applied by the db    |
   |                                 | init scripts, not yet by a migrate job. |
   +---------------------------------+-----------------------------------------+
@@ -867,7 +915,7 @@ supported.
 
 
 -------------------------------------------------------------------------------
-15. SQL SCHEMA
+16. SQL SCHEMA
 -------------------------------------------------------------------------------
 
 The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by

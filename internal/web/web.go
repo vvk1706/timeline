@@ -42,6 +42,9 @@ type Backend interface {
 	// ResolveDuplicate settles a candidate that repeats an existing cohort (v0.7):
 	// replace overwrites the cohort with the candidate, otherwise they are merged.
 	ResolveDuplicate(id int, replace bool) error
+	// ResolveDuplicateConnection settles a connection candidate that repeats a
+	// published connection (v0.7): replace overwrites it, otherwise they are merged.
+	ResolveDuplicateConnection(id int, replace bool) error
 	ApproveAbove(min float64) int
 
 	// Manual edits (v0.5/v0.7). Every write carries the id of the person (by); the store
@@ -71,6 +74,12 @@ type Backend interface {
 	EditEnabled() bool
 	SaveCategory(by string, c model.Category) error
 	DeleteCategory(by, slug string) error
+
+	// v0.7: snapshots of the Map tab filters. SaveSnapshot stores the filters q under a
+	// name (empty = the timestamp of the save) as the person by; Snapshots lists them,
+	// newest first.
+	SaveSnapshot(by, name, description string, q model.Query) (int, error)
+	Snapshots() []model.Snapshot
 }
 
 // Server wires the pages to a backend.
@@ -125,6 +134,9 @@ func New(be Backend, geojson []byte) (*Server, error) {
 	s.mux.HandleFunc("GET /map/edit", s.mapEditForm)
 	s.mux.HandleFunc("POST /map/edit/{kind}/save", s.mapEditSave)
 	s.mux.HandleFunc("POST /map/edit/{kind}/delete", s.mapEditDelete)
+	s.mux.HandleFunc("GET /map/snapshot/save", s.snapshotForm)
+	s.mux.HandleFunc("POST /map/snapshot/save", s.snapshotSave)
+	s.mux.HandleFunc("GET /map/snapshot/load", s.snapshotLoad)
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
 		fmt.Fprintln(w, "ok")
@@ -140,7 +152,7 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; frame-ancestors 'none'; form-action 'self'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "same-origin")
-		if r.URL.Path == "/map" || strings.HasPrefix(r.URL.Path, "/map/edit") || r.URL.Path == "/agents" {
+		if r.URL.Path == "/map" || strings.HasPrefix(r.URL.Path, "/map/edit") || strings.HasPrefix(r.URL.Path, "/map/snapshot") || r.URL.Path == "/agents" {
 			h.Set("Cache-Control", "no-store")
 		}
 		s.mux.ServeHTTP(w, r)
@@ -214,7 +226,6 @@ type connRow struct {
 	Href       string
 	Sel        bool
 	Hidden     bool   // its line is hidden on the map
-	Drawn      bool   // it can be drawn: published, both cohorts on the map
 	ToggleHref string // hides or shows its line
 	CatName    string
 	Swatch     template.HTML // colour of its line
@@ -224,6 +235,20 @@ type connRow struct {
 type pickRow struct {
 	ID    int
 	Label string
+}
+
+type snippetItem struct {
+	Name   string
+	Swatch template.HTML
+	IsNew  bool
+}
+
+type agentSnippets struct {
+	Category  *snippetItem
+	Locations []snippetItem
+	Entities  []snippetItem
+	From      *snippetItem
+	To        *snippetItem
 }
 
 type pageData struct {
@@ -256,17 +281,22 @@ type pageData struct {
 	Pick      []pickRow
 	ConnCats  []model.ConnCategory
 	// agents tab
-	Chat       []model.ChatMsg
-	Refresh    int // seconds until the page reloads itself, 0 = never
-	RefreshURL string
-	Cands      []candRow
-	Pending    int
-	Notice     string
-	ConnNotice string // result of the last Find connections / review of a connection candidate
-	EditOn     bool   // editing is switched on in the Command Centre (v0.7)
-	DialogNote string // result of Complete dialog, shown in the dialog panel
-	QueryRaw   string
-	Base       string // path of the page; the query form and its links use it
+	Chat          []model.ChatMsg
+	Refresh       int // seconds until the page reloads itself, 0 = never
+	RefreshURL    string
+	Cands         []candRow
+	AgentSnippets agentSnippets
+	SelID         int
+	CselID        int
+	Pending       int
+	Notice        string
+	ConnNotice    string // result of the last Find connections / review of a connection candidate
+	EditOn        bool   // editing is switched on in the Command Centre (v0.7)
+	DialogNote    string // result of Complete dialog, shown in the dialog panel
+	QueryRaw      string
+	SnapNote      string    // result of the last Snapshot save (v0.7)
+	Snap          *snapView // the snapshot window as a page, for browsers without JavaScript
+	Base          string    // path of the page; the query form and its links use it
 }
 
 // cat finds a category by slug in the backend's current list.
@@ -371,7 +401,7 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 	sel := selID(r)
 	csel := cselID(r)
 
-	d := pageData{Tab: "map", Base: "/map", Q: q, Total: len(matches), Legend: s.legend(), EditOn: s.be.EditEnabled()}
+	d := pageData{Tab: "map", Base: "/map", SnapNote: r.URL.Query().Get("snote"), Q: q, Total: len(matches), Legend: s.legend(), EditOn: s.be.EditEnabled()}
 	s.buildLists(&d, q, all)
 
 	var markers []mapsvg.Marker
@@ -441,32 +471,31 @@ func (s *Server) mapPage(w http.ResponseWriter, r *http.Request) {
 			d.Selected = &cohortRow{Cohort: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category), Href: q.Link(0), Sel: true}
 		}
 	}
-	// The Connections list: the connections of the selected cohort, or every published
-	// connection while no cohort is selected.
+	// The Connections list: the connections of the selected cohort, or every connection
+	// while no cohort is selected - only those available on the map (published, both
+	// cohorts among the cohorts presented).
 	var list []model.Connection
 	if d.Selected != nil {
 		list = s.be.Connections(d.Selected.ID)
 	} else {
-		for _, k := range conns {
-			if k.Status == "published" {
-				list = append(list, k)
-			}
-		}
+		list = conns
 	}
 	for _, k := range list {
+		_, ok1 := onMap[k.From]
+		_, ok2 := onMap[k.To]
+		if k.Status != "published" || !ok1 || !ok2 {
+			continue
+		}
 		href := q.LinkConn(d.Base, sel, k.ID)
 		if k.ID == csel {
 			href = q.LinkConn(d.Base, sel, 0)
 		}
-		_, ok1 := onMap[k.From]
-		_, ok2 := onMap[k.To]
 		cat, known := connCats[k.Category]
 		row := connRow{
 			Connection: k,
 			Href:       href,
 			Sel:        k.ID == csel,
 			Hidden:     q.ConnHidden(k.ID),
-			Drawn:      k.Status == "published" && ok1 && ok2,
 			CatName:    k.Category,
 			Swatch:     template.HTML(mapsvg.LineSwatch(connColour(cat))),
 		}
@@ -635,7 +664,7 @@ func (s *Server) chips(base string, v url.Values, q model.Query) []chip {
 					skip = true
 				}
 			}
-			if !skip && k != "sel" && k != "do" && k != "id" && k != "notice" && k != "dnotice" {
+			if !skip && k != "sel" && k != "do" && k != "id" && k != "notice" && k != "dnotice" && k != "snote" {
 				n[k] = vals
 			}
 		}
@@ -697,10 +726,14 @@ func (s *Server) chips(base string, v url.Values, q model.Query) []chip {
 
 func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	sel := selID(r)
+	csel := cselID(r)
+	if sel != 0 && csel != 0 {
+		csel = 0
+	}
 	// from/to come from the time gauge and only narrow the map; only the year part of the query is used
 	q := model.ParseQuery(r.URL.Query())
 	conv := s.conversation(w, r)
-	d := pageData{Tab: "agents", Q: q, Legend: s.legend(), Chat: s.be.Chat(conv)}
+	d := pageData{Tab: "agents", Q: q, Chat: s.be.Chat(conv), SelID: sel, CselID: csel}
 	if working(d.Chat, time.Now()) {
 		// No JavaScript needed (R1): the page reloads itself while the agents work.
 		// The URL must differ from the current one by more than its fragment: the form
@@ -712,15 +745,34 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		d.Refresh = refreshSeconds
 		d.RefreshURL = "/agents?" + v.Encode() + "#chat-end"
 	}
-	candHref := func(id int) string {
-		v := url.Values{"sel": {strconv.Itoa(id)}}
+	candHref := func(param string, id int, current int) string {
+		v := url.Values{}
+		if id != current {
+			v.Set(param, strconv.Itoa(id))
+		}
 		if q.HasFrom {
 			v.Set("from", strconv.Itoa(q.From))
 		}
 		if q.HasTo {
 			v.Set("to", strconv.Itoa(q.To))
 		}
+		if len(v) == 0 {
+			return "/agents#review"
+		}
 		return "/agents?" + v.Encode() + "#review"
+	}
+
+	entsByID := map[int]model.Entity{}
+	entsByName := map[string]model.Entity{}
+	for _, e := range s.be.Entities() {
+		entsByID[e.ID] = e
+		entsByName[strings.ToLower(strings.TrimSpace(e.Name))] = e
+	}
+	locsByID := map[int]model.Location{}
+	locsByName := map[string]model.Location{}
+	for _, l := range s.be.Locations() {
+		locsByID[l.ID] = l
+		locsByName[strings.ToLower(strings.TrimSpace(l.Name))] = l
 	}
 
 	var markers []mapsvg.Marker
@@ -735,7 +787,7 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		}
 		d.Pending++
 		if q.Match(c.Cohort, 0) {
-			markers = append(markers, s.marker(c.Cohort, candHref(c.ID), true, c.ID == sel))
+			markers = append(markers, s.marker(c.Cohort, candHref("sel", c.ID, sel), true, c.ID == sel))
 		}
 	}
 	for _, c := range s.be.Candidates() {
@@ -743,11 +795,20 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 			continue // approved and rejected candidates are decided: they leave the review list
 		}
 		row := candRow{Candidate: c, CatName: s.catName(c.Category), Swatch: s.swatch(c.Category),
-			Href: candHref(c.ID), Sel: c.ID == sel}
+			Href: candHref("sel", c.ID, sel), Sel: c.ID == sel}
 		if c.DuplicateOf != 0 {
 			row.Existing = "/map?sel=" + strconv.Itoa(c.DuplicateOf)
 		}
 		d.Cands = append(d.Cands, row)
+		if c.ID == sel {
+			d.AgentSnippets.Category = &snippetItem{
+				Name:   row.CatName,
+				Swatch: row.Swatch,
+				IsNew:  false,
+			}
+			d.AgentSnippets.Locations = buildLocSnippets(c.Cohort, locsByID, locsByName)
+			d.AgentSnippets.Entities = buildEntSnippets(c.Cohort, entsByID, entsByName)
+		}
 	}
 	// connection candidates: dashed lines between published cohorts, and the review list
 	connCats := map[string]model.ConnCategory{}
@@ -771,7 +832,8 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 		if known {
 			catName = cat.Name
 		}
-		row := connRow{Connection: k, CatName: catName, Swatch: template.HTML(mapsvg.LineSwatch(connColour(cat)))}
+		swatch := template.HTML(mapsvg.LineSwatch(connColour(cat)))
+		row := connRow{Connection: k, CatName: catName, Swatch: swatch}
 		d.ConnCands = append(d.ConnCands, row)
 		cRow := candRow{
 			Candidate: model.Candidate{
@@ -780,8 +842,9 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 					Category: k.Category,
 					Summary:  k.Description,
 				},
-				Confidence: k.Confidence,
-				Status:     "pending",
+				Confidence:  k.Confidence,
+				Status:      "pending",
+				DuplicateOf: k.DuplicateOf,
 			},
 			IsConnection: true,
 			FromTitle:    k.FromTitle,
@@ -789,13 +852,27 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 			Direction:    k.Direction,
 			Effect:       k.Effect,
 			CatName:      catName,
-			Swatch:       template.HTML(mapsvg.LineSwatch(connColour(cat))),
+			Swatch:       swatch,
+			Href:         candHref("csel", k.ID, csel),
+			Sel:          k.ID == csel,
+		}
+		if k.DuplicateOf != 0 {
+			cRow.Existing = fmt.Sprintf("/map?sel=%d&csel=%d", k.From, k.DuplicateOf)
 		}
 		d.Cands = append(d.Cands, cRow)
+		if k.ID == csel {
+			d.AgentSnippets.Category = &snippetItem{
+				Name:   catName,
+				Swatch: swatch,
+				IsNew:  false,
+			}
+			d.AgentSnippets.From = s.cohortSnippet(k.From, k.FromTitle, onMap)
+			d.AgentSnippets.To = s.cohortSnippet(k.To, k.ToTitle, onMap)
+		}
 		from, ok1 := onMap[k.From]
 		to, ok2 := onMap[k.To]
 		if ok1 && ok2 && q.Match(from, 0) && q.Match(to, 0) {
-			lines = append(lines, connLine(k, from, to, connColour(cat), "", true, false))
+			lines = append(lines, connLine(k, from, to, connColour(cat), candHref("csel", k.ID, csel), true, k.ID == csel))
 		}
 	}
 	d.Map = template.HTML(mapsvg.RenderLines(s.base, lines, markers, fmt.Sprintf("Map with published cohorts, %d pending candidates", d.Pending)))
@@ -803,6 +880,67 @@ func (s *Server) agentsPage(w http.ResponseWriter, r *http.Request) {
 	d.ConnNotice = r.URL.Query().Get("cnotice")
 	d.DialogNote = r.URL.Query().Get("dnotice")
 	s.render(w, "agents", d)
+}
+
+func buildEntSnippets(c model.Cohort, byID map[int]model.Entity, byName map[string]model.Entity) []snippetItem {
+	var out []snippetItem
+	seen := map[int]bool{}
+	for _, ref := range c.Entities {
+		if seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		if e, ok := byID[ref.ID]; ok {
+			isNew := e.Cohorts <= 1 && (e.Status == "" || e.Status == "auto") && e.EditedBy == ""
+			out = append(out, snippetItem{Name: e.Name, IsNew: isNew})
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(c.Entity) != "" {
+		if e, ok := byName[strings.ToLower(strings.TrimSpace(c.Entity))]; ok {
+			isNew := e.Cohorts == 0 && (e.Status == "" || e.Status == "auto") && e.EditedBy == ""
+			out = append(out, snippetItem{Name: e.Name, IsNew: isNew})
+		} else {
+			out = append(out, snippetItem{Name: c.Entity, IsNew: true})
+		}
+	}
+	return out
+}
+
+func buildLocSnippets(c model.Cohort, byID map[int]model.Location, byName map[string]model.Location) []snippetItem {
+	var out []snippetItem
+	seen := map[int]bool{}
+	for _, ref := range c.Locations {
+		if seen[ref.ID] {
+			continue
+		}
+		seen[ref.ID] = true
+		if l, ok := byID[ref.ID]; ok {
+			isNew := l.Cohorts <= 1 && (l.Status == "" || l.Status == "auto") && l.EditedBy == ""
+			out = append(out, snippetItem{Name: l.Name, IsNew: isNew})
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(c.Place) != "" {
+		if l, ok := byName[strings.ToLower(strings.TrimSpace(c.Place))]; ok {
+			isNew := l.Cohorts == 0 && (l.Status == "" || l.Status == "auto") && l.EditedBy == ""
+			out = append(out, snippetItem{Name: l.Name, IsNew: isNew})
+		} else {
+			out = append(out, snippetItem{Name: c.Place, IsNew: true})
+		}
+	}
+	return out
+}
+
+func (s *Server) cohortSnippet(id int, fallbackTitle string, onMap map[int]model.Cohort) *snippetItem {
+	if c, ok := onMap[id]; ok {
+		return &snippetItem{Name: c.Title, Swatch: s.swatch(c.Category), IsNew: false}
+	}
+	if c, ok := s.be.Cohort(id); ok {
+		return &snippetItem{Name: c.Title, Swatch: s.swatch(c.Category), IsNew: c.Status != "published"}
+	}
+	if fallbackTitle != "" {
+		return &snippetItem{Name: fallbackTitle, IsNew: false}
+	}
+	return nil
 }
 
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
@@ -916,12 +1054,23 @@ func (s *Server) review(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "bad id", http.StatusBadRequest)
 			return
 		}
-		if err := s.be.ResolveDuplicate(id, r.PostFormValue("action") == "replace"); err != nil {
-			notice = "Could not " + r.PostFormValue("action") + " the candidate: " + err.Error()
-		} else if r.PostFormValue("action") == "replace" {
-			notice = "The existing cohort was replaced by the candidate."
+		replace := r.PostFormValue("action") == "replace"
+		if kind == "connection" {
+			if err := s.be.ResolveDuplicateConnection(id, replace); err != nil {
+				notice = "Could not " + r.PostFormValue("action") + " the connection candidate: " + err.Error()
+			} else if replace {
+				notice = "The existing connection was replaced by the candidate."
+			} else {
+				notice = "The candidate was merged into the existing connection."
+			}
 		} else {
-			notice = "The candidate was merged into the existing cohort."
+			if err := s.be.ResolveDuplicate(id, replace); err != nil {
+				notice = "Could not " + r.PostFormValue("action") + " the candidate: " + err.Error()
+			} else if replace {
+				notice = "The existing cohort was replaced by the candidate."
+			} else {
+				notice = "The candidate was merged into the existing cohort."
+			}
 		}
 	case "approve", "reject":
 		id, err := strconv.Atoi(r.PostFormValue("id"))

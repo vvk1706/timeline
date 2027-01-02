@@ -513,6 +513,7 @@ func (b *Backend) Delete(by, target string, id int, withConnections bool) error 
 			for j, c := range b.cands { // an agent's candidate
 				if c.ID == id {
 					b.cands = append(b.cands[:j], b.cands[j+1:]...)
+					b.cleanupMockCandidateDict(c.Cohort)
 					return nil
 				}
 			}
@@ -543,6 +544,45 @@ func (b *Backend) Delete(by, target string, id int, withConnections bool) error 
 		return errors.New("unknown row kind " + target)
 	}
 	return nil
+}
+
+func (b *Backend) cleanupMockCandidateDict(c model.Cohort) {
+	for _, ref := range c.Entities {
+		i := b.entIdx(ref.ID)
+		if i >= 0 && (b.ents[i].Status == "" || b.ents[i].Status == "auto") && b.ents[i].EditedBy == "" &&
+			b.cohortCount(entRefs, ref.ID) == 0 && !b.candUsesEnt(ref.ID) {
+			b.ents = append(b.ents[:i], b.ents[i+1:]...)
+		}
+	}
+	for _, ref := range c.Locations {
+		i := b.locIdx(ref.ID)
+		if i >= 0 && (b.locs[i].Status == "" || b.locs[i].Status == "auto") && b.locs[i].EditedBy == "" &&
+			b.cohortCount(locRefs, ref.ID) == 0 && !b.candUsesLoc(ref.ID) {
+			b.locs = append(b.locs[:i], b.locs[i+1:]...)
+		}
+	}
+}
+
+func (b *Backend) candUsesEnt(id int) bool {
+	for _, c := range b.cands {
+		for _, r := range c.Entities {
+			if r.ID == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (b *Backend) candUsesLoc(id int) bool {
+	for _, c := range b.cands {
+		for _, r := range c.Locations {
+			if r.ID == id {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // EditEnabled reports whether editing is switched on (v0.7).
@@ -600,4 +640,37 @@ func (b *Backend) DeleteCategory(by, slug string) error {
 		}
 	}
 	return fmt.Errorf("category %q does not exist", slug)
+}
+
+// SaveSnapshot stores the filters q under a name (v0.7). Like the store, it turns an
+// empty name into the timestamp of the save.
+func (b *Backend) SaveSnapshot(by, name, description string, q model.Query) (int, error) {
+	name, description = strings.TrimSpace(name), strings.TrimSpace(description)
+	if name == "" {
+		name = time.Now().UTC().Format("2006-01-02 15:04:05")
+	}
+	if len([]rune(name)) > 200 {
+		return 0, errors.New("the snapshot name is longer than 200 characters")
+	}
+	if len([]rune(description)) > 2000 {
+		return 0, errors.New("the snapshot description is longer than 2000 characters")
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.nextSnap++
+	s := model.SnapshotOf(q, name, description, by)
+	s.ID, s.CreatedAt = b.nextSnap, time.Now()
+	b.snaps = append(b.snaps, s)
+	return s.ID, nil
+}
+
+// Snapshots lists the snapshots, newest first.
+func (b *Backend) Snapshots() []model.Snapshot {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	out := make([]model.Snapshot, len(b.snaps))
+	for i, s := range b.snaps {
+		out[len(b.snaps)-1-i] = s
+	}
+	return out
 }

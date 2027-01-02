@@ -179,6 +179,8 @@ services:
       - ./db/30-mock-data.sql:/docker-entrypoint-initdb.d/30-mock-data.sql:ro
       - ./db/31-mock-cohorts.sql:/docker-entrypoint-initdb.d/31-mock-cohorts.sql:ro
       - ../../migrations/0006_connection_categories.sql:/docker-entrypoint-initdb.d/32-connection-categories.sql:ro   # after the mock data (it uses ids 1-5)
+      - ../../migrations/0007_duplicate_connections.sql:/docker-entrypoint-initdb.d/33-duplicate-connections.sql:ro
+      - ../../migrations/0008_snapshots.sql:/docker-entrypoint-initdb.d/34-snapshots.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U chronomap -d chronomap"]
       interval: 5s

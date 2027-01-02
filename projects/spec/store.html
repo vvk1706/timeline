@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Container: store</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2027-01-02</p>
 <p>The only container with a database connection. It consumes commands, keeps the projections, answers query and lookup requests by running compiled SQL, and publishes change events from a transactional outbox.</p>
 <p><span class="st partial">partial</span>Built: command consumer, processed_message, outbox relay, handlers for dictionaries, cohorts, connections, review and categories, and the first query kinds. Not built: job projections, lookup service, AST query compiler, migrate and topics subcommands.</p>
 <nav class="toc"><strong>Contents</strong><ol>
@@ -80,13 +80,14 @@
 <li><a href="#commands">4 Command handlers</a></li>
 <li class="l2"><a href="#manual-edit">4.1 Manual edits</a></li>
 <li><a href="#conversations">5 Conversations and agent log</a></li>
-<li><a href="#projections">6 Projections</a></li>
-<li><a href="#queries">7 Query executor</a></li>
-<li><a href="#outbox">8 Outbox relay</a></li>
-<li><a href="#bus">9 Bus use</a></li>
-<li><a href="#image">10 Process and image</a></li>
-<li><a href="#testing">11 Testing</a></li>
-<li><a href="#roadmap">12 Roadmap</a></li>
+<li><a href="#snapshots">6 Snapshots</a></li>
+<li><a href="#projections">7 Projections</a></li>
+<li><a href="#queries">8 Query executor</a></li>
+<li><a href="#outbox">9 Outbox relay</a></li>
+<li><a href="#bus">10 Bus use</a></li>
+<li><a href="#image">11 Process and image</a></li>
+<li><a href="#testing">12 Testing</a></li>
+<li><a href="#roadmap">13 Roadmap</a></li>
 </ol></nav>
 <h2 id="role"><span class="n">1</span>Role</h2>
 <p>store is the <strong>only</strong> component with database credentials and the only one on the database network (<a href="db.html#access">db</a>). It is stateless apart from the database and can be scaled by partition. web and agents see data only as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
@@ -119,10 +120,11 @@
 <tr><td><code>review.decide</code> (built)</td><td>Approve or reject a cohort or a connection, or approve every pending generated cohort above a confidence (<code>cohorts_above</code>). Approved cohorts become <code>published</code>. Since 0.7 the decisions <code>replace</code> and <code>merge</code> settle a candidate that repeats a published cohort: <code>replace</code> copies the candidate's text, dates and links onto that cohort, <code>merge</code> only adds its links and sources; either way the cohort keeps its id, status and connections and the candidate is removed. A candidate that repeats a cohort cannot be approved (<code>conflict</code>), and the batch skips it. Pick is planned.</td></tr>
 <tr><td><code>category.edit</code> (built)</td><td>Create, update (rename, recolour, reorder), archive, restore or merge a category. <code>other</code> cannot be archived or merged away.</td></tr>
 <tr><td><code>connection.upsert</code> (built), <code>connection.category.edit</code> (planned)</td><td>Create or merge a connection between two cohorts and edit the connection categories (<a href="data-model.html#connections">connections</a>). Applies rules 1 to 4 of the connection rules and starts as <code>needs_review</code> when proposed by an agent.</td></tr>
+<tr><td><code>snapshot.save</code> (built, 0.7)</td><td>Insert one row of <code>snapshot</code>: the filters of the Map tab under a name (<a href="store.html#snapshots">snapshots</a>).</td></tr>
 <tr><td><code>setting.set</code> (built, 0.7)</td><td>Validate and upsert one row of <code>setting</code> (<code>key</code>, JSON <code>value</code>, <code>updated_at</code>, <code>updated_by</code>) on the request of the <a href="command-center.html#settings">command-center</a>. Today only <code>web.edit_enabled</code> with a boolean value is accepted; anything else is <code>invalid</code>. Emits no event: web and the Command Centre read the value with the query <code>settings</code>. The audit row and <code>settings.changed</code> are planned.</td></tr>
 <tr><td><code>entity.merge</code> and relation edits</td><td>Admin merge with redirects; state relations (D8). Not built.</td></tr>
 <tr><td><code>conversation.complete</code> (built, 0.7)</td><td>Marks a conversation completed by a person (D30): sets <code>completed_at</code> and <code>completed_by</code> once, creates the <code>conversation</code> row if it does not exist yet, deletes nothing and emits no event. Needs <code>conversation_id</code> (at most 100 characters) and <code>completed_by</code>.</td></tr>
-<tr><td><code>entity.delete</code>, <code>location.delete</code>, <code>cohort.delete</code>, <code>connection.delete</code> (built, 0.5)</td><td>Remove one row by id on the request of a person (G3, D7): payload <code>{id, edited_by, with_connections?}</code>; <code>edited_by</code> is required. Refused with <code>conflict</code> while something points at the row (<a href="data-model.html#manual-edit">rules</a>); <code>cohort.delete</code> with <code>with_connections</code> removes the cohort's connections in the same transaction. Emits <code>dictionary.changed</code> or <code>cohort.published</code> (and <code>connection.changed</code> for each removed connection) with change <code>deleted</code>.</td></tr>
+<tr><td><code>entity.delete</code>, <code>location.delete</code>, <code>cohort.delete</code>, <code>connection.delete</code> (built, 0.5)</td><td>Remove one row by id on the request of a person (G3, D7): payload <code>{id, edited_by, with_connections?}</code>; <code>edited_by</code> is required. Refused with <code>conflict</code> while something points at the row (<a href="data-model.html#manual-edit">rules</a>); <code>cohort.delete</code> with <code>with_connections</code> removes the cohort's connections in the same transaction, and when deleting an unpublished generated candidate cohort it also deletes any newly auto-created (<code>status = 'auto'</code>, unedited) entity or location rows that are no longer used by any other cohort, keeping existing ones. Emits <code>dictionary.changed</code> or <code>cohort.published</code> (and <code>connection.changed</code> for each removed connection) with change <code>deleted</code>.</td></tr>
 </tbody></table>
 <h3 id="manual-edit"><span class="n">4.1</span>Manual edits</h3>
 <p>A command with <code>edited_by</code> set is a manual edit (0.5). It goes through the same handlers as an agent's, with these differences (<a href="data-model.html#manual-edit">rules</a>):</p>
@@ -159,9 +161,11 @@
 </li>
 <li>The store does not decide who may read a conversation: any holder of the id can (the id is a random uuid in the browser's cookie; D11 has no login). The tables hold what people typed, so a backup and the read-only role <code>companion_ro</code> see it too.
 </li></ul>
-<h2 id="projections"><span class="n">6</span>Projections</h2>
+<h2 id="snapshots"><span class="n">6</span>Snapshots</h2>
+<p>(0.7.) <strong>Command <code>snapshot.save</code></strong> (<code>snapshotSave</code>, <code>internal/store/snapshot.go</code>): payload <code>{name, description, filters, created_by}</code>. The name and the description are trimmed; an empty name becomes the time of the save (UTC, <code>2006-01-02 15:04:05</code>); a name over 200 or a description over 2000 characters is <code>invalid</code>, and so is a filter key outside <code>f</code>, <code>cat</code>, <code>ent</code>, <code>loc</code>, <code>from</code>, <code>to</code>, <code>q</code>, <code>hall</code>, <code>hc</code>. The row is inserted and its id returned in the command result. It emits no event: web and the Command Centre read the list with a short cache. <strong>Query <code>snapshots</code></strong> returns every row of <code>snapshot</code>, newest first, with the filters as an object; web caches it for 10 s (a save clears it at once), the Command Centre for 5 s (<a href="data-model.html#snapshots">data model</a>).</p>
+<h2 id="projections"><span class="n">7</span>Projections</h2>
 <p>The job queue is Kafka, not the database. The store builds read-only tables from event topics so the console can list, filter and review jobs through query requests. <code>job_event.message_id</code> is unique, which makes the projection idempotent. Details of the tables: <a href="data-model.html#jobs">data model</a>.</p>
-<h2 id="queries"><span class="n">7</span>Query executor</h2>
+<h2 id="queries"><span class="n">8</span>Query executor</h2>
 <ul>
 <li>Input: the query AST sent by web (never SQL), plus paging. Output: a reply with <code>correlation_id</code>, page number, total and items.
 </li>
@@ -175,14 +179,14 @@
 </li>
 <li>Replies live on short-retention topics (1 day).
 </li></ul>
-<h2 id="outbox"><span class="n">8</span>Outbox relay</h2>
+<h2 id="outbox"><span class="n">9</span>Outbox relay</h2>
 <p>The change and its outbox row commit together. A relay polls <code>outbox</code> where <code>sent_at IS NULL</code> every <code>OUTBOX_POLL_INTERVAL</code> (200 ms), publishes with an idempotent producer and <code>acks=all</code>, then sets <code>sent_at</code>. A crash can duplicate an event but never lose one. Old <code>processed_message</code> rows are pruned after <code>PROCESSED_RETENTION</code> (168 h).</p>
-<h2 id="bus"><span class="n">9</span>Bus use</h2>
+<h2 id="bus"><span class="n">10</span>Bus use</h2>
 <table><thead><tr><th>Produces</th><th><code>query.replies</code> (queries and command results), <code>lookup.replies</code> (planned), <code>cohort.published</code> (also carries <code>connection.changed.v1</code>), <code>dictionary.changed</code>, <code>settings.changed</code> (planned) (outbox)</th></tr></thead><tbody>
 <tr><td>Consumes</td><td><code>store.commands</code>, <code>query.requests</code>, <code>chat.messages</code>, <code>agent.log</code> (built; the last two since 0.6); <code>lookup.requests</code>, <code>job.events</code>, <code>agent.heartbeat</code>, <code>jobs.manual</code>, <code>jobs.scheduled</code> (planned)</td></tr>
 </tbody></table>
 <p>Failed commands go through <code>store.commands.retry.1m|10m|1h</code> and finally <code>store.commands.dlq</code>; the same holds for <code>chat.messages</code> and <code>agent.log</code>, which the store reads in the groups <code>store-chat</code> and <code>store-agent-log</code> (<a href="event-driven-design.html#topics-failure">failure handling</a>).</p>
-<h2 id="image"><span class="n">10</span>Process and image</h2>
+<h2 id="image"><span class="n">11</span>Process and image</h2>
 <ul>
 <li>Binary <code>cmd/store</code> runs the service. The subcommands <code>migrate</code> and <code>topics</code> are planned. One Dockerfile <code>cmd/store/Dockerfile</code>, same pattern as web (<a href="building-blocks.html#images">images</a>).
 </li>
@@ -194,9 +198,9 @@
 </li>
 <li>Compose service: <code>store</code> in <code>deployments/docker/docker-compose.yml</code> (read-only root, <code>cap_drop: ALL</code>, <code>no-new-privileges</code>, secret <code>db_store_password</code>). Kubernetes: no manifest yet.
 </li></ul>
-<h2 id="testing"><span class="n">11</span>Testing</h2>
+<h2 id="testing"><span class="n">12</span>Testing</h2>
 <p>Built: unit tests of validation and publish policy (<code>internal/store/store_test.go</code>); database tests (<code>store_db_test.go</code>) that run against a prepared database given by <code>TEST_DB_URL</code> and skip without it; bus tests (<code>internal/bus</code>). Planned: integration tests with testcontainers (PostGIS and Kafka): migrations, request/reply, idempotency (same <code>message_id</code> twice changes data once), outbox (kill the store between commit and publish), retry and dead letter, ordering per key (<a href="quality-roadmap.html#test-strategy">strategy</a>).</p>
-<h2 id="roadmap"><span class="n">12</span>Roadmap</h2>
+<h2 id="roadmap"><span class="n">13</span>Roadmap</h2>
 <ol>
 <li>M0: skeleton, command consumer, <code>processed_message</code>, outbox relay, hello round trip with web.
 </li>

@@ -1,7 +1,7 @@
 title: Chronomap specification (hub)
 group: hub
 order: 0
-status: partial Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web with the Map, Agents and Edit tabs, store (partly), db, db-companion, the bus code, connection storage, manual create, edit and delete of all four data entities (D27), and since 0.6 the agents container (concierge, researcher, resolver on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, command-center, migrate job, the store on Kubernetes.
+status: partial Version 0.7 draft. Built: platform (Kafka, topics, Kafka UI, Kubernetes), web (Map and Agents tabs, with the Map edit window replacing the Edit tab), command-center (Data, Events, Agents, and Edit Enabled in Controls), store (commands, queries, outbox, conversations, settings), db (migrations 0001-0008), db-companion, the bus code, connection storage and map lines, manual create, edit and delete of all data entities and categories (D27), snapshots of the Map filters (save, load, list in the Command Centre), and the agents container (concierge, researcher, resolver, connector on the Gemini API), the dialog between people and agents, and the conversation and agent log in the database. Not built: the fetch pipeline stages, agents-companion, migrate job, full Controls in command-center.
 summary: Entry point of the specification set. Chronomap is a server-rendered Earth map of human history: every statement is a source-backed cohort (entity, what happened, where, when) shown on a map with a time gauge and a query panel. Agents collect the data and propose connections between cohorts, Kafka carries everything, a store owns the database, companions let the operator look inside and one command-center steers.
 ---
 ## How to read this set {#how-to-read}
@@ -22,9 +22,9 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | Document | Content | Status |
 |---|---|---|
 | [Principles, goals and decisions](principles-goals) | Vision, goals, principles P1-P13, scope, decisions D1-D27, glossary. | current |
-| [Data model](data-model) | Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today. | schema built, manual editing built (0.5); agents not |
-| [Event-driven design](event-driven-design) | Why Kafka only, the 44 topics, the envelope, patterns, reliability, rules. | topics and bus code built; carries web and store traffic |
-| [APIs](apis) | HTTP routes, query string, SSE, JSON API, bus API, headers. | routes and store messages built |
+| [Data model](data-model) | Dictionaries, cohort, description fields, connections, time, categories, sources, jobs, the SQL schema, what is built today. | schema built (0001-0008), manual editing built; fetch pipeline not |
+| [Event-driven design](event-driven-design) | Why Kafka only, the 44 topics, the envelope, patterns, reliability, rules. | topics and bus code built; carries web, agents, cc and store traffic |
+| [APIs](apis) | HTTP routes, query string, SSE, JSON API, bus API, headers. | routes and store/agents messages built |
 | [Building blocks](building-blocks) | Containers, diagram, networks, ports, images, hardening, Compose, Kubernetes, build order. | current |
 | [Quality, roadmap and risks](quality-roadmap) | Non-functional targets, tests, milestones, risks, open questions. | current |
 
@@ -33,9 +33,9 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 | Document | Role | Status |
 |---|---|---|
 | [web](web) | Presentation server, backend seam (store over Kafka or mock), security, process. | **built** |
-| [Web UI](web-ui) | Pages (Map, Agents, Edit), map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
-| [command-center](command-center) | Control plane: agents, settings, budgets, jobs, dead letters, audit. | planned (D24) |
-| [agents](agents) | Agents (0.6: concierge, researcher, resolver; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour. | **partial** (no fetching or scheduler; the connection builder is a first stage) |
+| [Web UI](web-ui) | Pages (Map with edit window, Agents), map, query panel, time gauge, scripts, HTML rules. | **built** (stage 1) |
+| [command-center](command-center) | Control plane: Data, Events, Agents, Controls (Edit Enabled built; rest mock). | **partial** (stage 1) |
+| [agents](agents) | Agents (concierge, researcher, resolver, interim connector; Gemini API), conversation and agent log, research pipeline, publishing policy, LLM configuration, Agent Console behaviour. | **partial** (no fetching or scheduler; connector is interim and to be redesigned) |
 | [agents-companion](agents-companion) | Read-only view of the agents. | planned (D23) |
 | [store](store) | Command handlers, projections, query executor, outbox. | **partial** (no projections, lookups or AST compiler) |
 | [kafka](kafka) | Broker image, listeners, per-deployment settings, topic script, build. | **built** |
@@ -47,7 +47,7 @@ Status words: **built** (exists and is tested), **partial**, **planned** (specif
 
 ## Changes in 0.7 {#changes-07}
 
-Version 0.7 refines the Agents tab and adds a review of stored dialogs to the Command Centre. Built and tested.
+Version 0.7 refines the Agents tab, replaces the Edit tab with the Map edit window, adds the Edit Enabled switch and dialog review to the Command Centre, draws connections on the map, and introduces an interim connection builder (`connector`).
 
 - **Candidate buttons.** Each candidate has **Accept**, **Reject** and **Delete**. Delete removes the cohort, its links and its connections from the database for good (the existing `cohort.delete` command); Reject still keeps the row ([web UI](web-ui#agent-console)).
 - **The dialog always shows its last record**, without a script (CSS only).
@@ -56,6 +56,9 @@ Version 0.7 refines the Agents tab and adds a review of stored dialogs to the Co
 - **Agents answer in the language of the person, with full descriptions.** The concierge passes the person's own message on in the `research_topic` job (`message`); the researcher writes title, summary and display date in its language. Every summary has at least 120 words (what happened, then background, course of events, significance); a proposal with fewer than 100 words is dropped ([agents](agents#roster)).
 - **A proposal that repeats a cohort already in the database is a candidate of its own, marked "already existed".** Until now the store merged it silently into the existing cohort, so the person saw no new candidate. Now the existing cohort is left alone and the candidate carries a link to it (`duplicate_of`, migration `0005_duplicate_candidates.sql`, [db](db#migration-0005)). Its choices are **Replace** (the cohort gets the candidate's text, dates and links), **Reject** and **Delete** (the Merge button was removed later in 0.7; the store still accepts the `merge` decision); **Accept** and "Approve all" skip it. Command `review.decide` gained the decisions `replace` and `merge`, `cohort.upsert` answers `duplicate_of` ([store](store#commands), [web UI](web-ui#agent-console)).
 - **Edit Enabled.** The Controls tab of the Command Centre got its first working control, a switch that allows or forbids editing in web. The command `setting.set.v1` writes the setting `web.edit_enabled` to the `setting` table; web reads it with the new query kind `settings` and refuses edits while it is off ([command-center](command-center#settings), [web UI](web-ui#map-edit), [APIs](apis#bus-api)).
+- **Map edit window and removal of the Edit tab.** On the Map tab, double-clicking any row of the five lists (categories, entities, locations, cohorts, connections) opens a pop-up edit window (`/map/edit`). The separate `/edit` tab and its routes were removed ([web UI](web-ui#map-edit), [APIs](apis#web-routes)).
+- **Connections on the map and interim connection review (work in progress).** Published connections are drawn as curved coloured lines on the Map tab with Hide/Show controls and legend entries. On the Agents tab, the `connector` agent (`build_connections` job) proposes connection candidates that are shown with cohort candidates in the unified **Review results** list (with `Cohort` / `Connection` badges, unified `/agents/review`, and "Approve all" handling both), triggered via the concierge dialog ("find connections"). Migration `0006_connection_categories.sql` adds `response` and `following` categories, and `connection.category.new.v1` lets a person add categories. Note: the connections design is flagged as interim and will be re-thought ([agents](agents#connections)).
+- **Snapshots of the Map filters.** A snapshot is the set of filters applied on the Map tab at one moment (categories, entities, locations, years, text search and the hidden connection lines). The **Snapshot** button opens a save window with a name (default: the time of the save, UTC) and an optional description; **Load Snapshot** opens a window that lists the saved snapshots, and **Load** restores the filters on the Map tab. The snapshots are rows of the new table `snapshot` (migration `0008_snapshots.sql`), written by the store with the command `snapshot.save.v1` and read with the query kind `snapshots`. The Data tab of the Command Centre lists every snapshot with a card ([web UI](web-ui#snapshots), [store](store#snapshots), [data model](data-model#snapshots), [db](db#migration-0008), [command-center](command-center), [APIs](apis#web-routes)). The unused table `saved_view` stays as it was.
 - **Decision D30** ([principles](principles-goals#decisions)).
 
 ## Changes in 0.6 {#changes-06}

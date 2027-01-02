@@ -118,14 +118,38 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 	}
 
 	id := c.ID
+	var dupOf int64
 	if id == 0 { // rule 3: same pair and category exists once
 		id, err = findID(ctx, tx, `SELECT id FROM connection
-			WHERE from_cohort_id = $1 AND to_cohort_id = $2 AND category_id = $3`, c.FromCohortID, c.ToCohortID, catID)
+			WHERE from_cohort_id = $1 AND to_cohort_id = $2 AND category_id = $3 AND duplicate_of IS NULL`, c.FromCohortID, c.ToCohortID, catID)
 		if err != nil {
 			return bus.CommandResult{}, err
 		}
 		if id != 0 && manual {
 			return bus.CommandResult{}, conflict("connection %d already links these cohorts in this category; edit it instead of creating a second one", id)
+		}
+		if !manual {
+			// Check if any published connection already links these two cohorts (either direction, any category).
+			pubID, err := findID(ctx, tx, `SELECT id FROM connection
+				WHERE ((from_cohort_id = $1 AND to_cohort_id = $2) OR (from_cohort_id = $2 AND to_cohort_id = $1))
+				  AND status = 'published' AND duplicate_of IS NULL
+				ORDER BY id LIMIT 1 FOR UPDATE`, c.FromCohortID, c.ToCohortID)
+			if err != nil {
+				return bus.CommandResult{}, err
+			}
+			if pubID != 0 {
+				waiting, err := findID(ctx, tx, `SELECT id FROM connection WHERE duplicate_of = $1 AND status <> 'rejected'
+					ORDER BY id LIMIT 1 FOR UPDATE`, pubID)
+				if err != nil {
+					return bus.CommandResult{}, err
+				}
+				if waiting != 0 {
+					id = waiting
+				} else {
+					dupOf, id = pubID, 0
+				}
+				status = bus.StatusNeedsReview
+			}
 		}
 	} else {
 		found, err := findID(ctx, tx, `SELECT id FROM connection WHERE id = $1`, id)
@@ -139,12 +163,16 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 
 	created := id == 0
 	if created {
+		var repeats *int64
+		if dupOf != 0 {
+			repeats = &dupOf
+		}
 		err = tx.QueryRow(ctx, `
 			INSERT INTO connection (from_cohort_id, to_cohort_id, direction, category_id, description, effect, effect_reverse,
-			                        status, confidence, generated)
-			VALUES ($1, $2, $3::connection_direction, $4, $5, $6, $7, $8::text::cohort_status, $9, $10)
+			                        status, confidence, generated, duplicate_of)
+			VALUES ($1, $2, $3::connection_direction, $4, $5, $6, $7, $8::text::cohort_status, $9, $10, $11)
 			RETURNING id`, c.FromCohortID, c.ToCohortID, c.Direction, catID, c.Description, c.Effect, c.EffectReverse,
-			status, c.Confidence, c.Generated).Scan(&id)
+			status, c.Confidence, c.Generated, repeats).Scan(&id)
 	} else {
 		_, err = tx.Exec(ctx, `
 			UPDATE connection SET from_cohort_id = $2, to_cohort_id = $3, direction = $4::connection_direction,
@@ -187,7 +215,7 @@ func (s *Store) connectionUpsert(ctx context.Context, tx pgx.Tx, env bus.Envelop
 	}
 	err = s.emit(ctx, tx, env, bus.TopicCohortPublished, "c"+idStr(id), bus.TypeConnectionChange,
 		bus.ConnectionChanged{ConnectionID: id, FromCohortID: c.FromCohortID, ToCohortID: c.ToCohortID, Status: status, Change: change, EditedBy: c.EditedBy})
-	return bus.CommandResult{ID: id, Created: created}, err
+	return bus.CommandResult{ID: id, Created: created, DuplicateOf: dupOf}, err
 }
 
 // reviewDecide approves or rejects a cohort or a connection, or a batch of
@@ -198,10 +226,14 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		return bus.CommandResult{}, err
 	}
 	if r.Decision == bus.DecisionReplace || r.Decision == bus.DecisionMerge {
-		if r.Target != bus.TargetCohort {
-			return bus.CommandResult{}, invalid("%s applies to a cohort only", r.Decision)
+		switch r.Target {
+		case bus.TargetCohort:
+			return s.resolveDuplicate(ctx, tx, env, r.ID, r.Decision == bus.DecisionReplace)
+		case bus.TargetConnection:
+			return s.resolveDuplicateConnection(ctx, tx, env, r.ID, r.Decision == bus.DecisionReplace)
+		default:
+			return bus.CommandResult{}, invalid("%s applies to a cohort or connection only", r.Decision)
 		}
-		return s.resolveDuplicate(ctx, tx, env, r.ID, r.Decision == bus.DecisionReplace)
 	}
 	if r.Decision != bus.DecisionApprove && r.Decision != bus.DecisionReject {
 		return bus.CommandResult{}, invalid("decision %q must be approve, reject, replace or merge", r.Decision)
@@ -246,10 +278,10 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		return bus.CommandResult{IDs: ids, Count: len(ids)}, nil
 
 	case bus.TargetConnection:
-		var from, to int64
+		var from, to, repeats int64
 		var status string
-		err := tx.QueryRow(ctx, `SELECT from_cohort_id, to_cohort_id, status::text FROM connection WHERE id = $1 FOR UPDATE`, r.ID).
-			Scan(&from, &to, &status)
+		err := tx.QueryRow(ctx, `SELECT from_cohort_id, to_cohort_id, status::text, COALESCE(duplicate_of, 0) FROM connection WHERE id = $1 FOR UPDATE`, r.ID).
+			Scan(&from, &to, &status, &repeats)
 		if err == pgx.ErrNoRows {
 			return bus.CommandResult{}, notFound("connection %d does not exist", r.ID)
 		}
@@ -258,6 +290,9 @@ func (s *Store) reviewDecide(ctx context.Context, tx pgx.Tx, env bus.Envelope) (
 		}
 		next := bus.StatusRejected
 		if approve {
+			if repeats != 0 {
+				return bus.CommandResult{}, conflict("connection %d repeats connection %d; replace or merge it, or reject or delete it", r.ID, repeats)
+			}
 			var open int
 			if err := tx.QueryRow(ctx, `SELECT count(*) FROM cohort WHERE id IN ($1, $2) AND status <> 'published'`, from, to).Scan(&open); err != nil {
 				return bus.CommandResult{}, err

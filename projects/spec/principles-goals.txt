@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - PRINCIPLES, GOALS AND DECISIONS
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 Why Chronomap exists, what it must do, the rules every container obeys, and the
@@ -93,7 +93,7 @@ browser window.
      operator companions and the command-center (see building blocks
      [building-blocks.txt, section 1]).
   7. G7. Go is the main language, pages are server-rendered HTML, JavaScript is
-     kept small and optional (web UI rules [web-ui.txt, section 10]).
+     kept small and optional (web UI rules [web-ui.txt, section 11]).
   8. G8. Two key dictionaries, one for entities (persons, countries,
      organisations, ...) and one for locations (places with their historical
      names). All cohorts point into them, so one person or place is one row
@@ -102,7 +102,7 @@ browser window.
      real date, in addition to the time bucket used by the gauge.
   10. G10. The browser is connected to the agents: the user can run requests
       manually, watch progress live and approve results (the Agent Console, see
-      web UI [web-ui.txt, section 8]).
+      web UI [web-ui.txt, section 9]).
   11. G11. Interactive query: the user can narrow the view to specific sets of
       cohort attributes, and the gauge, map and lists all follow that selection
       (query panel [web-ui.txt, section 3]).
@@ -157,7 +157,7 @@ new decision in the register below.
   |      | licence and retrieval time.  | 9]                                  |
   +------+------------------------------+-------------------------------------+
   | P5   | HTML first. Every feature    | web UI rules [web-ui.txt, section   |
-  |      | works without JavaScript;    | 10]                                 |
+  |      | works without JavaScript;    | 11]                                 |
   |      | scripts only enhance.        |                                     |
   +------+------------------------------+-------------------------------------+
   | P6   | One local user, everything   | web security [web.txt, section 6]   |
@@ -311,7 +311,7 @@ details.
   |       | the mock without touching the   |                                 |
   |       | handlers.                       |                                 |
   +-------+---------------------------------+---------------------------------+
-  | D17   | (0.4) The JavaScript rule is    | web UI [web-ui.txt, section 10] |
+  | D17   | (0.4) The JavaScript rule is    | web UI [web-ui.txt, section 11] |
   |       | relaxed from "one file of at    |                                 |
   |       | most 3 KB" to "a few small      |                                 |
   |       | plain scripts, no framework, no |                                 |
@@ -401,7 +401,7 @@ details.
   | D27   | (0.5) Manual edits are tagged   | data model [data-model.txt,     |
   |       | with a user id. A person can    | section 6], store [store.txt,   |
   |       | create, change and delete       | section 4.1], web UI            |
-  |       | cohorts, entities, locations    | [web-ui.txt, section 6]         |
+  |       | cohorts, entities, locations    | [web-ui.txt, section 7]         |
   |       | and connections in the Edit     |                                 |
   |       | tab. Every row changed by hand  |                                 |
   |       | carries edited_by (the user id) |                                 |
@@ -455,7 +455,7 @@ details.
   |       | the job asked for automatic     |                                 |
   |       | publishing.                     |                                 |
   +-------+---------------------------------+---------------------------------+
-  | D30   | (0.7) A person can complete a   | web UI [web-ui.txt, section 8], |
+  | D30   | (0.7) A person can complete a   | web UI [web-ui.txt, section 9], |
   |       | dialog; completed dialogs are   | store [store.txt, section 5],   |
   |       | kept and reviewable, and a      | command-center                  |
   |       | candidate can be deleted for    | [command-center.txt]            |

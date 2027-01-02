@@ -1,7 +1,7 @@
 # Database
 
 PostgreSQL 16 with PostGIS 3.4 (`postgis/postgis:16-3.4`), database `chronomap`. The schema is
-`migrations/0001_init.sql`, `migrations/0002_manual_edit.sql` (v0.5), `migrations/0003_conversations.sql` (v0.6), `migrations/0004_dialog_complete.sql` (v0.7) and `migrations/0005_duplicate_candidates.sql` and `migrations/0006_connection_categories.sql` (v0.7). It is owned and written by the `store` container only (G12); `web` has no connection.
+`migrations/0001_init.sql`, `migrations/0002_manual_edit.sql` (v0.5), `migrations/0003_conversations.sql` (v0.6), `migrations/0004_dialog_complete.sql` (v0.7) and `migrations/0005_duplicate_candidates.sql`, `migrations/0006_connection_categories.sql`, `migrations/0007_duplicate_connections.sql` and `migrations/0008_snapshots.sql` (v0.7). It is owned and written by the `store` container only (G12); `web` has no connection.
 
 Extensions: `postgis` (geometry) and `pg_trgm` (trigram indexes for name search).
 
@@ -236,7 +236,8 @@ can read them.
 ### Other
 
 * **`setting`** `key`, `value jsonb`, `updated_at`, `updated_by` - runtime configuration (LLM provider, model, budget); never secrets. Since v0.7 it holds one row written by the Command Centre through the store: `web.edit_enabled` (JSON `true` or `false`; no row means editing is on).
-* **`saved_view`** `slug`, `title`, `query`, `created_at` - saved searches. The snapshot feature was dropped from the design; the table remains.
+* **`saved_view`** `slug`, `title`, `query`, `created_at` - saved searches. Unused; the snapshot feature below replaces it in practice.
+* **`snapshot`** (v0.7, `0008_snapshots.sql`) `id`, `name` (not empty), `description`, `filters jsonb` (the Map filters as an object of string lists, e.g. `{"q":["rome"],"cat":["war"],"from":["-500"]}`), `created_by`, `created_at`; index `snapshot_by_time (created_at DESC)`. Written by the store command `snapshot.save`, read by the query kind `snapshots`. Snapshots are never changed or deleted by the application.
 
 ## Time buckets
 
@@ -283,6 +284,8 @@ On the **first start of an empty data volume** the postgres image runs, in order
 | `13-dialog-complete.sql` | `migrations/0004_dialog_complete.sql` (v0.7; `make db-migrate` applies it to an existing database) |
 | `14-duplicate-candidates.sql` | `migrations/0005_duplicate_candidates.sql` (v0.7; `make db-migrate` applies it to an existing database) |
 | `32-connection-categories.sql` | `migrations/0006_connection_categories.sql` (v0.7; mounted after the mock data, which inserts categories with fixed ids; `make db-migrate` applies it to an existing database) |
+| `33-duplicate-connections.sql` | `migrations/0007_duplicate_connections.sql` (v0.7; mounted after the mock data; `make db-migrate` applies it to an existing database) |
+| `34-snapshots.sql` | `migrations/0008_snapshots.sql` (v0.7; mounted after the mock data; `make db-migrate` applies it to an existing database) |
 | `20-grants.sql` | Grants and role settings |
 | `30-mock-data.sql` | 19 locations (with aliases), 25 entities (with aliases and authority ids) |
 | `31-mock-cohorts.sql` | 18 cohorts with links, sources and raw documents, entity relations, location control, 5 connection categories, 6 connections, 4 jobs with events and results, an agent status, outbox and processed-message rows, authority lookups, settings, 2 saved views; then resets all sequences |

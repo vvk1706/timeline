@@ -297,6 +297,21 @@ Two tables exist only because of the bus ([event-driven design](event-driven-des
 
 `setting` holds runtime configuration (LLM provider, model, budget, agent switches), written through the [command-center](command-center#settings); it never holds secrets. `saved_view` holds bookmarked query states.
 
+## Snapshots {#snapshots}
+
+(0.7, migration `0008_snapshots.sql`.) A snapshot is the set of filters applied on the Map tab at one moment, saved by a person under a name so that it can be restored later. The table `snapshot` is written by the store only, from the command `snapshot.save.v1`.
+
+| Column | Type | Meaning |
+|---|---|---|
+| `id` | bigserial, primary key | |
+| `name` | text, not empty, at most 200 characters | What the person typed; an empty name becomes the time of the save, `YYYY-MM-DD HH:MM:SS` (UTC). |
+| `description` | text, at most 2000 characters, default empty | Optional. |
+| `filters` | jsonb object | The query of the Map tab as URL parameters, each key with a list of values: `f` (the query was submitted), `cat`, `ent`, `loc`, `from`, `to`, `q`, `hall` and `hc` (the connection lines hidden). No other key is accepted: the list searches (`cs`, `es`, `ls`) and the selection (`sel`, `csel`) are not filters. |
+| `created_by` | text | The configured person id ([D11](principles-goals#decisions), D27). |
+| `created_at` | timestamptz, default now | |
+
+Index `snapshot_by_time` on `(created_at DESC, id DESC)`. Snapshots are not edited or deleted by the application yet. The filters are kept as the same URL parameters the Map tab has in its address, so that restoring a snapshot is a link to `/map?...` and no second format exists. The older table `saved_view` (`slug`, `title`, `query`) is not used by it and stays unused.
+
 ## Indexes, deduplication {#indexes}
 
 Key indexes:

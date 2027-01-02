@@ -11,7 +11,6 @@
         <h2>Query</h2>
         <a href="{{.Base}}" class="btn link">Clear all</a>
       </div>
-
       {{if .Chips}}
       <ul class="chips" aria-label="Active filters">
         {{range .Chips}}<li>{{.Label}} <a href="{{.Href}}" aria-label="Remove filter {{.Label}}">&times;</a></li>{{end}}
@@ -102,11 +101,18 @@
           </ul>
         </fieldset>
 
-        <fieldset class="textsearch">
-          <legend>Text Search</legend>
-          <label class="sr" for="q">Text Search</label>
-          <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="Search across all data...">
-        </fieldset>
+        <div class="textcol">
+          <fieldset class="textsearch">
+            <legend>Text Search</legend>
+            <label class="sr" for="q">Text Search</label>
+            <input id="q" type="search" name="q" value="{{.Q.Text}}" placeholder="Search across all data...">
+          </fieldset>
+          <div class="snapbar">
+            <a href="/map/snapshot/save?{{.Q.Values.Encode}}" class="btn" data-snap="save">Snapshot</a>
+            <a href="/map/snapshot/load?{{.Q.Values.Encode}}" class="btn" data-snap="load">Load Snapshot</a>
+            <span class="meta" id="snapnote" role="status">{{.SnapNote}}</span>
+          </div>
+        </div>
       </div>
 
       <div class="actions"><button type="submit" class="btn primary">Show me</button></div>
@@ -168,14 +174,14 @@
           <a href="{{.ShowAllHref}}" data-conn="show-all">Show all</a>
         </p>
         {{if not .Conns}}
-          <div class="connlist empty-box"><p class="empty">{{if .Selected}}This cohort has no connections.{{else}}There are no connections yet. Ask the connection builder on the <a href="/agents">Agents</a> tab.{{end}}</p></div>
+          <div class="connlist empty-box"><p class="empty">{{if .Selected}}This cohort has no connections on the map.{{else}}There are no connections on the map. Ask the connection builder on the <a href="/agents">Agents</a> tab.{{end}}</p></div>
         {{else}}
         <ul class="connlist">
           {{range .Conns}}
           <li{{if .Sel}} class="sel"{{end}}{{if .Hidden}} data-hidden{{end}}{{if $.EditOn}} data-edit="connection" data-key="{{.ID}}"{{if $.Selected}} data-sel="{{$.Selected.ID}}"{{end}}{{end}}><a href="{{.Href}}">
             <span class="t">{{.Swatch}} {{.FromTitle}} {{if eq .Direction "both"}}&harr;{{else}}&rarr;{{end}} {{.ToTitle}}</span>
-            <span class="meta">{{.CatName}}{{if ne .Status "published"}} &middot; {{.Status}}{{end}}{{if and (eq .Status "published") (not .Drawn)}} &middot; not on the map{{end}}</span>
-          </a>{{if .Drawn}}<a class="connhide" href="{{.ToggleHref}}" data-conn="toggle" title="{{if .Hidden}}Show this line on the map{{else}}Hide this line on the map{{end}}">{{if .Hidden}}Show{{else}}Hide{{end}}</a>{{end}}</li>
+            <span class="meta">{{.CatName}}</span>
+          </a><a class="connhide" href="{{.ToggleHref}}" data-conn="toggle" title="{{if .Hidden}}Show this line on the map{{else}}Hide this line on the map{{end}}">{{if .Hidden}}Show{{else}}Hide{{end}}</a></li>
           {{end}}
         </ul>
         {{end}}
@@ -201,6 +207,7 @@
     </section>
   </aside>
 </main>
+<dialog id="snapwin" class="snapwin" aria-label="Snapshot"></dialog>
 {{if .EditOn}}<dialog id="editwin" class="editwin" aria-label="Edit"></dialog>
 <p class="edithint meta">Double-click a line of any list to edit it.</p>{{end}}
 {{template "foot" .}}{{end}}

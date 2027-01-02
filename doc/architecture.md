@@ -20,7 +20,7 @@ flowchart TB
     topics["<b>topics</b><br/>one-shot"]
     kafka[("<b>kafka</b><br/>:9092")]
     store["<b>store</b><br/>only DB client"]
-    agents["<b>agents</b><br/>concierge, researcher,<br/>resolver"]
+    agents["<b>agents</b><br/>concierge, researcher,<br/>resolver, connector"]
   end
 
   subgraph dbnet["dbnet (internal): db-companion is a member too"]
@@ -78,8 +78,8 @@ The same rule is enforced in Kubernetes with NetworkPolicies (see [Deployment](d
 
 | Container | Image / source | Role | Talks to |
 |---|---|---|---|
-| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.7`) | Presentation layer: renders the Map, Agents and Edit tabs, turns user actions into Kafka messages | Kafka only |
-| `command-center` | `cmd/command-center/Dockerfile` (`chronomap-command-center:0.7`) | Read-only operator console: Data, Events, Agents and Controls tabs (see [Command Centre](command-center.md)) | Kafka only |
+| `web` | `cmd/web/Dockerfile` (`chronomap-web:0.7`) | Presentation layer: renders the Map (with edit window) and Agents tabs, turns user actions into Kafka messages | Kafka only |
+| `command-center` | `cmd/command-center/Dockerfile` (`chronomap-command-center:0.7`) | Operator console: Data, Events, Agents and Controls (Edit Enabled switch; rest mock) tabs (see [Command Centre](command-center.md)) | Kafka only |
 | `store` | `cmd/store/Dockerfile` (`chronomap-store:0.7`) | Owns the database. Applies commands, answers queries, relays outbox events, prunes bookkeeping | Kafka, PostgreSQL |
 | `kafka` | `kafka/Dockerfile` (`timeline-kafka:0.1`, Apache Kafka 3.8.0) | Message bus, KRaft single node, topic auto-creation off | - |
 | `topics` | same image as `kafka` + `kafka/create-topics.sh` | One-shot, idempotent topic creation | Kafka |

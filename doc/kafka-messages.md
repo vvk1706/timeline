@@ -60,7 +60,7 @@ automatic topic creation disabled.
 
 | Topic | Kind | Config | Producer | Consumer | Carries |
 |---|---|---|---|---|---|
-| `store.commands` | command | default | web, agents (resolver), command-center (`setting.set.v1`) | store (group `store`); command-center (`Listener`) | The thirteen store commands |
+| `store.commands` | command | default | web, agents (resolver), command-center (`setting.set.v1`) | store (group `store`); command-center (`Listener`) | The fifteen store commands |
 | `query.requests` | request | retention 1 day | web, agents, command-center | store (group `store-query`); command-center (`Listener`) | `query.run.v1` |
 | `query.replies` | reply | retention 1 day | store | web, agents, command-center (`Listener`, no group) | `query.reply.v1`, `command.result.v1` |
 | `cohort.published` | event | default | store (outbox) | web, command-center (`Listener`) | `cohort.published.v1`, `connection.changed.v1` |
@@ -332,6 +332,19 @@ Payload `SettingSet` (v0.7). The Command Centre switches a runtime setting.
 
 Behaviour: upserts the row of table `setting` (`updated_at` = now). No event is emitted: web and the Command Centre read
 the value with the query kind `settings`; web caches the answer for 3 s.
+
+### `snapshot.save.v1`
+
+Payload `SnapshotSave` (v0.7). `web` stores the filters of the Map tab.
+
+| Field | Type | Notes |
+|---|---|---|
+| `name` | string | At most 200 characters; empty becomes the UTC time of the save (`2006-01-02 15:04:05`) |
+| `description` | string | Optional, at most 2000 characters |
+| `filters` | object | Filter name to list of strings. Allowed names: `bus.SnapshotKeys` (the Map query parameters without `sel`, `csel`, `cs`, `es`, `ls`); any other name is `invalid` |
+| `created_by` | string | Editor id of web |
+
+Behaviour: inserts one row into table `snapshot`. Result: `id`. No event; the list is read with the query kind `snapshots`.
 
 ### `raw_document.save.v1`
 

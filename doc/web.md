@@ -25,18 +25,18 @@ page needs data. **`web` serves pages even when Kafka or the store is down**; fa
 | `GET /` | redirect | 303 to `/map` |
 | `GET /map` | `mapPage` | Map tab: query panel, map, result list, selected cohort |
 | `POST /agents/complete` | `completeDialog` | Complete dialog (v0.7): `Backend.CompleteDialog(conversation, editor)`; on success the cookie gets a new conversation id. Redirects to `/agents?dnotice=...#chat-end` |
-| `GET /agents` | `agentsPage` | Agents tab: map with published cohorts and pending candidates, chat, review list |
+| `GET /agents` | `agentsPage` | Agents tab: map with published cohorts, pending cohort candidates and pending connections, chat, unified review list |
 | `POST /agents/chat` | `chat` | Sends the user's text to the agents (`Backend.Say(conversation, editor, text)`), sets the conversation cookie if missing, redirects to `/agents#chat-end`. Body limit 8 KB |
-| `POST /agents/connections` | `findConnections` | Find connections (v0.7): `cohort` (repeated, at least two) or `all=1`. Calls `Backend.FindConnections`, which publishes a `build_connections` job on `jobs.manual` and a hand-off line in the dialog. Fewer than two cohorts redirects to `/agents?cnotice=...#connections` |
-| `POST /agents/connection-review` | `reviewConnection` | `id` and `action` = `approve` or `reject` of a connection candidate (`Backend.ReviewConnection`; the store refuses to accept while a cohort is not published, and the notice says so). Bad id or action gives 400. Redirects to `/agents?cnotice=...#connections` |
-| `POST /agents/connection-category` | `connCategory` | `slug`, `name`, `description`, `colour`, `directed`: adds a connection category (`Backend.SaveConnCategory`) |
-| `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete`, `replace` or `merge` (all with `id`) or `approve_all` (with `min`). `delete` calls `Backend.Delete(editor, "cohort", id, true)` and removes the candidate, its links and its connections from the database (v0.7). `replace` and `merge` (v0.7) call `Backend.ResolveDuplicate(id, replace)` for a candidate that repeats a cohort; the store refuses `approve` for such a candidate. A bad id gives 400, an unknown action 400. Redirects to `/agents#review` with a notice. Body limit 8 KB |
-| `GET /map/edit` | `mapEditForm` | Edit window of the Map tab (v0.7): the form of one row, `kind` = `category`, `entity`, `location`, `cohort` or `connection` (+ `sel` = cohort), `id` (slug for a category). 403 while editing is off |
-| `POST /map/edit/{kind}/save` | `mapEditSave` | Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off. Same `saveRow` as the Edit tab; `category` calls `Backend.SaveCategory` |
-| `POST /map/edit/{kind}/delete` | `mapEditDelete` | Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off. `category` calls `Backend.DeleteCategory` |
-| `GET /edit` | `editPage` | Edit tab (v0.5): Map layout + editor for cohorts, connections, entities and locations |
-| `POST /edit/{kind}/save` | `editSave` | Saves a `cohort`, `connection`, `entity` or `location` (body limit 64 KB, `Origin` check) |
-| `POST /edit/{kind}/delete` | `editDelete` | Deletes a row after confirmation checkbox and store usage check (body limit 64 KB, `Origin` check) |
+| `POST /agents/connections` | `findConnections` | Find connections (v0.7, interim): `cohort` (repeated, at least two) or `all=1`. Calls `Backend.FindConnections`, which publishes a `build_connections` job on `jobs.manual` and a hand-off line in the dialog |
+| `POST /agents/connection-review` | `reviewConnection` | `id` and `action` = `approve` or `reject` of a connection candidate (`Backend.ReviewConnection`; the store refuses to accept while a cohort is not published, and the notice says so). Bad id or action gives 400. Redirects to `/agents?cnotice=...#review` |
+| `POST /agents/connection-category` | `connCategory` | `slug`, `name`, `description`, `colour`, `directed`: adds a connection category (`Backend.SaveConnCategory`), redirects to `/agents#review` |
+| `POST /agents/review` | `review` | `action` = `approve` (button Accept), `reject`, `delete`, `replace` or `merge` (all with `id` and `kind` = `cohort` or `connection`) or `approve_all` (with `min`, approves both cohort and connection candidates). `delete` calls `Backend.Delete(editor, target, id, true)` (`target` = `"cohort"` or `"connection"`). `replace` and `merge` (v0.7) call `Backend.ResolveDuplicate(id, replace)` for a cohort candidate that repeats a cohort; the store refuses `approve` for such a candidate. A bad id or unknown action gives 400. Redirects to `/agents#review` with a notice. Body limit 8 KB |
+| `GET /map/edit` | `mapEditForm` | Edit window of the Map tab (v0.7, replaces `/edit`): the form of one row, `kind` = `category`, `entity`, `location`, `cohort` or `connection` (+ `sel` = cohort), `id` (slug for a category). 403 while editing is off |
+| `POST /map/edit/{kind}/save` | `mapEditSave` | Saves what the window posted: 204 done, 422 the window again with the reason, 403 editing off; `category` calls `Backend.SaveCategory` |
+| `POST /map/edit/{kind}/delete` | `mapEditDelete` | Deletes the row of the window: 204 done, 409 with the store's reason, 403 editing off; `category` calls `Backend.DeleteCategory` |
+| `GET /map/snapshot/save` | `snapshotForm` | Save Snapshot window (v0.7): a form with the name (default: the UTC timestamp) and an optional description, plus the current filters. A request with header `X-Requested-With: fetch` gets only the dialog content, otherwise a full page |
+| `POST /map/snapshot/save` | `snapshotSave` | Saves the snapshot (`Backend.SaveSnapshot`): 204 for the script, a redirect to the map for a plain form, 422 with the reason when the store refuses |
+| `GET /map/snapshot/load` | `snapshotLoad` | Load Snapshot window: the list of saved snapshots (`Backend.Snapshots`), newest first; each row is a link to `/map?` plus its filters |
 | `GET /healthz` | inline | `200 ok` (does **not** check Kafka or the store) |
 | `GET /static/...` | file server | Embedded `app.js`, `map.js`, `gauge.js`, `style.css` |
 
@@ -74,12 +74,13 @@ Page content (`pageData`):
 
 ## Agents tab (`/agents`)
 
-* Map: published cohorts matching the year range as solid markers, plus pending candidates as hollow dashed markers linking to the review entry.
-  Only `from`/`to` of the query are used here (they come from the time gauge).
+* Map: published cohorts matching the year range as solid markers, pending cohort candidates as hollow dashed markers (`?sel=`), and pending connection candidates as dashed lines (`?csel=`), each linking to the review entry.
+* **Candidate object snippets** (below the map, replacing the Legend): five snippets — **Category**, **Location**, **Entity**, **From**, **To** — populated when a cohort candidate or connection candidate is selected, showing **New** or **Existing** badges (and **From** / **To** cohorts for a connection candidate).
+* **Years (BCE &lt; 0)**: placed at the top of the right-hand side panel directly under the time gauge; only `from`/`to` of the query are used here.
 * **Chat** (v0.6): the dialog with the AI agents of the agents container. The browser's conversation id is the cookie
   `chronomap_conversation` (a uuid made by `web`, `HttpOnly`, `SameSite=Lax`, 30 days; there is no login, D11).
   `Say` publishes `chat.message.v1` on `chat.messages` (see [Kafka messages](kafka-messages.md#chatmessagev1)); the
-  concierge answers, hands research requests to the researcher and resolver, and every step is a line in the same
+  concierge answers, hands research requests to the researcher and resolver or `build_connections` requests to the connector (v0.7, interim), and every step is a line in the same
   conversation. `Chat` reads the history from the store (`conversation` query), so it survives restarts and is shared
   between `web` instances. Rendering: person and agent messages and errors are bubbles; hand-offs ("concierge hands
   over to researcher") and LLM calls (model, tokens, latency) are small lines.
@@ -88,27 +89,33 @@ Page content (`pageData`):
   every 4 seconds and returns to `#chat-end`. The text box is a `textarea`.
 * If the agents container is not running or has no Gemini key the person sees an agent error line, not silence;
   a failed publish shows an error note in the chat.
-* **Review list**: every candidate with confidence and status. Pending ones have Accept, Reject and Delete buttons; a bulk form approves all pending
-  candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
-  A candidate that repeats a published cohort (v0.7) is marked **already existed**, has a brown dashed border and a link
-  "view the existing cohort #N" (the card on the Map tab), and offers Replace, Merge, Reject and Delete instead of Accept.
-  The bulk approval skips it. Replace and Merge cannot be undone.
-* **Connections** (v0.7), under the review list: a form that asks the **connection builder** to search for connections among the cohorts chosen in a multi-select, or among all cohorts (`all`); the proposals come back as candidates listed with their category, confidence, description and effect, each with Accept and Reject. Candidates are also drawn on the Agents map as dashed lines between published cohorts. Accepted connections are drawn on the Map tab; rejected ones are dropped. A small form adds a connection category (slug, name, description, colour, directed).
+* **Review list**: unified list of cohort and connection candidates (each carrying a **Cohort** or **Connection** badge) with confidence and status. Pending ones have Accept, Reject and Delete buttons (deleting an unpublished candidate cohort also removes newly auto-created `auto` entities/locations not used by any other cohort, while keeping existing ones); a bulk form approves all pending cohort and connection candidates with confidence at least `min` (default 0.8, invalid input falls back to 0.8) and shows a notice with the count.
+  A cohort or connection candidate that repeats a published row (v0.7; `0007_duplicate_connections.sql`) is marked **already existed**, has a brown dashed border and a link
+  "view the existing cohort #N" / "view the existing connection #N" (on the Map tab), and offers Replace, Reject and Delete instead of Accept (the Merge button was removed; the store still accepts `merge`).
+  The bulk approval skips duplicate candidates. Replace cannot be undone.
+* **Connections** (v0.7, interim): connection candidates proposed by the `connector` agent (triggered from the dialog or `/agents/connections`) appear in the unified **Review results** list and are drawn on the Agents map as dashed lines between published cohorts. When the user asks for connections on a specific topic (e.g. "Elisabeth 1"), the concierge passes `topic` to `connector`, which narrows the cohorts accordingly; default max proposals per job is 25 (cap 50). Accepted connections are drawn on the Map tab; rejected ones are dropped. Below the review list, a collapsible form adds a connection category (`POST /agents/connection-category`: slug, name, description, colour, directed). Note: the connections design is flagged for redesign.
 * **Complete dialog** (v0.7): a button in the dialog header. The store marks the conversation as completed (its messages
   stay in the database) and the browser starts a new, empty conversation with the greeting. A completed dialog cannot be
   reopened from `web`; it can be read on the Agents tab of the [Command Centre](command-center.md).
 * The dialog box is anchored to its newest line with CSS only (`flex-direction: column-reverse`), so it opens at the end.
-* A badge on the tab shows the pending count.
+* A badge on the tab shows the pending count (cohorts + connections).
 
-## Edit tab (`/edit`, v0.5)
+## Map edit window (`/map/edit`, v0.7)
 
-Reuses the Map layout (map, legend, shared `panel.html` query panel, matching cohorts list) with an editor under the map.
-Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections are listed and edited from the selected cohort.
+Replaces the v0.5 `/edit` tab (`edit.html` and `/edit/...` routes were removed in v0.7). Double-clicking any row in the five lists on the Map tab (categories, entities, locations, cohorts, connections of the selected cohort) opens a `<dialog>` form (`GET /map/edit`, `POST /map/edit/{kind}/save`, `POST /map/edit/{kind}/delete`) when **Edit Enabled** is on in the Command Centre.
 
-* Every write stamps `EDITOR_ID` (default `local-editor`, no login per D11) and displays "Editing as ...".
-* Dictionary lists include a search box and show how many cohorts reference each row.
-* A refused save re-renders the form with `"Not saved: <reason>"` and keeps what the person typed; a successful save redirects with a `"Saved ... (by <editor>)"` notice.
+* Every write stamps `EDITOR_ID` (default `local-editor`, no login per D11).
+* A refused save re-renders the window with status 422 and the store's reason; a refused delete returns 409 with the reason.
 * Cross-site POSTs are refused via an `Origin` check, and request bodies are capped at 64 KB.
+
+## Snapshots (v0.7)
+
+A snapshot is the set of filters of the Map tab at one moment: categories, entities, places, years, free text and the hidden connection lines. The selected cohort and the list searches (`cs`, `es`, `ls`) are not part of it (`model.SnapshotOf`).
+
+* **Snapshot** button (Map tab): opens the dialog `snapwin` with the name (default the UTC timestamp, `2027-01-02 13:17:49 UTC` style) and a description. **Save** sends `snapshot.save.v1` through the store; the store refuses an unknown filter key, a name over 200 characters or a description over 2000.
+* **Load Snapshot** button: opens a pop-up with all snapshots (name, time, description, a summary of the filters). A click on a row opens the Map with those filters.
+* Without JavaScript both buttons are links to the full pages (rule R1).
+* Snapshots cannot be edited or deleted from the web.
 
 ## Backends
 
@@ -122,6 +129,7 @@ Sub-tabs: **Cohort**, **New cohort**, **Entities**, **Locations**. Connections a
 | `Review` | changes the candidate's status; approved ones become published cohorts | `review.decide.v1` target `cohort`; clears caches |
 | `ResolveDuplicate(id, replace)` | settles a candidate that repeats a cohort: `replace` overwrites that cohort, otherwise it is merged; the candidate is removed (0.7) | `review.decide.v1` target `cohort`, decision `replace` or `merge`; clears caches; returns the store's refusal as an error |
 | `EditEnabled` | the switch of the mock (on) | store query `settings`, key `web.edit_enabled`, cached 3 s; no row = on (v0.7) |
+| `SaveSnapshot` / `Snapshots` | keeps the snapshots in memory, newest first | command `snapshot.save.v1`; query kind `snapshots`, cached 10 s (the cache is cleared after a save) |
 | `SaveCategory` / `DeleteCategory` | changes or removes the category in memory (a used one is refused) | `category.edit.v1` action `update` / `delete`; clears the category cache |
 | `ApproveAbove` | approves pending candidates `>= min` (never one that repeats a cohort) | `review.decide.v1` target `cohorts_above`; returns `count` |
 
@@ -154,8 +162,8 @@ Categories are not cleared by events (no category event exists); they expire aft
 | `gauge.js` | 132 | Two-thumb **time gauge** in the header that mirrors the `from`/`to` boxes in both directions. Piecewise-linear scale from 20000 BCE to 2025: segments 20000-3000 BCE (step 100), 3000 BCE-1 (step 10), 1-1500 (step 5), 1500-2025 (step 1) so recent history is not crushed |
 
 `style.css` is the single stylesheet. Note: `.js .query .actions { display: none; }` hides only the query panel's "Show me" button
-when scripts run so Edit form Save/Create/Delete buttons remain visible. Templates: `layout.html` (head, legend, foot), `panel.html`
-(shared query panel), `map.html`, `agents.html`, `edit.html`.
+when scripts run. Templates: `layout.html` (head, legend, foot), `panel.html`
+(query panel), `map.html`, `agents.html`.
 
 ## Security headers
 

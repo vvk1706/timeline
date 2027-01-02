@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Data model</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2027-01-02</p>
 <p>The dictionaries, the cohort, connections between cohorts, time and calendar rules, categories, sources, the job projections and the full SQL schema. The database belongs to the store container; this document is the contract every other container codes against.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#overview">1 Overview</a></li>
@@ -95,9 +95,10 @@
 <li><a href="#jobs">10 Jobs and agent bookkeeping</a></li>
 <li><a href="#conversations">11 Conversations and agent log</a></li>
 <li><a href="#bookkeeping">12 Messaging bookkeeping</a></li>
-<li><a href="#indexes">13 Indexes, deduplication</a></li>
-<li><a href="#built">14 What is built today</a></li>
-<li><a href="#sql">15 SQL schema</a></li>
+<li><a href="#snapshots">13 Snapshots</a></li>
+<li><a href="#indexes">14 Indexes, deduplication</a></li>
+<li><a href="#built">15 What is built today</a></li>
+<li><a href="#sql">16 SQL schema</a></li>
 </ol></nav>
 <h2 id="overview"><span class="n">1</span>Overview</h2>
 <p>Everything in Chronomap is a <strong>cohort</strong>: one source-backed statement of the form ENTITY, what happened, WHERE, WHEN. Entity and location are rows of two <strong>key dictionaries</strong>; a cohort holds ids, never names. Cohorts are tied together by <strong>connections</strong> (cause, influence, parallel, ...), which carry their own category, description and effect (<a href="data-model.html#connections">connections</a>). Time is stored at three levels (precise year, optional date, time bucket). The cohort and dictionary tables are owned and written by the <a href="store.html#boundary">store</a> container only; other containers see this data as Kafka messages (<a href="apis.html#bus-api">APIs</a>).</p>
@@ -385,7 +386,18 @@
 <li><code>processed_message</code>: <code>(message_id, consumer)</code>; a redelivered command finds its id here and has no second effect.
 </li></ul>
 <p><code>setting</code> holds runtime configuration (LLM provider, model, budget, agent switches), written through the <a href="command-center.html#settings">command-center</a>; it never holds secrets. <code>saved_view</code> holds bookmarked query states.</p>
-<h2 id="indexes"><span class="n">13</span>Indexes, deduplication</h2>
+<h2 id="snapshots"><span class="n">13</span>Snapshots</h2>
+<p>(0.7, migration <code>0008_snapshots.sql</code>.) A snapshot is the set of filters applied on the Map tab at one moment, saved by a person under a name so that it can be restored later. The table <code>snapshot</code> is written by the store only, from the command <code>snapshot.save.v1</code>.</p>
+<table><thead><tr><th>Column</th><th>Type</th><th>Meaning</th></tr></thead><tbody>
+<tr><td><code>id</code></td><td>bigserial, primary key</td><td></td></tr>
+<tr><td><code>name</code></td><td>text, not empty, at most 200 characters</td><td>What the person typed; an empty name becomes the time of the save, <code>YYYY-MM-DD HH:MM:SS</code> (UTC).</td></tr>
+<tr><td><code>description</code></td><td>text, at most 2000 characters, default empty</td><td>Optional.</td></tr>
+<tr><td><code>filters</code></td><td>jsonb object</td><td>The query of the Map tab as URL parameters, each key with a list of values: <code>f</code> (the query was submitted), <code>cat</code>, <code>ent</code>, <code>loc</code>, <code>from</code>, <code>to</code>, <code>q</code>, <code>hall</code> and <code>hc</code> (the connection lines hidden). No other key is accepted: the list searches (<code>cs</code>, <code>es</code>, <code>ls</code>) and the selection (<code>sel</code>, <code>csel</code>) are not filters.</td></tr>
+<tr><td><code>created_by</code></td><td>text</td><td>The configured person id (<a href="principles-goals.html#decisions">D11</a>, D27).</td></tr>
+<tr><td><code>created_at</code></td><td>timestamptz, default now</td><td></td></tr>
+</tbody></table>
+<p>Index <code>snapshot_by_time</code> on <code>(created_at DESC, id DESC)</code>. Snapshots are not edited or deleted by the application yet. The filters are kept as the same URL parameters the Map tab has in its address, so that restoring a snapshot is a link to <code>/map?...</code> and no second format exists. The older table <code>saved_view</code> (<code>slug</code>, <code>title</code>, <code>query</code>) is not used by it and stays unused.</p>
+<h2 id="indexes"><span class="n">14</span>Indexes, deduplication</h2>
 <p>Key indexes:</p>
 <ul>
 <li><code>cohort_decade (decade)</code> including <code>cohort_id</code>; <code>cohort (year_from, year_to)</code>; <code>cohort (category_id)</code>; GIN on <code>cohort.tags</code>.
@@ -412,7 +424,7 @@
 </li>
 <li>Connection: the pair of cohorts plus the category; the pair is unordered for a two-way link.
 </li></ul>
-<h2 id="built"><span class="n">14</span>What is built today</h2>
+<h2 id="built"><span class="n">15</span>What is built today</h2>
 <p>The database is built: <code>migrations/0001_init.sql</code> creates 27 tables, the <code>db</code> container applies it on the first start together with two roles (<code>store_rw</code>, <code>companion_ro</code>) and mock data, and the <code>store</code> container reads and writes it. The web container maps the store's replies into <code>internal/model</code> (<code>internal/remote</code>), or reads <code>internal/mock</code> when no bus is configured. This is a deliberately reduced shape behind the seam (<a href="web.html#backend">web</a>).</p>
 <table><thead><tr><th>Real model</th><th>Built today</th></tr></thead><tbody>
 <tr><td>Full schema (section <a href="data-model.html#sql">SQL schema</a>)</td><td>Created in the database by <code>migrations/0001_init.sql</code> (27 tables, PostGIS, pg_trgm). Applied by the db init scripts, not yet by a <code>migrate</code> job.</td></tr>
@@ -424,7 +436,7 @@
 <tr><td>Data</td><td>Database (mock data from <code>deployments/docker/db</code>): 19 locations, 25 entities, 18 cohorts (16 published on the map, 1 needs review, 1 rejected), 5 connection categories, 6 connections, 4 jobs. Web mock (only without <code>KAFKA_BROKERS</code>): 75 cohorts, 73 entity names, 57 place names, 15 of the cohorts Russian.</td></tr>
 </tbody></table>
 <p>Search folding (<code>model.Fold</code>) lower-cases and treats "e with diaeresis" as "e", so "петр" finds "Пётр". The same rule runs in <code>app.js</code>. Transliteration is not supported.</p>
-<h2 id="sql"><span class="n">15</span>SQL schema</h2>
+<h2 id="sql"><span class="n">16</span>SQL schema</h2>
 <p>The full schema (PostgreSQL 16, PostGIS 3, pg_trgm). It is created by <code>migrations/0001_init.sql</code>; the listing below is the design copy.</p>
 <pre><code>-- Owned and written by the store container only (G12). web and agents have
 -- no connection to this database.

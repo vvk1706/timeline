@@ -75,12 +75,14 @@ type dataPageData struct {
 	Locations          []model.Location
 	Cohorts            []model.Cohort
 	Connections        []model.Connection
+	Snapshots          []model.Snapshot
 	SelType            string
 	SelID              int
 	SelectedEntity     *model.Entity
 	SelectedLocation   *model.Location
 	SelectedCohort     *model.Cohort
 	SelectedConnection *model.Connection
+	SelectedSnapshot   *model.Snapshot
 }
 
 func (s *Server) dataPage(w http.ResponseWriter, r *http.Request) {
@@ -91,6 +93,7 @@ func (s *Server) dataPage(w http.ResponseWriter, r *http.Request) {
 	locations := s.be.Locations()
 	cohorts := s.be.Cohorts()
 	connections := s.be.Connections()
+	snapshots := s.be.Snapshots()
 
 	d := dataPageData{
 		Tab:         "data",
@@ -98,6 +101,7 @@ func (s *Server) dataPage(w http.ResponseWriter, r *http.Request) {
 		Locations:   locations,
 		Cohorts:     cohorts,
 		Connections: connections,
+		Snapshots:   snapshots,
 		SelType:     selType,
 		SelID:       selID,
 	}
@@ -129,6 +133,13 @@ func (s *Server) dataPage(w http.ResponseWriter, r *http.Request) {
 			for i := range connections {
 				if connections[i].ID == selID {
 					d.SelectedConnection = &connections[i]
+					break
+				}
+			}
+		case "snapshot":
+			for i := range snapshots {
+				if snapshots[i].ID == selID {
+					d.SelectedSnapshot = &snapshots[i]
 					break
 				}
 			}

@@ -97,12 +97,14 @@ db: db-secrets ## start the database and pgAdmin (run "make db-image" first); ht
 	$(KUBECTL) -n $(NS) rollout status statefulset/db --timeout=300s
 	$(KUBECTL) -n $(NS) rollout status deployment/db-companion --timeout=300s
 
-db-migrate:    ## apply migrations 0002, 0003 (conversations), 0004 (complete dialog), 0005 (duplicate candidates) and 0006 (connection categories) to an EXISTING database (idempotent)
+db-migrate:    ## apply migrations 0002..0008 to an EXISTING database (idempotent)
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0002_manual_edit.sql
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0003_conversations.sql
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0004_dialog_complete.sql
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0005_duplicate_candidates.sql
 	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0006_connection_categories.sql
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0007_duplicate_connections.sql
+	$(KUBECTL) -n $(NS) exec -i statefulset/db -- psql -U chronomap -v ON_ERROR_STOP=1 chronomap < ../../migrations/0008_snapshots.sql
 
 db-ui:         ## forward pgAdmin to http://127.0.0.1:8082 (Ctrl-C to stop)
 	$(KUBECTL) -n $(NS) port-forward --address 127.0.0.1 svc/db-companion 8082:8080

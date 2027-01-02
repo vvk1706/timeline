@@ -26,6 +26,7 @@ const (
 const (
 	cohortTTL   = 30 * time.Second
 	categoryTTL = 60 * time.Second
+	snapshotTTL = 10 * time.Second
 	settingTTL  = 3 * time.Second // the Edit Enabled switch takes effect within seconds
 )
 
@@ -46,6 +47,7 @@ type Backend struct {
 	locs       cache[[]model.Location]
 	connCats   cache[[]model.ConnCategory]
 	allConns   cache[[]model.Connection] // v0.7: every connection, for the map lines and the review list
+	snaps      cache[[]model.Snapshot]   // v0.7
 	editOff    cache[bool]               // v0.7: the Command Centre switch "web.edit_enabled", stored inverted so that the zero value means on
 
 	started time.Time // when this backend began; the time of the greeting
@@ -352,12 +354,28 @@ func (b *Backend) ResolveDuplicate(id int, replace bool) error {
 	return nil
 }
 
+// ResolveDuplicateConnection settles a connection candidate that repeats a
+// published connection in the database.
+func (b *Backend) ResolveDuplicateConnection(id int, replace bool) error {
+	d := bus.DecisionMerge
+	if replace {
+		d = bus.DecisionReplace
+	}
+	_, err := b.req.Command(context.Background(), bus.TypeReviewDecide, bus.ReviewDecide{Target: bus.TargetConnection, ID: int64(id), Decision: d}, commandTimeout)
+	if err != nil {
+		b.log.Warn("review.decide connection "+d, "id", id, "err", err)
+		return err
+	}
+	b.invalidateCohorts()
+	return nil
+}
+
 // ApproveAbove approves every pending agent proposal with confidence >= min and
 // returns how many were approved.
 func (b *Backend) ApproveAbove(min float64) int {
 	n := b.decide(bus.ReviewDecide{Target: bus.TargetCohortsAbove, Decision: bus.DecisionApprove, MinConfidence: &min})
 	for _, k := range b.AllConnections() {
-		if k.Status == "needs_review" && k.Confidence >= min {
+		if k.Status == "needs_review" && k.DuplicateOf == 0 && k.Confidence >= min {
 			if err := b.ReviewConnection(k.ID, true); err == nil {
 				n++
 			}

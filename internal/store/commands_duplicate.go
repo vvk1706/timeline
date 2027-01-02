@@ -101,3 +101,63 @@ func copyLinks(ctx context.Context, tx pgx.Tx, from, to int64, replace bool) err
 	}
 	return nil
 }
+
+// resolveDuplicateConnection settles a connection candidate that repeats a
+// published connection already in the database (connection.duplicate_of, v0.7).
+func (s *Store) resolveDuplicateConnection(ctx context.Context, tx pgx.Tx, env bus.Envelope, candID int64, replace bool) (bus.CommandResult, error) {
+	var target int64
+	var status string
+	err := tx.QueryRow(ctx, `SELECT COALESCE(duplicate_of, 0), status::text FROM connection WHERE id = $1 FOR UPDATE`, candID).Scan(&target, &status)
+	if err == pgx.ErrNoRows {
+		return bus.CommandResult{}, notFound("connection %d does not exist", candID)
+	}
+	if err != nil {
+		return bus.CommandResult{}, err
+	}
+	if target == 0 {
+		return bus.CommandResult{}, conflict("connection %d does not repeat another connection; accept or reject it instead", candID)
+	}
+	if status == bus.StatusRejected {
+		return bus.CommandResult{}, conflict("connection %d was already rejected", candID)
+	}
+	var fromID, toID int64
+	err = tx.QueryRow(ctx, `SELECT from_cohort_id, to_cohort_id FROM connection WHERE id = $1 FOR UPDATE`, target).Scan(&fromID, &toID)
+	if err == pgx.ErrNoRows {
+		return bus.CommandResult{}, notFound("connection %d does not exist", target)
+	}
+	if err != nil {
+		return bus.CommandResult{}, err
+	}
+	if replace {
+		err = tx.QueryRow(ctx, `
+			UPDATE connection t SET from_cohort_id = c.from_cohort_id, to_cohort_id = c.to_cohort_id,
+			       direction = c.direction, category_id = c.category_id,
+			       description = c.description, effect = c.effect, effect_reverse = c.effect_reverse,
+			       confidence = GREATEST(t.confidence, c.confidence)
+			FROM connection c WHERE t.id = $1 AND c.id = $2
+			RETURNING t.from_cohort_id, t.to_cohort_id`, target, candID).Scan(&fromID, &toID)
+	} else {
+		_, err = tx.Exec(ctx, `UPDATE connection SET confidence = GREATEST(confidence, (SELECT confidence FROM connection WHERE id = $2))
+			WHERE id = $1`, target, candID)
+	}
+	if err != nil {
+		return bus.CommandResult{}, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO connection_source (connection_id, source_id, quote, extraction_run_id)
+		SELECT $2, source_id, quote, extraction_run_id FROM connection_source WHERE connection_id = $1 ON CONFLICT DO NOTHING`, candID, target); err != nil {
+		return bus.CommandResult{}, err
+	}
+	var cFrom, cTo int64
+	if err := tx.QueryRow(ctx, `DELETE FROM connection WHERE id = $1 RETURNING from_cohort_id, to_cohort_id`, candID).Scan(&cFrom, &cTo); err != nil {
+		return bus.CommandResult{}, err
+	}
+	if err := s.emit(ctx, tx, env, bus.TopicCohortPublished, "c"+idStr(candID), bus.TypeConnectionChange,
+		bus.ConnectionChanged{ConnectionID: candID, FromCohortID: cFrom, ToCohortID: cTo, Status: "deleted", Change: "deleted"}); err != nil {
+		return bus.CommandResult{}, err
+	}
+	if err := s.emit(ctx, tx, env, bus.TopicCohortPublished, "c"+idStr(target), bus.TypeConnectionChange,
+		bus.ConnectionChanged{ConnectionID: target, FromCohortID: fromID, ToCohortID: toID, Status: bus.StatusPublished, Change: "updated"}); err != nil {
+		return bus.CommandResult{}, err
+	}
+	return bus.CommandResult{ID: target, Count: 1}, nil
+}

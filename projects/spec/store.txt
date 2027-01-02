@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - CONTAINER: STORE
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 The only container with a database connection. It consumes commands, keeps the
@@ -62,13 +62,14 @@ CONTENTS
   4  Command handlers
       4.1  Manual edits
   5  Conversations and agent log
-  6  Projections
-  7  Query executor
-  8  Outbox relay
-  9  Bus use
-  10  Process and image
-  11  Testing
-  12  Roadmap
+  6  Snapshots
+  7  Projections
+  8  Query executor
+  9  Outbox relay
+  10  Bus use
+  11  Process and image
+  12  Testing
+  13  Roadmap
 
 
 -------------------------------------------------------------------------------
@@ -103,7 +104,7 @@ P2 / G12. The boundary of the store is its set of topics and nothing else:
   - Out: replies, and change events through the outbox.
   - Never: a direct call from another container, or a SQL statement written by
     another container. A query travels as an AST and is compiled to
-    parameterised SQL inside the store (query executor [section 7]).
+    parameterised SQL inside the store (query executor [section 8]).
 
 
 -------------------------------------------------------------------------------
@@ -215,6 +216,10 @@ see event-driven design [event-driven-design.txt, section 3]):
   |                                     | needs_review when proposed by an    |
   |                                     | agent.                              |
   +-------------------------------------+-------------------------------------+
+  | snapshot.save (built, 0.7)          | Insert one row of snapshot: the     |
+  |                                     | filters of the Map tab under a name |
+  |                                     | (snapshots [section 6]).            |
+  +-------------------------------------+-------------------------------------+
   | setting.set (built, 0.7)            | Validate and upsert one row of      |
   |                                     | setting (key, JSON value,           |
   |                                     | updated_at, updated_by) on the      |
@@ -249,8 +254,14 @@ see event-driven design [event-driven-design.txt, section 3]):
   |                                     | section 6]); cohort.delete with     |
   |                                     | with_connections removes the        |
   |                                     | cohort's connections in the same    |
-  |                                     | transaction. Emits                  |
-  |                                     | dictionary.changed or               |
+  |                                     | transaction, and when deleting an   |
+  |                                     | unpublished generated candidate     |
+  |                                     | cohort it also deletes any newly    |
+  |                                     | auto-created (status = 'auto',      |
+  |                                     | unedited) entity or location rows   |
+  |                                     | that are no longer used by any      |
+  |                                     | other cohort, keeping existing      |
+  |                                     | ones. Emits dictionary.changed or   |
   |                                     | cohort.published (and               |
   |                                     | connection.changed for each removed |
   |                                     | connection) with change deleted.    |
@@ -340,7 +351,23 @@ only writer; web and the agents never touch these tables.
 
 
 -------------------------------------------------------------------------------
-6. PROJECTIONS
+6. SNAPSHOTS
+-------------------------------------------------------------------------------
+
+(0.7.) Command snapshot.save (snapshotSave, internal/store/snapshot.go):
+payload {name, description, filters, created_by}. The name and the description
+are trimmed; an empty name becomes the time of the save (UTC, 2006-01-02
+15:04:05); a name over 200 or a description over 2000 characters is invalid,
+and so is a filter key outside f, cat, ent, loc, from, to, q, hall, hc. The row
+is inserted and its id returned in the command result. It emits no event: web
+and the Command Centre read the list with a short cache. Query snapshots
+returns every row of snapshot, newest first, with the filters as an object; web
+caches it for 10 s (a save clears it at once), the Command Centre for 5 s (data
+model [data-model.txt, section 13]).
+
+
+-------------------------------------------------------------------------------
+7. PROJECTIONS
 -------------------------------------------------------------------------------
 
 The job queue is Kafka, not the database. The store builds read-only tables
@@ -350,7 +377,7 @@ idempotent. Details of the tables: data model [data-model.txt, section 10].
 
 
 -------------------------------------------------------------------------------
-7. QUERY EXECUTOR
+8. QUERY EXECUTOR
 -------------------------------------------------------------------------------
 
   - Input: the query AST sent by web (never SQL), plus paging. Output: a reply
@@ -365,12 +392,12 @@ idempotent. Details of the tables: data model [data-model.txt, section 10].
     filter and a guard on result size apply (quality [quality-roadmap.txt,
     section 1.1], APIs [apis.txt, section 3]).
   - Reads use a read-only role where possible; the database keeps the indexes
-    of data model [data-model.txt, section 13].
+    of data model [data-model.txt, section 14].
   - Replies live on short-retention topics (1 day).
 
 
 -------------------------------------------------------------------------------
-8. OUTBOX RELAY
+9. OUTBOX RELAY
 -------------------------------------------------------------------------------
 
 The change and its outbox row commit together. A relay polls outbox where
@@ -381,7 +408,7 @@ PROCESSED_RETENTION (168 h).
 
 
 -------------------------------------------------------------------------------
-9. BUS USE
+10. BUS USE
 -------------------------------------------------------------------------------
 
   +----------+----------------------------------------------------------------+
@@ -402,7 +429,7 @@ store reads in the groups store-chat and store-agent-log (failure handling
 
 
 -------------------------------------------------------------------------------
-10. PROCESS AND IMAGE
+11. PROCESS AND IMAGE
 -------------------------------------------------------------------------------
 
   - Binary cmd/store runs the service. The subcommands migrate and topics are
@@ -423,7 +450,7 @@ store reads in the groups store-chat and store-agent-log (failure handling
 
 
 -------------------------------------------------------------------------------
-11. TESTING
+12. TESTING
 -------------------------------------------------------------------------------
 
 Built: unit tests of validation and publish policy
@@ -436,7 +463,7 @@ letter, ordering per key (strategy [quality-roadmap.txt, section 2.1]).
 
 
 -------------------------------------------------------------------------------
-12. ROADMAP
+13. ROADMAP
 -------------------------------------------------------------------------------
 
   1. M0: skeleton, command consumer, processed_message, outbox relay, hello

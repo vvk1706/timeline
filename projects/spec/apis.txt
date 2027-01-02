@@ -1,6 +1,6 @@
 ===============================================================================
  CHRONOMAP - APIS
- Project specification, version 0.7 (draft), 2026-12-31
+ Project specification, version 0.7 (draft), 2027-01-02
 ===============================================================================
 
 Every interface of the system on one page: the bus API (topics and payloads),
@@ -81,7 +81,7 @@ CONTENTS
   |               |                | entry)         |                         |
   +---------------+----------------+----------------+-------------------------+
   | Static assets | Browser and    | built          | web UI [web-ui.txt,     |
-  |               | web            |                | section 11]             |
+  |               | web            |                | section 12]             |
   +---------------+----------------+----------------+-------------------------+
   | Query string  | Browser and    | stage 1 built  | below [section 3]       |
   | (the query is | web            |                |                         |
@@ -137,103 +137,154 @@ These routes exist in internal/web/web.go, run on the store over Kafka (or on
 the mock without KAFKA_BROKERS) and are covered by tests. Only GET and POST are
 used. Pages send Cache-Control: no-store.
 
-  +-----------------------+-------------------------+-------------------------+
-  | Method and path       | Purpose                 | Parameters              |
-  +=======================+=========================+=========================+
-  | GET /                 | Redirect (303) to /map. | none                    |
-  +-----------------------+-------------------------+-------------------------+
-  | GET /map              | Map tab: map, query     | The query string        |
-  |                       | panel, results,         | [section 3] and sel     |
-  |                       | selected card.          | (cohort id).            |
-  +-----------------------+-------------------------+-------------------------+
-  | GET /agents           | Agents tab: map with    | from, to narrow the     |
-  |                       | published cohorts       | map; sel marks a        |
-  |                       | (solid) and pending     | candidate; notice shows |
-  |                       | candidates (dashed),    | a message. The cookie   |
-  |                       | the dialog with the     | chronomap_conversation  |
-  |                       | agents (0.6: your       | (HttpOnly,              |
-  |                       | messages, the answers   | SameSite=Lax, 30 days)  |
-  |                       | of the concierge,       | names the browser's     |
-  |                       | researcher and          | conversation.           |
-  |                       | resolver, their         |                         |
-  |                       | hand-offs and every     |                         |
-  |                       | model call with tokens  |                         |
-  |                       | and time), review list. |                         |
-  |                       | While the agents are    |                         |
-  |                       | working the page        |                         |
-  |                       | reloads itself every 4  |                         |
-  |                       | s with <meta            |                         |
-  |                       | http-equiv="refresh">   |                         |
-  |                       | (no script needed).     |                         |
-  +-----------------------+-------------------------+-------------------------+
-  | POST /agents/chat     | Send a message to the   | form: text (no length   |
-  |                       | agents: web publishes   | limit on the text, D22; |
-  |                       | chat.message.v1 on      | the body is capped at 8 |
-  |                       | chat.messages and the   | KB as a transport       |
-  |                       | concierge answers. 303  | safeguard). The         |
-  |                       | to /agents#chat-end.    | conversation id comes   |
-  |                       |                         | from the cookie; a      |
-  |                       |                         | missing or malformed    |
-  |                       |                         | cookie gets a new id.   |
-  +-----------------------+-------------------------+-------------------------+
-  | POST /agents/review   | Accept, reject or       | form: action = approve  |
-  |                       | delete a candidate, or  | (button Accept),        |
-  |                       | accept in bulk. 303 to  | reject, delete (0.7:    |
-  |                       | /agents#review.         | removes the cohort and  |
-  |                       |                         | its connections, D30)   |
-  |                       |                         | or approve_all; id for  |
-  |                       |                         | the first three; min    |
-  |                       |                         | (0.5 to 0.9) for        |
-  |                       |                         | approve_all.            |
-  +-----------------------+-------------------------+-------------------------+
-  | POST /agents/complete | Complete the dialog     | no fields.              |
-  |                       | (0.7, D30): the store   |                         |
-  |                       | marks the conversation  |                         |
-  |                       | completed and the       |                         |
-  |                       | browser gets a new      |                         |
-  |                       | conversation id. 303 to |                         |
-  |                       | /agents#chat-end with a |                         |
-  |                       | notice.                 |                         |
-  +-----------------------+-------------------------+-------------------------+
-  | GET /edit             | Edit tab: the Map       | The query string        |
-  |                       | layout (map, query      | [section 3], sel        |
-  |                       | panel, results) with an | (cohort id), do = new,  |
-  |                       | editor under the map.   | entity, location or     |
-  |                       | Markers and result rows | connection (which       |
-  |                       | link to /edit?sel=.     | form), id (the entity,  |
-  |                       |                         | location or connection  |
-  |                       |                         | to edit), dq (name      |
-  |                       |                         | search in the entity    |
-  |                       |                         | and location lists),    |
-  |                       |                         | notice (message after a |
-  |                       |                         | save).                  |
-  +-----------------------+-------------------------+-------------------------+
-  | POST                  | Create (id empty or 0)  | form fields of each     |
-  | /edit/{kind}/save     | or change a row; kind = | kind (see Edit tab      |
-  |                       | cohort, entity,         | [web-ui.txt, section    |
-  |                       | location or connection. | 6]), back = the query   |
-  |                       | 303 to /edit with a     | string to return to.    |
-  |                       | notice; a refusal       |                         |
-  |                       | re-renders the form     |                         |
-  |                       | with the typed values   |                         |
-  |                       | and the reason (422).   |                         |
-  +-----------------------+-------------------------+-------------------------+
-  | POST                  | Delete a row. Needs     | form: id, confirm,      |
-  | /edit/{kind}/delete   | confirm=yes; a cohort   | with_connections, back. |
-  |                       | with connections also   |                         |
-  |                       | needs                   |                         |
-  |                       | with_connections=yes.   |                         |
-  |                       | 303 on success; 409     |                         |
-  |                       | with the reason when    |                         |
-  |                       | the store refuses.      |                         |
-  +-----------------------+-------------------------+-------------------------+
-  | GET /healthz          | Liveness: plain text    | none                    |
-  |                       | ok.                     |                         |
-  +-----------------------+-------------------------+-------------------------+
-  | GET /static/*         | Embedded assets:        | none                    |
-  |                       | style.css, app.js,      |                         |
-  |                       | map.js, gauge.js.       |                         |
-  +-----------------------+-------------------------+-------------------------+
+  +------------------------+------------------------+-------------------------+
+  | Method and path        | Purpose                | Parameters              |
+  +========================+========================+=========================+
+  | GET /                  | Redirect (303) to      | none                    |
+  |                        | /map.                  |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /map               | Map tab: map, query    | The query string        |
+  |                        | panel, results,        | [section 3] and sel     |
+  |                        | selected card.         | (cohort id).            |
+  +------------------------+------------------------+-------------------------+
+  | GET /agents            | Agents tab: map with   | from, to narrow the     |
+  |                        | published cohorts      | map; sel marks a cohort |
+  |                        | (solid), pending       | candidate; csel marks a |
+  |                        | cohort candidates      | connection candidate;   |
+  |                        | (dashed markers) and   | notice, cnotice,        |
+  |                        | pending connections    | dnotice show messages.  |
+  |                        | (dashed lines), five   | The cookie              |
+  |                        | candidate object       | chronomap_conversation  |
+  |                        | snippets below the map | (HttpOnly,              |
+  |                        | (Category, Location,   | SameSite=Lax, 30 days)  |
+  |                        | Entity, From, To with  | names the browser's     |
+  |                        | New/Existing badges),  | conversation.           |
+  |                        | the Years filter under |                         |
+  |                        | the time gauge, the    |                         |
+  |                        | dialog with the agents |                         |
+  |                        | (concierge,            |                         |
+  |                        | researcher, resolver,  |                         |
+  |                        | connector), unified    |                         |
+  |                        | review list (cohorts   |                         |
+  |                        | and connections).      |                         |
+  |                        | While the agents are   |                         |
+  |                        | working the page       |                         |
+  |                        | reloads itself every 4 |                         |
+  |                        | s with <meta           |                         |
+  |                        | http-equiv="refresh">  |                         |
+  |                        | (no script needed).    |                         |
+  +------------------------+------------------------+-------------------------+
+  | POST /agents/chat      | Send a message to the  | form: text (no length   |
+  |                        | agents: web publishes  | limit on the text, D22; |
+  |                        | chat.message.v1 on     | the body is capped at 8 |
+  |                        | chat.messages and the  | KB as a transport       |
+  |                        | concierge answers (or  | safeguard). The         |
+  |                        | hands off research or  | conversation id comes   |
+  |                        | build_connections).    | from the cookie; a      |
+  |                        | 303 to                 | missing or malformed    |
+  |                        | /agents#chat-end.      | cookie gets a new id.   |
+  +------------------------+------------------------+-------------------------+
+  | POST /agents/review    | Accept, reject,        | form: action = approve  |
+  |                        | replace, merge or      | (button Accept),        |
+  |                        | delete a cohort or     | reject, delete,         |
+  |                        | connection candidate,  | replace, merge or       |
+  |                        | or accept in bulk. 303 | approve_all; kind =     |
+  |                        | to /agents#review.     | cohort (default) or     |
+  |                        |                        | connection; id for      |
+  |                        |                        | single-item actions;    |
+  |                        |                        | min (0.5 to 0.9) for    |
+  |                        |                        | approve_all.            |
+  +------------------------+------------------------+-------------------------+
+  | POST                   | Direct trigger for     | form: cohort (repeated  |
+  | /agents/connections    | build_connections on   | ids, at least 2) or     |
+  |                        | jobs.manual (0.7,      | all=1.                  |
+  |                        | interim).              |                         |
+  +------------------------+------------------------+-------------------------+
+  | POST /agents/connectio | Accept or reject one   | form: id, action =      |
+  | n-review               | connection candidate   | approve or reject.      |
+  |                        | (0.7, interim; also    |                         |
+  |                        | handled by             |                         |
+  |                        | /agents/review with    |                         |
+  |                        | kind=connection). 303  |                         |
+  |                        | to /agents#review.     |                         |
+  +------------------------+------------------------+-------------------------+
+  | POST /agents/connectio | Add a connection       | form: slug, name,       |
+  | n-category             | category (0.7). 303 to | description, colour,    |
+  |                        | /agents#review.        | directed.               |
+  +------------------------+------------------------+-------------------------+
+  | POST /agents/complete  | Complete the dialog    | no fields.              |
+  |                        | (0.7, D30): the store  |                         |
+  |                        | marks the conversation |                         |
+  |                        | completed and the      |                         |
+  |                        | browser gets a new     |                         |
+  |                        | conversation id. 303   |                         |
+  |                        | to /agents#chat-end    |                         |
+  |                        | with a notice.         |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /map/snapshot/save | Snapshot window (0.7): | same query parameters   |
+  |                        | the save form for the  | as /map                 |
+  |                        | filters in the query   |                         |
+  |                        | string (f, cat, ent,   |                         |
+  |                        | loc, from, to, q,      |                         |
+  |                        | hall, hc) with the     |                         |
+  |                        | name set to the        |                         |
+  |                        | timestamp. A fragment  |                         |
+  |                        | when the request has   |                         |
+  |                        | X-Requested-With:      |                         |
+  |                        | fetch, a page          |                         |
+  |                        | otherwise.             |                         |
+  +------------------------+------------------------+-------------------------+
+  | POST                   | Save a snapshot: 204   | form: name, description |
+  | /map/snapshot/save     | for a fetch request,   | and the filter fields   |
+  |                        | 303 back to            |                         |
+  |                        | /map?...&snote=...     |                         |
+  |                        | otherwise, 422 with    |                         |
+  |                        | the form and the       |                         |
+  |                        | reason when refused,   |                         |
+  |                        | 403 for a foreign      |                         |
+  |                        | Origin. 64 KB limit.   |                         |
+  |                        | Not governed by Edit   |                         |
+  |                        | Enabled.               |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /map/snapshot/load | Load Snapshot window   | none                    |
+  |                        | (0.7): the saved       |                         |
+  |                        | snapshots, newest      |                         |
+  |                        | first, each with a     |                         |
+  |                        | Load link to /map?...  |                         |
+  |                        | with its filters.      |                         |
+  |                        | Fragment or page as    |                         |
+  |                        | above.                 |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /map/edit          | Edit window of the Map | query: kind = category, |
+  |                        | tab (0.7, replaces     | entity, location,       |
+  |                        | /edit): returns the    | cohort or connection;   |
+  |                        | edit form for one row. | id (slug for category); |
+  |                        | 403 while editing is   | sel (cohort id for      |
+  |                        | disabled.              | connection).            |
+  +------------------------+------------------------+-------------------------+
+  | POST                   | Save from the Map edit | form fields of each     |
+  | /map/edit/{kind}/save  | window: 204 on         | kind (see Map edit      |
+  |                        | success, 422 with form | window [web-ui.txt,     |
+  |                        | and error, 403 while   | section 8]).            |
+  |                        | editing is disabled.   |                         |
+  |                        | Origin check, 64 KB    |                         |
+  |                        | limit.                 |                         |
+  +------------------------+------------------------+-------------------------+
+  | POST /map/edit/{kind}/ | Delete from the Map    | form: id,               |
+  | delete                 | edit window: 204 on    | with_connections (for   |
+  |                        | success, 409 with      | cohorts).               |
+  |                        | reason, 403 while      |                         |
+  |                        | editing is disabled.   |                         |
+  |                        | Origin check, 64 KB    |                         |
+  |                        | limit.                 |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /healthz           | Liveness: plain text   | none                    |
+  |                        | ok.                    |                         |
+  +------------------------+------------------------+-------------------------+
+  | GET /static/*          | Embedded assets:       | none                    |
+  |                        | style.css, app.js,     |                         |
+  |                        | map.js, gauge.js.      |                         |
+  +------------------------+------------------------+-------------------------+
 
 Errors: a body that cannot be parsed or an unknown action gives 400; a wrong
 method gives 405; an unknown kind in /edit/{kind}/... gives 404. A POST whose
@@ -433,25 +484,25 @@ correlation_id; without it the command is fire and forget.
   | Type                    | Topic                | Payload (summary)        |
   +=========================+======================+==========================+
   | job.requested.v1        | jobs.manual,         | job type, parameters,    |
-  | (built, 0.6, type       | jobs.scheduled       | options (max documents,  |
-  | research_topic)         |                      | max tokens, allowed      |
-  |                         |                      | domains, language,       |
+  | (built, 0.6, types      | jobs.scheduled       | options (max documents,  |
+  | research_topic,         |                      | max tokens, allowed      |
+  | build_connections)      |                      | domains, language,       |
   |                         |                      | publish automatically,   |
-  |                         |                      | dry run). Since 0.6 the  |
-  |                         |                      | concierge publishes it,  |
-  |                         |                      | not web; the params of   |
-  |                         |                      | research_topic are       |
-  |                         |                      | {topic, message,         |
+  |                         |                      | dry run). The concierge  |
+  |                         |                      | publishes research_topic |
+  |                         |                      | ({topic, message,        |
   |                         |                      | conversation_id,         |
-  |                         |                      | requested_by, max_items} |
-  |                         |                      | (message is the person's |
-  |                         |                      | own message, at most     |
-  |                         |                      | 1000 characters; the     |
-  |                         |                      | researcher writes its    |
-  |                         |                      | proposals in its         |
-  |                         |                      | language) and the job id |
-  |                         |                      | is the message id. The   |
-  |                         |                      | researcher consumes it.  |
+  |                         |                      | requested_by,            |
+  |                         |                      | max_items}) for the      |
+  |                         |                      | researcher, and          |
+  |                         |                      | build_connections        |
+  |                         |                      | ({cohort_ids, all,       |
+  |                         |                      | conversation_id,         |
+  |                         |                      | requested_by,            |
+  |                         |                      | max_items}; also via     |
+  |                         |                      | POST                     |
+  |                         |                      | /agents/connections) for |
+  |                         |                      | the connector.           |
   +-------------------------+----------------------+--------------------------+
   | job.control.v1          | job.control          | action = pause, resume,  |
   |                         |                      | cancel.                  |
@@ -562,13 +613,13 @@ correlation_id; without it the command is fire and forget.
   +-------------------------+----------------------+--------------------------+
   | connection.upsert.v1    | store.commands       | a connection: two cohort |
   | (built), connection.cat |                      | ids, direction, category |
-  | egory.edit.v1 (planned) |                      | slug, description,       |
-  |                         |                      | effect (and the reverse  |
-  |                         |                      | effect for a two-way     |
+  | egory.new.v1 (built,    |                      | slug, description,       |
+  | 0.7), connection.catego |                      | effect (and the reverse  |
+  | ry.edit.v1 (planned)    |                      | effect for a two-way     |
   |                         |                      | link), evidence,         |
-  |                         |                      | confidence; or an edit   |
-  |                         |                      | of the connection        |
-  |                         |                      | category list.           |
+  |                         |                      | confidence; or           |
+  |                         |                      | adding/editing a         |
+  |                         |                      | connection category.     |
   +-------------------------+----------------------+--------------------------+
   | entity.delete.v1,       | store.commands       | {id, edited_by,          |
   | location.delete.v1,     |                      | with_connections?}:      |
@@ -579,6 +630,17 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | at it (rules             |
   |                         |                      | [data-model.txt, section |
   |                         |                      | 6]).                     |
+  +-------------------------+----------------------+--------------------------+
+  | snapshot.save.v1        | store.commands       | web saves the filters of |
+  | (built, 0.7)            |                      | the Map tab: {name?,     |
+  |                         |                      | description?, filters:   |
+  |                         |                      | {key: [values]},         |
+  |                         |                      | created_by}. An empty    |
+  |                         |                      | name becomes the         |
+  |                         |                      | timestamp. The answer    |
+  |                         |                      | carries the new id       |
+  |                         |                      | (store [store.txt,       |
+  |                         |                      | section 6]).             |
   +-------------------------+----------------------+--------------------------+
   | setting.set.v1 (built,  | store.commands       | the Command Centre sets  |
   | 0.7)                    |                      | a runtime setting: {key, |
@@ -603,7 +665,10 @@ correlation_id; without it the command is fire and forget.
   | fixed kinds)            |                      | cohorts, candidates,     |
   |                         |                      | cohort or connections,   |
   |                         |                      | typed params, offset and |
-  |                         |                      | limit. Added in 0.5:     |
+  |                         |                      | limit. Added in 0.7:     |
+  |                         |                      | snapshots (every         |
+  |                         |                      | snapshot, newest first). |
+  |                         |                      | Added in 0.5:            |
   |                         |                      | cohorts_all (every       |
   |                         |                      | status, also without a   |
   |                         |                      | place), entities and     |
@@ -620,12 +685,14 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | one conversation, oldest |
   |                         |                      | first; default 200, at   |
   |                         |                      | most 1000). Added in     |
-  |                         |                      | 0.7: dialogs (no params: |
-  |                         |                      | the completed            |
-  |                         |                      | conversations that have  |
-  |                         |                      | messages, newest         |
-  |                         |                      | completion first, with   |
-  |                         |                      | id, who started and      |
+  |                         |                      | 0.7: connections_all     |
+  |                         |                      | (every connection of     |
+  |                         |                      | every status), dialogs   |
+  |                         |                      | (no params: the          |
+  |                         |                      | completed conversations  |
+  |                         |                      | that have messages,      |
+  |                         |                      | newest completion first, |
+  |                         |                      | with id, who started and |
   |                         |                      | completed it, times,     |
   |                         |                      | message count and the    |
   |                         |                      | start of the first       |
@@ -637,7 +704,7 @@ correlation_id; without it the command is fire and forget.
   |                         |                      | agent_logs (no params:   |
   |                         |                      | the newest 200 rows of   |
   |                         |                      | the table of that name,  |
-  |                         |                      | newest first)            |
+  |                         |                      | newest first),           |
   |                         |                      | agent_usage (no params:  |
   |                         |                      | tokens per agent) and    |
   |                         |                      | settings (no params:     |

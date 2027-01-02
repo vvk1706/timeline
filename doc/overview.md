@@ -17,11 +17,11 @@ based on confidence and number of sources lets them through. A proposal that rep
 
 | Part | State | Notes |
 |---|---|---|
-| `web` container | built | Server-rendered HTML, three tabs (Map, Agents, Edit), works without JavaScript; scripts only enhance it. The Agents tab has the dialog with the AI agents (with Complete dialog) and the review list (Accept, Reject, Delete, Replace, Merge) |
-| `command-center` container | **built (v0.7)** | Read-only operator console with Data, Events, Agents and Controls tabs. No database access: it listens to Kafka topics and sends queries. Controls is still a mock (disabled buttons). See [Command Centre](command-center.md) |
+| `web` container | built | Server-rendered HTML, two tabs (Map with double-click edit window and the **Snapshot** / **Load Snapshot** buttons, Agents), works without JavaScript; scripts only enhance it. The Agents tab has the dialog with the AI agents (with Complete dialog) and the unified review list for cohorts and connections (Accept, Reject, Delete, Replace) |
+| `command-center` container | **built (v0.7)** | Operator console with Data, Events, Agents and Controls tabs. No database access: it listens to Kafka topics and sends queries. Controls has the working **Edit Enabled** switch (`setting.set.v1`); the rest is still a mock. The Data tab also lists the snapshots. See [Command Centre](command-center.md) |
 | `store` container | built | The only process with a database connection. Consumes commands and queries from Kafka, writes PostgreSQL, publishes events through an outbox |
 | Kafka (single broker, KRaft) | built | Topics created by a one-shot script, retry and dead-letter topics for the consumed pipeline topics |
-| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql` to `0006_connection_categories.sql`, roles `store_rw` and `companion_ro`, mock data |
+| PostgreSQL 16 + PostGIS | built | Schema `migrations/0001_init.sql` to `0008_snapshots.sql`, roles `store_rw` and `companion_ro`, mock data |
 | Kafka UI and pgAdmin companions | built | Loopback-only operator tools |
 | In-memory mock backend | built | Used by `web` when `KAFKA_BROKERS` is not set |
 | `agents` container | **built (v0.6)** | Concierge, researcher, resolver and connector (v0.7, the connection builder) call the Gemini API (the only container with internet and the LLM key). People talk to them on the Agents tab; proposals arrive as `needs_review` candidates, written in the language of the person's message with summaries of at least 100 words. The dialog and the agents' log travel on Kafka and are stored by the `store` (`conversation`, `conversation_message`, `agent_log`). Real Gemini calls need a key (`make gemini-key`); they were checked live on Docker and Kubernetes in v0.7. More agents (extraction, scheduler) are planned |
@@ -69,6 +69,7 @@ flowchart LR
 | Connection | A link between two cohorts with a category, a description and an effect; one-way or two-way |
 | Candidate | A cohort proposed by an agent (`generated = true`) that waits for review. When it repeats a published cohort, `duplicate_of` points to that cohort |
 | Dialog | A conversation between a person and the agents; completing it marks the conversation as completed and starts a new one |
+| Snapshot | The filters of the Map tab at one moment, saved under a name and a description (v0.7); loading one opens the Map with those filters |
 | Time bucket | The derived "decade" of a year: 10 years from 3000 BCE on, then 100, 1000 and 10000 years going back |
 | Envelope | The JSON wrapper every Kafka message uses |
 | Outbox | Table written in the same transaction as a change; a relay publishes its rows to Kafka |
@@ -112,7 +113,7 @@ internal/
   mock/           in-memory Backend with seed data
   web/            HTTP handlers, templates, static JS/CSS
   mapsvg/         server-side SVG map renderer (Equal Earth projection, marker glyphs)
-migrations/       0001_init.sql to 0006_connection_categories.sql (PostgreSQL/PostGIS schema)
+migrations/       0001_init.sql to 0008_snapshots.sql (PostgreSQL/PostGIS schema)
 kafka/            broker image, Kafka UI image, create-topics.sh
 db/companion/     pgAdmin image and server list
 deployments/

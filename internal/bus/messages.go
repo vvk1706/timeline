@@ -359,6 +359,29 @@ type SettingView struct {
 	UpdatedBy string          `json:"updated_by,omitempty"`
 }
 
+// SnapshotSave saves the filters of the Map tab as a snapshot (v0.7). Filters holds the
+// query of the Map tab as URL parameters (f, cat, ent, loc, from, to, q, hall, hc); the
+// store refuses any other key. An empty Name becomes the timestamp of the save.
+type SnapshotSave struct {
+	Name        string              `json:"name,omitempty"`
+	Description string              `json:"description,omitempty"`
+	Filters     map[string][]string `json:"filters"`
+	CreatedBy   string              `json:"created_by"`
+}
+
+// SnapshotKeys are the filter keys a snapshot may hold.
+var SnapshotKeys = []string{"f", "cat", "ent", "loc", "from", "to", "q", "hall", "hc"}
+
+// SnapshotView is one row of the snapshots query.
+type SnapshotView struct {
+	ID          int64               `json:"id"`
+	Name        string              `json:"name"`
+	Description string              `json:"description,omitempty"`
+	Filters     map[string][]string `json:"filters"`
+	CreatedBy   string              `json:"created_by,omitempty"`
+	CreatedAt   time.Time           `json:"created_at"`
+}
+
 // UsageParams are the params of the usage query.
 type UsageParams struct {
 	Target string `json:"target"` // entity | location | cohort | connection
@@ -402,6 +425,7 @@ type EntityView struct {
 	EndYear      *int       `json:"end_year,omitempty"`
 	Significance int        `json:"significance"`
 	Cohorts      int        `json:"cohorts"`
+	Status       string     `json:"status,omitempty"`
 	EditedBy     string     `json:"edited_by,omitempty"`
 	EditedAt     *time.Time `json:"edited_at,omitempty"`
 }
@@ -418,6 +442,7 @@ type LocationView struct {
 	Precision    string     `json:"precision"`
 	Significance int        `json:"significance"`
 	Cohorts      int        `json:"cohorts"`
+	Status       string     `json:"status,omitempty"`
 	EditedBy     string     `json:"edited_by,omitempty"`
 	EditedAt     *time.Time `json:"edited_at,omitempty"`
 }
@@ -456,6 +481,7 @@ type ConnectionView struct {
 	Status        string     `json:"status"`
 	Confidence    float64    `json:"confidence"`
 	Generated     bool       `json:"generated"`
+	DuplicateOf   int64      `json:"duplicate_of,omitempty"`
 	EditedBy      string     `json:"edited_by,omitempty"`
 	EditedAt      *time.Time `json:"edited_at,omitempty"`
 }
@@ -672,6 +698,7 @@ const JobBuildConnections = "build_connections"
 type ConnectionParams struct {
 	CohortIDs      []int64 `json:"cohort_ids,omitempty"`
 	All            bool    `json:"all,omitempty"`
+	Topic          string  `json:"topic,omitempty"`           // optional user topic/filter to narrow cohorts
 	ConversationID string  `json:"conversation_id,omitempty"` // where the agents report back
 	RequestedBy    string  `json:"requested_by,omitempty"`
 	MaxItems       int     `json:"max_items,omitempty"` // most connections proposed by the job; 0 = the agent's default

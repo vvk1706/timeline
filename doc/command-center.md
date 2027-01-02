@@ -1,8 +1,8 @@
 # Command Centre
 
-The Command Centre (container `command-center`, source `cmd/command-center` and `internal/cc`) is the read-only
+The Command Centre (container `command-center`, source `cmd/command-center` and `internal/cc`) is the
 operator console of Chronomap (v0.7). It shows what is in the database, what travels on Kafka, and how the agents
-are doing. It changes nothing: every page is a `GET`.
+are doing, and controls whether editing is enabled in `web` (`Edit Enabled`).
 
 It has **no database credentials**. It reads in two ways only:
 
@@ -14,7 +14,7 @@ It has **no database credentials**. It reads in two ways only:
 | Route | Tab | Content |
 |---|---|---|
 | `GET /` | | `303` to `/data` |
-| `GET /data` (`sel_type`, `sel_id`) | Data | Four tables: Entities, Locations, Cohorts, Connections. A row opens a card below the table |
+| `GET /data` (`sel_type`, `sel_id`) | Data | Five tables: Entities, Locations, Cohorts, Connections, Snapshots. A row opens a card below the table |
 | `GET /events` (`sel`) | Events | Kafka Events Stream: the last 500 messages seen, newest first. A row opens an event card with the payload as indented JSON |
 | `GET /agents` (`sel` = dialog id) | Agents | One indicator per agent, the Dialogs table (completed dialogs, a click opens the whole text), and the tables Conversations, Conversations messages and Agents Logs |
 | `GET /controls` | Controls | **Edit Enabled** (v0.7, working): shows whether editing in web is *Enabled* or *Disabled* and one button to switch it. The rest is a Stage 1 **mock**: LLM provider settings, Dead Letter Queue, budget and rate limits, data administration (buttons disabled). `?notice=` and `?err=` show the result of the last change |
@@ -24,10 +24,13 @@ It has **no database credentials**. It reads in two ways only:
 
 ## Data tab
 
-Reads the queries `entities`, `locations`, `cohorts_all` and `connections` (see
-[Kafka messages](kafka-messages.md)). Results are cached for 30 s. `cohort.published` clears the cohort and
+Reads the queries `entities`, `locations`, `cohorts_all`, `connections` and `snapshots` (see
+[Kafka messages](kafka-messages.md)). Results are cached for 30 s (snapshots for 5 s). `cohort.published` clears the cohort and
 connection caches; `dictionary.changed` clears the entity, location and cohort caches. Connections are fetched with one
 query per cohort.
+
+The **Snapshots** table (v0.7) lists every snapshot saved on the Map tab of `web`, newest first: id, name, description,
+filters and time. `sel_type=snapshot` opens a card with the full description and the filters.
 
 ## Events tab
 

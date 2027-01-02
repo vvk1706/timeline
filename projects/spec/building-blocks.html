@@ -70,7 +70,7 @@
 </div>
 </div>
 <h1>Building blocks (containers)</h1>
-<p class="muted">Chronomap project specification, version 0.7 (draft), 2026-12-31</p>
+<p class="muted">Chronomap project specification, version 0.7 (draft), 2027-01-02</p>
 <p>The container catalogue with status, the diagram, networks and ports, images and build, run-time hardening, Docker Compose and Kubernetes deployment, configuration, the repository layout, and the order in which containers are built.</p>
 <nav class="toc"><strong>Contents</strong><ol>
 <li><a href="#catalogue">1 Catalogue</a></li>
@@ -92,10 +92,10 @@
 <p>The system is a set of containers that talk only through Kafka. Each container has its own specification document; this page is the map.</p>
 <table><thead><tr><th>Container</th><th>Role</th><th>Kind</th><th>Status</th><th>Specification</th></tr></thead><tbody>
 <tr><td>web</td><td>Presentation: pages, SVG map, query panel, Agent Console, SSE.</td><td>long-running</td><td><strong>built</strong>; runs on the store over Kafka, or on a mock without <code>KAFKA_BROKERS</code></td><td><a href="web.html">web</a>, <a href="web-ui.html">web UI</a></td></tr>
-<tr><td>command-center</td><td>Control plane: agents, settings, budgets, jobs, dead letters, audit.</td><td>long-running</td><td>planned (D24)</td><td><a href="command-center.html">command-center</a></td></tr>
-<tr><td>agents</td><td>The only component that calls the internet and the LLM (Gemini). Three agents: concierge, researcher, resolver; the connection builder is planned.</td><td>long-running</td><td><strong>partly built</strong> (0.6: no fetching or scheduler)</td><td><a href="agents.html">agents</a></td></tr>
+<tr><td>command-center</td><td>Control plane: Data, Events, Agents, Controls (Edit Enabled; rest mock).</td><td>long-running</td><td><strong>partly built</strong> (0.7, stage 1)</td><td><a href="command-center.html">command-center</a></td></tr>
+<tr><td>agents</td><td>The only component that calls the internet and the LLM (Gemini). Four agents: concierge, researcher, resolver and (0.7, interim) the connection builder.</td><td>long-running</td><td><strong>partly built</strong> (0.6-0.7: no fetching or scheduler)</td><td><a href="agents.html">agents</a></td></tr>
 <tr><td>agents-companion</td><td>Read-only view of the agents for the operator (D23).</td><td>long-running</td><td>planned</td><td><a href="agents-companion.html">agents-companion</a></td></tr>
-<tr><td>store</td><td>The only database client: commands, projections, queries, outbox.</td><td>long-running</td><td><strong>partly built</strong> (commands, queries, outbox; no projections or lookups yet; Compose only, no Kubernetes manifest)</td><td><a href="store.html">store</a></td></tr>
+<tr><td>store</td><td>The only database client: commands, projections, queries, outbox.</td><td>long-running</td><td><strong>partly built</strong> (commands, queries, outbox, conversations, settings; no job projections or lookups yet; Compose and Kubernetes)</td><td><a href="store.html">store</a></td></tr>
 <tr><td>kafka</td><td>Single KRaft broker, the log of all commands and events.</td><td>long-running</td><td><strong>built</strong></td><td><a href="kafka.html">kafka</a></td></tr>
 <tr><td>kafka-companion</td><td>Kafka UI for operators.</td><td>long-running</td><td><strong>built</strong></td><td><a href="kafka-ui.html">kafka-ui</a></td></tr>
 <tr><td>db</td><td>PostgreSQL + PostGIS, source of truth.</td><td>long-running</td><td><strong>built</strong> (Compose and Kubernetes; schema and mock data from init scripts)</td><td><a href="db.html">db</a></td></tr>
